@@ -1,0 +1,741 @@
+//! Đa ngôn ngữ VI / EN / CN.
+//!
+//! Các khoá giữ nguyên tên và nội dung của `self.i18n` / `self.tt_dict` bên Python. Khác biệt có chủ ý:
+//! - Nhãn tab không còn emoji và khoảng trắng đệm (giao diện mới tự vẽ biểu tượng); nhãn tab "Cài đặt" bản EN/CN
+//!   trước đây ghi nhầm là "License" nay là "Settings" / "设置".
+//! - Các chuỗi vốn gõ cứng tiếng Việt trong code (hộp thoại cập nhật, trừ phí, kết nối...) được đưa vào bảng và có
+//!   bản EN/CN mới (nhóm "Bổ sung bản Rust").
+//!
+//! Thiếu khoá thì trả về chính khoá (như `self.i18n.get(key, {}).get(lang, key)`).
+
+use std::{collections::HashMap, sync::OnceLock};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Lang {
+    #[default]
+    Vi,
+    En,
+    Cn,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 3] = [Lang::Vi, Lang::En, Lang::Cn];
+
+    /// Mã lưu trong config và gửi lên server (`lang`): "VI" / "EN" / "CN".
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Vi => "VI",
+            Lang::En => "EN",
+            Lang::Cn => "CN",
+        }
+    }
+
+    /// Mã lạ thì về tiếng Việt (như `lang_map.get(self.lang, "Tiếng Việt")`).
+    pub fn from_code(s: &str) -> Lang {
+        match s {
+            "EN" => Lang::En,
+            "CN" => Lang::Cn,
+            _ => Lang::Vi,
+        }
+    }
+
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Lang::Vi => "Tiếng Việt",
+            Lang::En => "English",
+            Lang::Cn => "中文",
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Lang::Vi => 0,
+            Lang::En => 1,
+            Lang::Cn => 2,
+        }
+    }
+}
+
+macro_rules! t {
+    ($k:expr, $vi:expr, $en:expr, $cn:expr) => {
+        ($k, [$vi, $en, $cn])
+    };
+}
+
+static TEXTS: &[(&str, [&str; 3])] = &[
+    // ---- Nhãn tab / điều hướng ----
+    t!("tab_opt", "Dung lượng", "Space", "空间"),
+    t!("tab_clean", "Dọn dẹp", "Clean Up", "清理"),
+    t!("tab_tools", "Lọc file", "Filter", "过滤"),
+    t!("tab_lr_c1", "LR → C1", "LR → C1", "LR → C1"),
+    t!("tab_c1_xmp", "C1 → XMP", "C1 → XMP", "C1 → XMP"),
+    t!("tab_nle", "NLE Convert", "NLE Convert", "NLE 转换"),
+    t!("tab_about", "Cài đặt", "Settings", "设置"),
+    // ---- Tab Dung lượng ----
+    t!("btn_toggle_seq", "Lần lượt", "Sequential", "顺序"),
+    t!("btn_toggle_knap", "Tổ hợp", "Smart Combine", "智能组合"),
+    t!("chk_dir", "Folder", "Directory", "文件夹"),
+    t!("chk_vid", "Video", "Video", "视频"),
+    t!("chk_raw", "RAW", "RAW", "RAW"),
+    t!("chk_img", "Ảnh", "Image", "图片"),
+    t!("lbl_minus", "Dùng:", "Used:", "减去: -"),
+    t!("lbl_limit", "/", "/", "/"),
+    t!("ph_start_file", "Từ", "From", "从"),
+    t!("btn_scan_opt", "QUÉT & TÍNH TOÁN", "SCAN & CALC", "扫描和计算"),
+    t!("btn_open_exp", "MỞ EXPLORER & CHỌN", "OPEN EXPLORER", "打开资源管理器"),
+    // ---- Tab Dọn dẹp ----
+    t!("rad_sidecar", "Sidecar lẻ", "Orphaned Sidecar", "孤立的Sidecar"),
+    t!("rad_nonraw", "Ảnh NON-RAW", "NON-RAW Images", "非RAW图像"),
+    t!("rad_dup", "Ảnh trùng", "Duplicate Images", "重复图片"),
+    t!("chk_dup_newest", "Giữ file sửa cuối", "Keep newest", "保留最新"),
+    t!("chk_dup_rename", "Xóa đuôi thừa", "Remove suffixes", "删除后缀"),
+    t!("lbl_keep", "Giữ lại:", "Keep:", "保留:"),
+    t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
+    t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
+    t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
+    // ---- Tab Lọc file ----
+    t!("f1_title", "Tạo danh sách file (.txt)", "Create file list (.txt)", "创建文件列表 (.txt)"),
+    t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
+    t!("btn_list", "TẠO LIST", "CREATE LIST", "创建列表"),
+    t!("f2_title", "Lọc RAW", "Smart RAW Filter", "智能 RAW 过滤"),
+    t!("btn_sync_folder", "📁 THEO THƯ MỤC", "📁 BY FOLDER", "📁 按文件夹"),
+    t!("btn_sync_img", "📸 TỰ ĐỘNG QUÉT", "📸 AUTO SCAN", "📸 按图像"),
+    t!("btn_sync_txt", "📄 THEO TXT", "📄 BY TXT", "📄 按 TXT"),
+    // ---- Tab LR -> C1 ----
+    t!(
+        "lbl_lr_title",
+        "Chuyển đổi Preset Lightroom,Photoshop sang Capture One",
+        "Lightroom Preset to Capture One Converter",
+        "Lightroom 到 Capture One 转换器"
+    ),
+    t!(
+        "lbl_lr_hint",
+        "* Tự động nhận diện XMP và LRTemplate",
+        "* Auto-detects XMP and LRTemplate",
+        "* 自动检测 XMP 和 LRTemplate"
+    ),
+    t!("btn_convert_lr", "CHUYỂN ĐỔI", "⚡ CONVERT NOW", "⚡ 立即转换"),
+    // ---- Tab C1 -> XMP ----
+    t!(
+        "lbl_c1x_title",
+        "Đồng bộ thông số Capture One (.cos) sang file XMP Lightroom",
+        "Sync Capture One (.cos) settings into a Lightroom XMP file",
+        "将 Capture One (.cos) 参数同步到 Lightroom XMP 文件"
+    ),
+    t!(
+        "lbl_c1x_hint",
+        "Đồng bộ Exposure, White Balance, Shadows từ .cos vào XMP mẫu — phí tính 1 lần/lô",
+        "Syncs Exposure, White Balance, Shadows from .cos into your XMP template — billed once per batch",
+        "将 .cos 中的曝光、白平衡、阴影同步到 XMP 模板 — 每批仅收费一次"
+    ),
+    t!("lbl_c1x_folder", "📁 Thư mục:", "📁 Folder:", "📁 文件夹:"),
+    t!("lbl_c1x_template", "📄 Template:", "📄 Template:", "📄 模板:"),
+    t!("lbl_c1x_mode", "Chế độ:", "Mode:", "模式:"),
+    t!("mode_c1x_c1lr", "C1 → LR", "C1 → LR", "C1 → LR"),
+    t!("mode_c1x_c1c1", "C1 → C1", "C1 → C1", "C1 → C1"),
+    t!("mode_c1x_lrlr", "LR → LR", "LR → LR", "LR → LR"),
+    t!(
+        "lbl_c1x_options",
+        "3. Thông số đồng bộ & Bù trừ (+/-):",
+        "3. Sync Parameters & Offsets (+/-):",
+        "3. 同步参数与补偿 (+/-)："
+    ),
+    t!("chk_c1x_exposure", "Exposure", "Exposure", "曝光"),
+    t!("chk_c1x_brightness", "Brightness", "Brightness", "亮度"),
+    t!("chk_c1x_wb", "WB", "WB", "白平衡"),
+    t!("chk_c1x_shadows", "Shadows", "Shadows", "阴影"),
+    t!("chk_c1x_saturation", "Sat", "Sat", "饱和度"),
+    t!("lbl_c1x_offset", "Bù trừ:", "Offset:", "补偿:"),
+    t!("lbl_c1x_temp", "Temp:", "Temp:", "色温:"),
+    t!("lbl_c1x_tint", "Tint:", "Tint:", "色调:"),
+    t!("btn_c1x_convert", "BẮT ĐẦU XỬ LÝ", "⚡ START PROCESSING", "⚡ 开始处理"),
+    t!(
+        "msg_c1x_invalid_paths",
+        "Vui lòng chọn đủ thư mục và file cần thiết hợp lệ!",
+        "Please select all required valid folders/files!",
+        "请选择所有必需的有效文件夹/文件！"
+    ),
+    t!(
+        "msg_c1x_no_cos",
+        "Không tìm thấy file phù hợp trong thư mục đã chọn!",
+        "No matching files found in the selected folder!",
+        "所选文件夹中未找到匹配的文件！"
+    ),
+    t!(
+        "msg_c1x_choose_output",
+        "Chọn thư mục xuất để lưu các file XMP",
+        "Choose output folder to save XMP files",
+        "选择输出文件夹以保存 XMP 文件"
+    ),
+    t!("msg_c1x_done", "Hoàn tất! Đã xử lý thành công", "Done! Successfully processed", "完成！成功处理"),
+    t!("msg_c1x_backup_note", "File gốc đã được sao lưu vào", "Original files backed up to", "原始文件已备份至"),
+    // ---- Tab NLE ----
+    t!(
+        "lbl_nle_hint",
+        "Vui lòng chọn file .xml xuất ra từ FCP7/Premiere để convert sang CapCut.",
+        "Please select .xml from FCP7/Premiere to convert to CapCut.",
+        "请选择从 FCP7/Premiere 导出的 .xml 以转换为 CapCut。"
+    ),
+    t!("lbl_tmpl", "Template XML:", "XML Template:", "XML 模板:"),
+    t!("btn_choose", "Chọn...", "Select...", "选择..."),
+    t!("f_mode", "Tùy chọn Timecode", "Timecode Options", "时间码选项"),
+    t!("rad_auto", "Auto (Dò local)", "Auto (Local scan)", "自动 (本地扫描)"),
+    t!("rad_manual", "Manual (File TXT)", "Manual (TXT file)", "手动 (TXT文件)"),
+    t!("chk_relink", "Relink File", "Relink File", "重新链接文件"),
+    t!("btn_nle_run", "CHUYỂN ĐỔI", "⚡ Start Conversion", "⚡ 开始转换"),
+    t!(
+        "lbl_nle_coming_soon",
+        "Sắp hỗ trợ tính năng chuyển đổi này:\n",
+        "Conversion coming soon:\n",
+        "即将支持此转换：\n"
+    ),
+    t!("lbl_nle_fps", "Project FPS:", "Project FPS:", "项目 FPS:"),
+    t!("lbl_nle_tc", "Định dạng Frame:", "Timecode Format:", "时间码格式:"),
+    t!("chk_nle_relink", "Relink đường dẫn Video", "Relink Missing Local Files", "重新链接丢失的本地文件"),
+    t!("msg_nle_err_path", "Đường dẫn không được để trống!", "Path cannot be empty!", "路径不能为空！"),
+    t!("msg_nle_err_xml", "Không tìm thấy file XML!", "XML file not found!", "未找到 XML 文件！"),
+    t!(
+        "msg_nle_err_cc",
+        "Không tìm thấy thư mục Project CapCut!",
+        "CapCut Project folder not found!",
+        "未找到 CapCut 项目文件夹！"
+    ),
+    t!(
+        "msg_nle_suc_cc",
+        "Đã xuất Project thành công tại:\n",
+        "Successfully exported Project to:\n",
+        "成功导出项目到：\n"
+    ),
+    t!("msg_nle_suc_xml", "Chuyển đổi thành công!", "Conversion successful!", "转换成功！"),
+    t!("msg_nle_not_found", "Không tìm thấy: ", "Not found: ", "未找到： "),
+    t!("msg_nle_orig_path", "\nĐường dẫn gốc: ", "\nOriginal path: ", "\n原始路径： "),
+    // ---- Tài khoản / đăng nhập ----
+    t!("lbl_user", "Email:", "Email:", "电子邮件:"),
+    t!("lbl_pass", "Mật khẩu:", "Password:", "密码:"),
+    t!("chk_rem", "Ghi nhớ", "Remember", "记住我"),
+    t!("btn_login", "ĐĂNG NHẬP", "LOGIN", "登录"),
+    t!("btn_register", "ĐĂNG KÝ", "REGISTER", "注册"),
+    t!("btn_logout", "ĐĂNG XUẤT", "LOGOUT", "登出"),
+    t!("lbl_guest", "Bạn [Chưa Đăng Nhập]", "Guest [Not logged in]", "访客 [未登录]"),
+    t!("lbl_hwid", "ID:", "ID:", "机器码 (HWID):"),
+    t!(
+        "msg_login_req",
+        "⚠️ Vui lòng đăng nhập để sử dụng tính năng này!",
+        "⚠️ Please login to use this feature!",
+        "⚠️ 请登录以使用此功能！"
+    ),
+    t!("msg_logout_suc", "Bạn đã đăng xuất khỏi hệ thống!", "You have been logged out!", "您已退出系统！"),
+    t!("msg_login_fail", "❌ Thông tin không hợp lệ!", "❌ Invalid credentials!", "❌ 凭据无效！"),
+    t!("lbl_account_status", "Tài khoản: ", "Account: ", "帐户: "),
+    t!("lbl_expire", "Xu hết hạn vào: ", "Coin Expire: ", "Coin 到期: "),
+    // ---- Cài đặt ----
+    t!("lbl_theme", "🎨 Giao diện:", "🎨 Theme:", "🎨 主题:"),
+    t!("btn_theme", "🌙 Đổi Sáng / Tối ☀️", "🌙 Light / Dark ☀️", "🌙 亮 / 暗 ☀️"),
+    t!("chk_autostart", "Khởi động cùng Windows", "Start with Windows", "开机启动"),
+    t!("chk_tray", "Thu nhỏ xuống Traybar khi bấm tắt", "Minimize to Tray on close", "关闭时最小化到托盘"),
+    // ---- Bổ sung bản Rust: giao diện chung ----
+    t!("lbl_language", "Ngôn ngữ", "Language", "语言"),
+    t!("theme_dark", "Tối", "Dark", "深色"),
+    t!("theme_light", "Sáng", "Light", "浅色"),
+    t!("lbl_version", "Phiên bản", "Version", "版本"),
+    t!("lbl_login_hint", "Đăng nhập để sử dụng các công cụ", "Log in to use the tools", "登录以使用各项工具"),
+    t!("lbl_cost", "Phí", "Cost", "费用"),
+    t!("lbl_free", "MIỄN PHÍ", "FREE", "免费"),
+    t!("lbl_last_sync", "Đồng bộ lần cuối: ", "Last sync: ", "上次同步： "),
+    t!("lbl_coin_unit", "Xu", "Coin", "Coin"),
+    t!("fmt_days_left", "{n} ngày", "{n} days", "{n} 天"),
+    t!("lbl_expire_none", "Không giới hạn", "No expiry", "无期限"),
+    t!("dlg_warning", "Cảnh báo", "Warning", "警告"),
+    t!("dlg_info", "Thông báo", "Notice", "提示"),
+    t!("dlg_error", "Lỗi", "Error", "错误"),
+    t!("dlg_ok", "OK", "OK", "确定"),
+    t!("dlg_cancel", "Hủy", "Cancel", "取消"),
+    t!("dlg_yes", "Có", "Yes", "是"),
+    t!("dlg_no", "Không", "No", "否"),
+    // ---- Bổ sung bản Rust: cập nhật / trừ phí / kết nối ----
+    t!("title_update_required", "Cập nhật bắt buộc", "Update required", "需要更新"),
+    t!(
+        "msg_update_required",
+        "Đã có phiên bản mới!\nVui lòng tải bản cập nhật để tiếp tục sử dụng.",
+        "A new version is available!\nPlease download the update to continue.",
+        "已有新版本！\n请下载更新后继续使用。"
+    ),
+    t!("title_update_software", "Cập nhật phần mềm", "Software update", "软件更新"),
+    t!(
+        "msg_update_available",
+        "Đã có phiên bản mới!\nVui lòng cập nhật để tiếp tục.",
+        "A new version is available!\nPlease update to continue.",
+        "已有新版本！\n请更新后继续。"
+    ),
+    t!(
+        "banner_update",
+        "🔥 CÓ PHIÊN BẢN MỚI! Bấm để tải ngay",
+        "🔥 NEW VERSION AVAILABLE! Click to download",
+        "🔥 有新版本！点击立即下载"
+    ),
+    t!("btn_update_now", "Tải bản cập nhật", "Download update", "下载更新"),
+    t!("title_payment_failed", "Thanh toán thất bại", "Payment failed", "支付失败"),
+    t!("msg_unknown_error", "Lỗi không xác định!", "Unknown error!", "未知错误！"),
+    t!("title_conn_error", "Lỗi kết nối", "Connection error", "连接错误"),
+    t!("msg_cannot_deduct", "Không thể trừ tiền: ", "Could not charge your balance: ", "无法扣款： "),
+    t!("msg_server_conn_failed", "Không kết nối được máy chủ", "Server connection failed", "无法连接服务器"),
+    t!("msg_server_error", "Lỗi Server", "Server Error", "服务器错误"),
+    // ---- Bổ sung bản Rust: khay hệ thống, chạy một bản duy nhất ----
+    t!("tray_open", "Mở PeaTools", "Open PeaTools", "打开 PeaTools"),
+    t!("tray_quit", "Thoát", "Quit", "退出"),
+    t!("btn_retry", "Thử lại", "Retry", "重试"),
+    t!(
+        "msg_already_running",
+        "Phần mềm PeaTools đang được mở!\n(Vui lòng kiểm tra dưới góc phải màn hình / Taskbar)",
+        "PeaTools is already running!\n(Please check the system tray / taskbar)",
+        "PeaTools 已在运行！\n（请查看屏幕右下角 / 任务栏）"
+    ),
+    // ---- Bổ sung bản Rust: ba công cụ cục bộ (Dung lượng, Dọn dẹp, Lọc file) ----
+    t!("msg_invalid_value", "Giá trị không hợp lệ!", "Invalid value!", "数值无效！"),
+    t!(
+        "msg_limit_too_large",
+        "Giới hạn quá lớn! Tối đa cho phép là 2TB (2048GB).",
+        "Limit too large! Max allowed is 2TB (2048GB).",
+        "限制过大！最大允许 2TB（2048GB）。"
+    ),
+    t!("msg_no_valid_files", "Không tìm thấy file hợp lệ.", "No valid files found.", "未找到有效文件。"),
+    t!(
+        "msg_knapsack_too_big",
+        "Số file và hạn mức quá lớn để tính tổ hợp. Hãy dùng chế độ Lần lượt hoặc thu hẹp phạm vi quét.",
+        "Too many files and too large a limit for combination mode. Use Sequential mode or narrow the scan.",
+        "文件数量和限额过大，无法使用组合模式。请改用顺序模式或缩小扫描范围。"
+    ),
+    t!("lbl_total_caps", "TỔNG", "TOTAL", "总计"),
+    t!("lbl_source_dirs", "Thư mục nguồn", "Source folders", "源文件夹"),
+    t!("lbl_scan_options", "Quét gồm", "Scan", "扫描内容"),
+    t!("lbl_project_dir", "Thư mục dự án", "Project folder", "项目文件夹"),
+    t!("lbl_working", "Đang xử lý...", "Working...", "处理中…"),
+    t!("btn_browse", "Chọn thư mục", "Browse", "浏览"),
+    t!("btn_add_dir", "Thêm thư mục nguồn", "Add source folder", "添加源文件夹"),
+    t!("btn_remove_dir", "Bỏ dòng này", "Remove this row", "删除此行"),
+    t!("msg_invalid_dir", "⚠️ Thư mục không hợp lệ!", "⚠️ Invalid Directory!", "⚠️ 文件夹无效！"),
+    t!(
+        "msg_clean_found",
+        "Tìm thấy {n} file. Tổng: {mb} MB",
+        "Found {n} files. Total: {mb} MB",
+        "找到 {n} 个文件。总计：{mb} MB"
+    ),
+    t!("title_confirm", "Xác nhận", "Confirm", "确认"),
+    t!("msg_no_ext", "⚠️ Chưa chọn định dạng file nào!", "⚠️ No extensions selected!", "⚠️ 未选择任何文件格式！"),
+    t!("msg_list_created", "✅ Đã tạo: {path}", "✅ Created: {path}", "✅ 已创建：{path}"),
+    t!(
+        "msg_list_empty",
+        "Không có file nào khớp với định dạng đã chọn.",
+        "No files match the selected extensions.",
+        "没有与所选格式匹配的文件。"
+    ),
+    t!("msg_write_error", "❌ Lỗi ghi file: {e}", "❌ File write error: {e}", "❌ 写入文件出错：{e}"),
+    t!(
+        "msg_project_error",
+        "❌ Không xử lý được thư mục dự án: {e}",
+        "❌ Could not prepare the project folder: {e}",
+        "❌ 无法处理项目文件夹：{e}"
+    ),
+    t!(
+        "msg_no_raw_found",
+        "❌ Không tìm thấy file RAW nào trong các thư mục gốc.",
+        "❌ No RAW files found in the source folders.",
+        "❌ 在源文件夹中未找到任何 RAW 文件。"
+    ),
+    t!(
+        "msg_pick_ext",
+        "⚠️ Vui lòng chọn ít nhất 1 định dạng file (VD: .JPG) để quét!",
+        "⚠️ Select at least one file extension (e.g. .JPG) to scan!",
+        "⚠️ 请至少选择一种文件格式（例如 .JPG）进行扫描！"
+    ),
+    t!(
+        "msg_no_requests",
+        "❌ Không tìm thấy yêu cầu lọc nào hợp lệ với định dạng đã chọn.",
+        "❌ No valid filter requests found for the selected formats.",
+        "❌ 未找到与所选格式相符的有效过滤请求。"
+    ),
+    t!(
+        "msg_txt_read_error",
+        "❌ Không đọc được file TXT: {e}",
+        "❌ Could not read the TXT file: {e}",
+        "❌ 无法读取 TXT 文件：{e}"
+    ),
+    t!(
+        "msg_sync_errors",
+        "Phát hiện {n} lỗi/trùng lặp! Danh sách kiểm tra tại:\n{path}",
+        "Found {n} errors/duplicates! Review list at:\n{path}",
+        "发现 {n} 个错误/重复项！检查列表位于：\n{path}"
+    ),
+    t!(
+        "msg_nothing_to_move",
+        "⚠️ Không có file hợp lệ để chuyển.",
+        "⚠️ No valid files to move.",
+        "⚠️ 没有可移动的有效文件。"
+    ),
+    t!("msg_confirm_move", "Di chuyển {n} file?", "Move {n} files?", "移动 {n} 个文件？"),
+    t!("msg_prepare", "Đang chuẩn bị dữ liệu...", "Preparing data...", "正在准备数据…"),
+    t!("msg_moving", "Đang chuyển: {name} ({i}/{n})", "Moving: {name} ({i}/{n})", "正在移动：{name}（{i}/{n}）"),
+    t!("msg_done_short", "Hoàn tất!", "Done!", "完成！"),
+    t!(
+        "msg_move_summary",
+        "✅ Thành công: {raw} file chính, {side} file phụ đính kèm.",
+        "✅ Success: {raw} main files, {side} attached sidecar files.",
+        "✅ 成功：{raw} 个主文件，{side} 个附属文件。"
+    ),
+    t!("title_pick_dir", "Chọn thư mục", "Select folder", "选择文件夹"),
+    t!("title_pick_txt", "Chọn file TXT", "Select TXT", "选择 TXT 文件"),
+    t!(
+        "title_pick_client_dir",
+        "Chọn thư mục chứa file khách trả về",
+        "Select the folder with the client's returned files",
+        "选择客户返回文件所在的文件夹"
+    ),
+    t!("lbl_text_files", "Tệp văn bản", "Text Files", "文本文件"),
+    t!(
+        "msg_explorer_failed",
+        "Không mở được Explorer: {e}",
+        "Could not open File Explorer: {e}",
+        "无法打开资源管理器：{e}"
+    ),
+    // ---- Bước 3: LR → C1 và C1 → XMP ----
+    t!("dlg_success", "Thành công", "Success", "成功"),
+    t!("msg_item_unknown_error", "Lỗi không xác định", "Unknown error", "未知错误"),
+    t!(
+        "msg_conv_empty_result",
+        "Máy chủ không trả về nội dung nào",
+        "The server returned no content",
+        "服务器未返回任何内容"
+    ),
+    t!(
+        "msg_c1x_bad_name",
+        "Tên file máy chủ trả về không hợp lệ",
+        "The server returned an invalid file name",
+        "服务器返回的文件名无效"
+    ),
+    t!(
+        "msg_c1x_read_fail",
+        "❌ {name}: Không đọc được file - {e}",
+        "❌ {name}: Could not read the file - {e}",
+        "❌ {name}: 无法读取文件 - {e}"
+    ),
+    t!(
+        "msg_c1x_nothing_readable",
+        "Không đọc được file nào hợp lệ để gửi lên máy chủ.",
+        "None of the files could be read, so nothing was sent to the server.",
+        "没有可读取的有效文件，未发送到服务器。"
+    ),
+    t!(
+        "msg_c1x_sending",
+        "Đang gửi {n} file lên máy chủ để xử lý...",
+        "Sending {n} file(s) to the server for processing...",
+        "正在将 {n} 个文件发送到服务器处理..."
+    ),
+    t!(
+        "msg_c1x_batch_error",
+        "❌ Lỗi gửi lô lên máy chủ: {e}",
+        "❌ Failed to send the batch to the server: {e}",
+        "❌ 向服务器发送批次失败：{e}"
+    ),
+    t!(
+        "msg_c1x_item_updated",
+        "✅ {name}  (đã cập nhật — bản gốc lưu trong backup)",
+        "✅ {name}  (updated — the original is saved in the backup)",
+        "✅ {name}  （已更新 — 原文件已备份）"
+    ),
+    t!(
+        "msg_c1x_write_fail",
+        "❌ {name}: Lỗi ghi file - {e}",
+        "❌ {name}: Could not write the file - {e}",
+        "❌ {name}: 写入文件失败 - {e}"
+    ),
+    t!(
+        "msg_c1x_bad_number",
+        "Giá trị không hợp lệ ở ô {field}: \"{text}\"",
+        "Invalid value in the {field} box: \"{text}\"",
+        "{field} 输入框的值无效：\"{text}\""
+    ),
+    t!("msg_lr_saved", "Đã lưu tại:\n{path}", "Saved to:\n{path}", "已保存到：\n{path}"),
+    t!(
+        "msg_lr_unsaved",
+        "Đã chuyển đổi và trừ phí, nhưng chưa lưu file kết quả.",
+        "Converted and billed, but the result has not been saved yet.",
+        "已转换并扣费，但结果文件尚未保存。"
+    ),
+    t!("btn_lr_save_again", "LƯU LẠI KẾT QUẢ", "SAVE THE RESULT", "保存结果"),
+    // ---- Bổ sung bản Rust: NLE Convert ----
+    t!("title_pick_capcut", "Chọn thư mục Project CapCut", "Select CapCut Project Folder", "选择 CapCut 项目文件夹"),
+    t!(
+        "title_nle_output_dir",
+        "Chọn thư mục xuất Project CapCut",
+        "Choose the output folder for the CapCut project",
+        "选择 CapCut 项目的输出文件夹"
+    ),
+    t!("lbl_xml_files", "File XML", "XML Files", "XML 文件"),
+    t!(
+        "lbl_nle_hint_capcut",
+        "Chọn thư mục Project CapCut (thư mục có draft_content.json) để chuyển sang XML cho FCP7/Premiere.",
+        "Select a CapCut project folder (the one containing draft_content.json) to convert it to FCP7/Premiere XML.",
+        "选择 CapCut 项目文件夹（包含 draft_content.json）以转换为 FCP7/Premiere XML。"
+    ),
+    t!(
+        "msg_nle_unsupported",
+        "Chức năng {mode} chưa được hỗ trợ!",
+        "{mode} is not supported yet!",
+        "尚不支持 {mode}！"
+    ),
+    t!("dlg_file_error", "Lỗi file", "File Error", "文件错误"),
+    t!("msg_nle_save_error", "Lỗi khi lưu file: {e}", "Error saving the file: {e}", "保存文件时出错：{e}"),
+    t!("lbl_lr_files", "File Lightroom", "Lightroom Files", "Lightroom 文件"),
+    t!("lbl_xmp_files", "File XMP", "XMP Files", "XMP 文件"),
+    t!("lbl_costyle_files", "Capture One Style", "Capture One Style", "Capture One Style"),
+    t!("lbl_all_files", "Tất cả file", "All files", "所有文件"),
+    t!("btn_browse_file", "Chọn file", "Select file", "选择文件"),
+    t!("lbl_c1x_params", "Thông số đồng bộ & bù trừ (+/-)", "Sync parameters & offsets (+/-)", "同步参数与补偿 (+/-)"),
+    t!(
+        "lbl_c1x_mode_c1lr",
+        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn.",
+        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose.",
+        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。"
+    ),
+    t!(
+        "lbl_c1x_mode_c1c1",
+        "Chỉnh trực tiếp các file .cos trong thư mục. Bản gốc được sao lưu vào thư mục backup_... nằm trong đó.",
+        "Edits the .cos files in the folder in place. Originals are backed up to a backup_... subfolder.",
+        "直接修改文件夹中的 .cos 文件。原文件会备份到其中的 backup_... 子文件夹。"
+    ),
+    t!(
+        "lbl_c1x_mode_lrlr",
+        "Chỉnh trực tiếp các file .xmp trong thư mục. Bản gốc được sao lưu vào thư mục backup_... nằm trong đó.",
+        "Edits the .xmp files in the folder in place. Originals are backed up to a backup_... subfolder.",
+        "直接修改文件夹中的 .xmp 文件。原文件会备份到其中的 backup_... 子文件夹。"
+    ),
+];
+
+static TOOLTIPS: &[(&str, [&str; 3])] = &[
+    t!(
+        "tt_btn_toggle",
+        "Đổi cách tính: Chọn từ trên xuống dưới HOẶC Thuật toán nhét đầy nhất",
+        "Toggle sequential or smart packing algorithm",
+        "切换顺序或智能打包算法"
+    ),
+    t!(
+        "tt_btn_scan_opt",
+        "Tính toán tổ hợp các file sao cho vừa vặn nhất với hạn mức",
+        "Calculate optimal file combination to fit the limit perfectly",
+        "计算最适合限制的文件组合"
+    ),
+    t!(
+        "tt_entry_start_file",
+        "Nhập tên file bắt đầu quét, không cần đuôi mở rộng (VD: C1643). Các file đứng trước nó theo thứ tự tên sẽ bị bỏ qua. Để trống nếu muốn quét từ file đầu tiên.",
+        "Enter the filename to start scanning from, without extension (e.g. C1643). Files that come before it in name order will be skipped. Leave blank to scan from the first file.",
+        "输入开始扫描的文件名，不含扩展名（例如 C1643）。按名称顺序排在它之前的文件将被跳过。留空则从第一个文件开始扫描。"
+    ),
+    t!(
+        "tt_btn_open_exp",
+        "Mở File Explorer và tự động select các file trong danh sách",
+        "Open File Explorer and auto-select files in the list",
+        "打开文件资源管理器并自动选择列表中的文件"
+    ),
+    t!(
+        "tt_btn_swap",
+        "Đảo ngược chiều chuyển đổi (XML sang CapCut HOẶC ngược lại)",
+        "Swap conversion direction (XML to CapCut OR vice versa)",
+        "交换转换方向（XML 到 CapCut 或相反）"
+    ),
+    t!(
+        "tt_btn_predel",
+        "Dời tạm file rác vào thư mục con To_Delete để an toàn",
+        "Temporarily move trash to To_Delete subfolder for safety",
+        "暂时将垃圾移至 To_Delete 子文件夹以保安全"
+    ),
+    t!(
+        "tt_btn_delete",
+        "Cảnh báo: Thao tác xóa vĩnh viễn không thể khôi phục!",
+        "Warning: Permanent deletion cannot be undone!",
+        "警告：永久删除无法撤销！"
+    ),
+    t!(
+        "tt_rad_sidecar",
+        "Xóa các file XMP, XML... rác không còn file gốc đi kèm",
+        "Delete orphaned XMP, XML sidecar files",
+        "删除孤立的 XMP, XML sidecar 文件"
+    ),
+    t!(
+        "tt_rad_nonraw",
+        "Xóa ảnh JPG/PNG nếu đã có file RAW gốc tương ứng trong thư mục",
+        "Delete JPG/PNG if original RAW exists",
+        "如果存在原始 RAW，则删除 JPG/PNG"
+    ),
+    t!(
+        "tt_rad_dup",
+        "Dọn dẹp các file ảnh bị trùng lặp nội dung hoặc tên (giữ lại 1 bản)",
+        "Clean up duplicate image files",
+        "清理重复的图像文件"
+    ),
+    t!(
+        "tt_btn_sync_img",
+        "Lọc file RAW theo file ảnh khách gửi",
+        "Filter and copy RAWs based on selected JPG/PNG images",
+        "根据选定的 JPG/PNG 图像过滤和复制 RAW"
+    ),
+    t!(
+        "tt_btn_sync_folder",
+        "Lọc file RAW bằng cách quét đuôi mở rộng trong thư mục khách gửi",
+        "Filter RAWs based on file extensions in a selected folder",
+        "基于所选文件夹中的文件扩展名过滤 RAW"
+    ),
+    t!(
+        "tt_btn_sync_txt",
+        "Lọc file RAW theo danh sách (ko cần đúng cú pháp) lấy từ .txt",
+        "Filter and copy RAWs based on file names in a .txt list",
+        "根据 .txt 列表中的文件名过滤和复制 RAW"
+    ),
+    t!(
+        "tt_chk_autostart",
+        "Tự động mở ứng dụng khi khởi động máy tính",
+        "Automatically run the app when Windows starts",
+        "Windows 启动时自动运行应用程序"
+    ),
+    t!(
+        "tt_chk_tray",
+        "Khi bấm nút X, ứng dụng sẽ chạy ngầm dưới góc phải màn hình",
+        "App will run in background system tray when closed",
+        "关闭时应用程序将在后台系统托盘中运行"
+    ),
+    t!(
+        "tt_chk_nle_relink",
+        "Tự động dò tìm file gốc trên máy để lấy Timecode chính xác",
+        "Auto-detect local original files for precise Timecode",
+        "自动检测本地原始文件以获得准确的时间码"
+    ),
+    t!(
+        "tt_btn_browse_nle",
+        "Mở hộp thoại chọn thư mục/file gốc cần chuyển đổi",
+        "Select the source folder/file for conversion",
+        "选择要转换的源文件夹/文件"
+    ),
+    t!(
+        "tt_btn_run_nle",
+        "Tiến hành chuyển đổi định dạng Project",
+        "Proceed to convert project format",
+        "继续转换项目格式"
+    ),
+    t!(
+        "tt_btn_c1x_convert",
+        "Gửi từng file .cos lên máy chủ để đồng bộ thông số vào file XMP mẫu",
+        "Send each .cos file to the server to sync settings into your XMP template",
+        "将每个 .cos 文件发送到服务器，以将参数同步到您的 XMP 模板中"
+    ),
+    t!("tt_chk_c1x_saturation", "Saturation — độ bão hoà màu", "Saturation — color intensity", "饱和度 — 颜色浓度"),
+    // ---- Gợi ý của từng tab (trước đây là `bind_notebook_tooltips`) ----
+    t!(
+        "tt_tab_opt",
+        "Tìm tổ hợp có dung lượng gần hạn mức nhất. VD: Cần copy để nhét vừa USB hay tải file lên Drive",
+        "Calculate copy to fit drive perfectly",
+        "计算复制以完美适应驱动器"
+    ),
+    t!(
+        "tt_tab_clean",
+        "Dọn dẹp các file rác, sidecar lẻ và ảnh trùng lặp",
+        "Clean trash, orphaned sidecars, and dupes",
+        "清理垃圾，孤立的sidecar和重复项"
+    ),
+    t!(
+        "tt_tab_tools",
+        "Lọc file RAW dựa trên ảnh/txt khách gửi",
+        "Filter RAW files based on retouched images",
+        "基于修饰图像的智能 RAW 过滤"
+    ),
+    t!(
+        "tt_tab_lr_c1",
+        "Chuyển Preset Lightroom sang Capture One",
+        "Convert project from Lightroom to Capture One",
+        "将项目从 Lightroom 转换为 Capture One"
+    ),
+    t!(
+        "tt_tab_c1_xmp",
+        "Đồng bộ thông số Capture One (.cos) sang file XMP Lightroom",
+        "Sync Capture One (.cos) settings into a Lightroom XMP file",
+        "将 Capture One (.cos) 参数同步到 Lightroom XMP 文件"
+    ),
+    t!(
+        "tt_tab_nle",
+        "Chuyển đổi project Video giữa các phần mềm",
+        "Video NLE Project Converter",
+        "视频 NLE 项目转换器"
+    ),
+    t!("tt_tab_about", "Thông tin phần mềm, cài đặt hệ thống", "Software Info and Settings", "软件信息和设置"),
+];
+
+fn build(table: &'static [(&'static str, [&'static str; 3])]) -> HashMap<&'static str, [&'static str; 3]> {
+    let mut map = HashMap::with_capacity(table.len());
+    for (k, v) in table {
+        map.insert(*k, *v);
+    }
+    map
+}
+
+fn texts() -> &'static HashMap<&'static str, [&'static str; 3]> {
+    static MAP: OnceLock<HashMap<&'static str, [&'static str; 3]>> = OnceLock::new();
+    MAP.get_or_init(|| build(TEXTS))
+}
+
+fn tooltips() -> &'static HashMap<&'static str, [&'static str; 3]> {
+    static MAP: OnceLock<HashMap<&'static str, [&'static str; 3]>> = OnceLock::new();
+    MAP.get_or_init(|| build(TOOLTIPS))
+}
+
+/// Văn bản theo ngôn ngữ; thiếu khoá thì trả lại chính khoá.
+pub fn tr(lang: Lang, key: &str) -> &str {
+    match texts().get(key) {
+        Some(v) => v[lang.index()],
+        None => key,
+    }
+}
+
+/// Gợi ý (tooltip); thiếu khoá thì chuỗi rỗng.
+pub fn tooltip(lang: Lang, key: &str) -> &'static str {
+    tooltips().get(key).map(|v| v[lang.index()]).unwrap_or("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_duplicate_keys() {
+        for table in [TEXTS, TOOLTIPS] {
+            let mut seen = std::collections::HashSet::new();
+            for (k, _) in table {
+                assert!(seen.insert(*k), "khoá trùng: {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_entry_is_filled_for_all_languages() {
+        for (k, v) in TEXTS.iter().chain(TOOLTIPS.iter()) {
+            for (i, s) in v.iter().enumerate() {
+                assert!(!s.is_empty(), "khoá {k} thiếu bản dịch thứ {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn lookup_and_fallback() {
+        assert_eq!(tr(Lang::Vi, "btn_login"), "ĐĂNG NHẬP");
+        assert_eq!(tr(Lang::En, "btn_login"), "LOGIN");
+        assert_eq!(tr(Lang::Cn, "btn_login"), "登录");
+        assert_eq!(tr(Lang::En, "khong_ton_tai"), "khong_ton_tai");
+        assert_eq!(tooltip(Lang::En, "tt_btn_delete"), "Warning: Permanent deletion cannot be undone!");
+        assert_eq!(tooltip(Lang::Vi, "khong_ton_tai"), "");
+    }
+
+    #[test]
+    fn language_codes_round_trip() {
+        for l in Lang::ALL {
+            assert_eq!(Lang::from_code(l.code()), l);
+        }
+        assert_eq!(Lang::from_code("xx"), Lang::Vi);
+    }
+}

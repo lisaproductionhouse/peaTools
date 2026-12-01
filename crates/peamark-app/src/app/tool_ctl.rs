@@ -1,0 +1,766 @@
+//! Điều khiển các công cụ (Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP, NLE Convert): đọc biểu mẫu, kiểm tra đầu
+//! vào theo đúng thứ tự của bản Python, chạy việc nền và nhận kết quả để cập nhật log, nút bấm, số dư.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use chrono::Local;
+use eframe::egui::ViewportCommand;
+use peamark_core::{
+    i18n::tr,
+    service::PayError,
+    tools::{
+        clean::CleanParams,
+        convert as convert_core,
+        nle::{self as nle_core, NleApp, NleMode, capcut, save as nle_save},
+        pathutil, pytext,
+        space::{self as space_core, SpaceScan},
+    },
+};
+
+use super::{ConfirmAction, Dialog, PeaMarkApp, ToastKind};
+use crate::{
+    platform::FileType,
+    tools::{
+        Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, existing_dir, fill,
+        filter::{
+            self as filter_tool, BuildJob, MatchJob, MoveJob, PendingMove, PrepareJob, Progress, Source, SyncMode,
+        },
+        lrc1 as lrc1_tool,
+        nle::{self as nle_tool, Unsaved as NleUnsaved},
+        path_is, space as space_tool,
+    },
+};
+
+/// Thời gian giữ thanh tiến trình sau chữ "Hoàn tất!" (`time.sleep(0.3)` của bản Python).
+const PROGRESS_LINGER_SECS: f64 = 0.3;
+
+/// Ô đường dẫn nào đang được chọn bằng nút 📁.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowseTarget {
+    Space(usize),
+    Clean,
+    Filter,
+    /// Thư mục chứa file `.cos`/`.xmp` của tab C1 → XMP.
+    C1xFolder,
+    /// File Lightroom (`.xmp`, `.lrtemplate`) của tab LR → C1.
+    LrFile,
+    /// File XMP mẫu của tab C1 → XMP.
+    C1xTemplate,
+}
+
+impl PeaMarkApp {
+    /// Trừ phí và log sử dụng của một công cụ: giá lấy từ bảng giá của server tại thời điểm bấm nút.
+    fn billing(&self, key: &'static str) -> Billing {
+        Billing { token: self.session.token().to_string(), key, paid: self.session.costs().is_paid(key) }
+    }
+
+    fn warn(&mut self, key: &'static str) {
+        self.dialog = Some(Dialog::Info { title_key: "dlg_warning", text: tr(self.lang(), key).to_string() });
+    }
+
+    // ----- Chọn thư mục / file --------------------------------------------------------------------------------
+
+    /// Nút 📁 của một ô đường dẫn: `askdirectory()` rồi `normpath` (huỷ thì giữ nguyên).
+    pub(crate) fn browse_dir(&mut self, target: BrowseTarget) {
+        let start = match target {
+            BrowseTarget::Space(i) => self.tools.space.dirs.get(i).cloned().unwrap_or_default(),
+            BrowseTarget::Clean => self.tools.clean.dir.clone(),
+            BrowseTarget::Filter => self.tools.filter.dir.clone(),
+            BrowseTarget::C1xFolder => self.tools.c1x.folder.clone(),
+            BrowseTarget::LrFile | BrowseTarget::C1xTemplate => return,
+        };
+        let Some(picked) = (self.hooks.pick_folder)(tr(self.lang(), "title_pick_dir"), &start) else {
+            return;
+        };
+        let text = pathutil::normpath(&picked).to_string_lossy().into_owned();
+        match target {
+            BrowseTarget::Space(i) => {
+                if let Some(slot) = self.tools.space.dirs.get_mut(i) {
+                    *slot = text;
+                }
+            }
+            BrowseTarget::Clean => self.tools.clean.dir = text,
+            BrowseTarget::Filter => self.tools.filter.dir = text,
+            BrowseTarget::C1xFolder => self.tools.c1x.folder = text,
+            BrowseTarget::LrFile | BrowseTarget::C1xTemplate => {}
+        }
+    }
+
+    /// Nút 📁 của ô file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên).
+    pub(crate) fn browse_file(&mut self, target: BrowseTarget) {
+        let lang = self.lang();
+        let all_files: FileType<'_> = (tr(lang, "lbl_all_files"), &["*"]);
+        let picked = match target {
+            BrowseTarget::LrFile => {
+                let types = [(tr(lang, "lbl_lr_files"), &["xmp", "lrtemplate"][..]), all_files];
+                (self.hooks.pick_file)(None, None, &types)
+            }
+            BrowseTarget::C1xTemplate => {
+                let types = [(tr(lang, "lbl_xmp_files"), &["xmp"][..]), all_files];
+                (self.hooks.pick_file)(None, None, &types)
+            }
+            _ => return,
+        };
+        let Some(picked) = picked else {
+            return;
+        };
+        let text = pathutil::normpath(&picked).to_string_lossy().into_owned();
+        match target {
+            BrowseTarget::LrFile => self.tools.lr.path = text,
+            BrowseTarget::C1xTemplate => self.tools.c1x.template = text,
+            _ => {}
+        }
+    }
+
+    // ----- Dung lượng -----------------------------------------------------------------------------------------
+
+    /// Thêm một ô thư mục nguồn (nút "+").
+    pub(crate) fn space_add_dir(&mut self) {
+        self.tools.space.dirs.push(String::new());
+    }
+
+    /// Bỏ một ô thư mục nguồn (nút "x"); luôn giữ lại ít nhất một ô.
+    pub(crate) fn space_remove_dir(&mut self, index: usize) {
+        let dirs = &mut self.tools.space.dirs;
+        if dirs.len() > 1 && index < dirs.len() {
+            dirs.remove(index);
+        }
+    }
+
+    /// Nút QUÉT & TÍNH TOÁN (`run_optimize`).
+    pub(crate) fn click_space_scan(&mut self) {
+        if self.tools.space.busy || !self.guard_tool_run() {
+            return;
+        }
+        // Python xoá lựa chọn cũ ngay khi bấm nút, kể cả khi sau đó giá trị nhập sai.
+        self.tools.space.selected.clear();
+        let st = &self.tools.space;
+        let limit_bytes = match space_core::parse_limit(&st.limit, &st.minus) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.warn(space_tool::limit_error_key(e));
+                return;
+            }
+        };
+        let scan = SpaceScan {
+            dirs: space_core::resolve_dirs(&st.dirs),
+            include_dirs: st.include_dirs,
+            include_video: st.include_video,
+            include_raw: st.include_raw,
+            include_image: st.include_image,
+            start_stem: space_core::start_stem_of(&st.start_file),
+        };
+        let job = space_tool::Job {
+            scan,
+            limit_bytes,
+            sequential: st.sequential,
+            limit_text: st.limit.clone(),
+            bill: self.billing("opt"),
+            lang: self.lang(),
+        };
+        self.tools.space.busy = true;
+        self.tasks.run_tool(ToolId::Space, move |svc, out| space_tool::run(svc, out, job));
+    }
+
+    /// Nút MỞ EXPLORER & CHỌN: thu nhỏ cửa sổ rồi mở từng thư mục và chọn các mục đã tính được.
+    pub(crate) fn click_space_reveal(&mut self) {
+        if self.tools.space.busy || self.tools.space.selected.is_empty() {
+            return;
+        }
+        let items = self.tools.space.selected.clone();
+        let reveal = self.hooks.reveal.clone();
+        self.tools.space.busy = true;
+        self.ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        self.tasks.run_tool(ToolId::Space, move |_, out| space_tool::reveal(out, &reveal, &items));
+    }
+
+    // ----- Dọn dẹp --------------------------------------------------------------------------------------------
+
+    fn clean_params(&self, dir: PathBuf) -> CleanParams {
+        let st = &self.tools.clean;
+        CleanParams { dir, mode: st.mode, keep: st.keep, dup_newest: st.dup_newest, dup_rename: st.dup_rename }
+    }
+
+    /// Nút QUÉT (`run_clean`): trừ phí `clean`, quét, ghi log sử dụng.
+    pub(crate) fn click_clean_scan(&mut self) {
+        if self.tools.clean.busy || !self.guard_tool_run() {
+            return;
+        }
+        self.tools.clean.scan = Default::default();
+        let Some(dir) = existing_dir(&self.tools.clean.dir) else {
+            self.tools.clean.log.write(LogKind::Error, tr(self.lang(), "msg_invalid_dir"), true);
+            return;
+        };
+        let job = clean_tool::Job {
+            action: clean_tool::Action::Scan,
+            params: self.clean_params(dir),
+            scan: Default::default(),
+            bill: self.billing("clean"),
+            lang: self.lang(),
+        };
+        self.tools.clean.busy = true;
+        self.tasks.run_tool(ToolId::Clean, move |svc, out| clean_tool::run(svc, out, job));
+    }
+
+    /// Nút DỜI VÀO TO_DELETE (`move_to_predel`).
+    pub(crate) fn click_clean_predel(&mut self) {
+        if !self.tools.clean.can_act() || !self.guard_tool_run() {
+            return;
+        }
+        self.start_clean_action(clean_tool::Action::MoveToPredel);
+    }
+
+    /// Nút XÓA VĨNH VIỄN: hỏi xác nhận trước (`delete_clean_files`).
+    pub(crate) fn click_clean_delete(&mut self) {
+        if !self.tools.clean.can_act() || !self.guard_tool_run() {
+            return;
+        }
+        self.dialog = Some(Dialog::Confirm {
+            title_key: "title_confirm",
+            text: peamark_core::i18n::tooltip(self.lang(), "tt_btn_delete").to_string(),
+            action: ConfirmAction::CleanDelete,
+        });
+    }
+
+    fn start_clean_action(&mut self, action: clean_tool::Action) {
+        let Some(dir) = existing_dir(&self.tools.clean.dir) else {
+            self.tools.clean.log.write(LogKind::Error, tr(self.lang(), "msg_invalid_dir"), true);
+            return;
+        };
+        let job = clean_tool::Job {
+            action,
+            params: self.clean_params(dir),
+            scan: self.tools.clean.scan.clone(),
+            bill: self.billing("clean"),
+            lang: self.lang(),
+        };
+        self.tools.clean.busy = true;
+        self.tasks.run_tool(ToolId::Clean, move |svc, out| clean_tool::run(svc, out, job));
+    }
+
+    // ----- Lọc file -------------------------------------------------------------------------------------------
+
+    /// Nút TẠO LIST (`run_build_list`).
+    pub(crate) fn click_build_list(&mut self) {
+        if self.tools.filter.busy || !self.guard_tool_run() {
+            return;
+        }
+        let lang = self.lang();
+        let Some(dir) = existing_dir(&self.tools.filter.dir) else {
+            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
+            return;
+        };
+        let exts = self.tools.filter.selected_exts();
+        if exts.is_empty() {
+            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
+            return;
+        }
+        let job = BuildJob { dir, exts, bill: self.billing("tools"), lang };
+        self.tools.filter.busy = true;
+        self.tasks.run_tool(ToolId::Filter, move |svc, out| filter_tool::build_list(svc, out, job));
+    }
+
+    /// Ba nút lọc RAW (`_execute_smart_sync`): miễn phí và không ghi log sử dụng.
+    pub(crate) fn click_sync(&mut self, mode: SyncMode) {
+        if self.tools.filter.busy || !self.guard_tool_run() {
+            return;
+        }
+        let lang = self.lang();
+        let Some(dir) = existing_dir(&self.tools.filter.dir) else {
+            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
+            return;
+        };
+        let exts = self.tools.filter.selected_exts();
+        self.tools.filter.busy = true;
+        self.tools.filter.progress = None;
+        let job = PrepareJob { dir, mode, exts, lang };
+        self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::prepare(out, job));
+    }
+
+    /// Giai đoạn 1 xong ở chế độ TXT/thư mục: mở hộp chọn nguồn, huỷ thì dừng (như Python, im lặng).
+    fn ask_sync_source(&mut self, mode: SyncMode, prepared: peamark_core::tools::filter::Prepared, exts: Vec<String>) {
+        let lang = self.lang();
+        let project_dir = PathBuf::from(&self.tools.filter.dir);
+        let source = if mode == SyncMode::Txt {
+            let types = [(tr(lang, "lbl_text_files"), &["txt"][..])];
+            (self.hooks.pick_file)(Some(tr(lang, "title_pick_txt")), None, &types).map(Source::Txt)
+        } else {
+            (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), &self.tools.filter.dir).map(Source::Folder)
+        };
+        let Some(source) = source else {
+            self.tools.filter.busy = false;
+            return;
+        };
+        let dir = existing_dir(&self.tools.filter.dir).unwrap_or(project_dir);
+        let job = MatchJob { prepared, source, exts, dir, lang };
+        self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::match_requests(out, job));
+    }
+
+    /// Trả lời hộp thoại xác nhận.
+    pub(crate) fn answer_confirm(&mut self, action: ConfirmAction, yes: bool) {
+        match action {
+            ConfirmAction::CleanDelete => {
+                if yes {
+                    self.start_clean_action(clean_tool::Action::Delete);
+                }
+            }
+            ConfirmAction::FilterMove => {
+                let Some(pending) = self.tools.filter.pending.take() else {
+                    self.tools.filter.busy = false;
+                    return;
+                };
+                if !yes {
+                    self.tools.filter.busy = false;
+                    return;
+                }
+                self.tools.filter.progress = Some(Progress {
+                    done: 0,
+                    total: pending.candidates.len(),
+                    text: tr(self.lang(), "msg_prepare").to_string(),
+                    hide_at: None,
+                });
+                let job = MoveJob { project: pending.project, candidates: pending.candidates };
+                self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::move_files(out, job));
+            }
+        }
+    }
+
+    // ----- LR → C1 --------------------------------------------------------------------------------------------
+
+    /// Nút CHUYỂN ĐỔI (`convert_via_php`): gửi file lên server (server trừ phí), rồi hỏi nơi lưu `.costyle`.
+    pub(crate) fn click_lr_convert(&mut self) {
+        if self.tools.lr.busy || !self.guard_tool_run() {
+            return;
+        }
+        // Nút chỉ bấm được khi ô là file có thật; kiểm tra lại lúc bấm và bỏ qua im lặng như Python.
+        let text = self.tools.lr.path.trim().to_string();
+        if !path_is(&text, PathKind::File) {
+            return;
+        }
+        let job = lrc1_tool::Job { path: PathBuf::from(text), bill: self.billing("lr_c1"), lang: self.lang() };
+        let lr = &mut self.tools.lr;
+        lr.busy = true;
+        lr.unsaved = None;
+        lr.log.clear();
+        self.tasks.run_tool(ToolId::LrC1, move |svc, out| lrc1_tool::convert(svc, out, job));
+    }
+
+    /// Hộp "Lưu" rồi ghi file `.costyle` (`asksaveasfilename` + `open(save_path, "w", encoding="utf-8")`). Chạy ở luồng
+    /// giao diện, cả khi mới chuyển đổi xong lẫn khi người dùng bấm "LƯU LẠI KẾT QUẢ".
+    pub(crate) fn save_lr_result(&mut self) {
+        let Some(unsaved) = self.tools.lr.unsaved.clone() else {
+            self.tools.lr.busy = false;
+            return;
+        };
+        let lang = self.lang();
+        let suggested = convert_core::costyle_file_name(&unsaved.source);
+        let types = [(tr(lang, "lbl_costyle_files"), &["costyle"][..])];
+        let picked = (self.hooks.pick_save)("", &suggested, &types);
+        self.tools.lr.busy = false;
+        // Huỷ hộp "Lưu": kết quả đã trả phí nên được giữ lại (xem `Unsaved`); giao diện hiện nút lưu lại.
+        let Some(picked) = picked else {
+            return;
+        };
+        let path = convert_core::with_default_extension(picked, "costyle");
+        match pytext::write_text(&path, &unsaved.content) {
+            Ok(()) => {
+                self.tools.lr.unsaved = None;
+                let text = fill(tr(lang, "msg_lr_saved"), &[("path", &path.to_string_lossy())]);
+                self.tools.lr.log.write(LogKind::Success, &text, false);
+                self.dialog = Some(Dialog::Info { title_key: "dlg_success", text });
+            }
+            Err(e) => self.lr_error(e.to_string()),
+        }
+    }
+
+    /// Báo lỗi của tab LR → C1: một dòng trong log và hộp thoại lỗi (`messagebox.showerror("Error", str(e))`).
+    fn lr_error(&mut self, text: String) {
+        self.tools.lr.log.write(LogKind::Error, &format!("❌ {text}"), false);
+        self.dialog = Some(Dialog::Info { title_key: "dlg_error", text });
+    }
+
+    // ----- C1 → XMP -------------------------------------------------------------------------------------------
+
+    /// Nút BẮT ĐẦU XỬ LÝ (`start_c1_to_xmp_conversion`).
+    pub(crate) fn click_c1x_start(&mut self) {
+        if self.tools.c1x.busy || !self.guard_tool_run() {
+            return;
+        }
+        let lang = self.lang();
+        let (mode, checks) = (self.tools.c1x.mode, self.tools.c1x.checks);
+        let folder_text = self.tools.c1x.folder.trim().to_string();
+        let template_text =
+            if mode.needs_template() { self.tools.c1x.template.trim().to_string() } else { String::new() };
+        if !path_is(&folder_text, PathKind::Dir) || (mode.needs_template() && !path_is(&template_text, PathKind::File))
+        {
+            self.warn("msg_c1x_invalid_paths");
+            return;
+        }
+        let folder = PathBuf::from(&folder_text);
+        let names = match convert_core::source_files(&folder, mode) {
+            Ok(names) => names,
+            Err(e) => {
+                self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
+                return;
+            }
+        };
+        if names.is_empty() {
+            self.warn("msg_c1x_no_cos");
+            return;
+        }
+        // Python đọc các ô bù trừ muộn hơn (trong luồng nền, lỗi hiện thành "lỗi gửi lô"); ở đây báo ngay, trước khi
+        // hỏi thư mục xuất, và cũng không tính phí.
+        let offsets = match self.tools.c1x.offsets.parse() {
+            Ok(offsets) => offsets,
+            Err(bad) => {
+                let field = tr(lang, bad.field.label_key()).trim_end_matches(':');
+                let text = fill(tr(lang, "msg_c1x_bad_number"), &[("field", field), ("text", &bad.text)]);
+                self.dialog = Some(Dialog::Info { title_key: "dlg_warning", text });
+                return;
+            }
+        };
+
+        let (template, out_dir) = if mode.needs_template() {
+            // `askdirectory` rồi mới đọc file mẫu; huỷ thì thôi (im lặng).
+            let Some(chosen) = (self.hooks.pick_folder)(tr(lang, "msg_c1x_choose_output"), "") else {
+                return;
+            };
+            match pytext::read_text_strict(Path::new(&template_text)) {
+                Ok(template) => (Some(template), chosen),
+                Err(e) => {
+                    self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
+                    return;
+                }
+            }
+        } else {
+            // Hai chế độ ghi đè tại chỗ: tự tạo thư mục sao lưu kèm thời gian ngay trong thư mục nguồn.
+            let backup = convert_core::backup_folder_name(Local::now().naive_local());
+            (None, folder.join(backup))
+        };
+
+        let job = c1xmp_tool::Job {
+            mode,
+            folder,
+            names,
+            checks,
+            offsets,
+            template,
+            out_dir,
+            bill: self.billing("c1_xmp"),
+            lang,
+        };
+        let c1x = &mut self.tools.c1x;
+        c1x.busy = true;
+        c1x.sending = None;
+        c1x.log.clear();
+        self.tasks.run_tool(ToolId::C1Xmp, move |svc, out| c1xmp_tool::run(svc, out, job));
+    }
+
+    // ----- NLE Convert ----------------------------------------------------------------------------------------
+
+    /// Nút 📁 (`browse_path`): nguồn CapCut chọn thư mục project rồi tự điền FPS và DF/NDF từ file của project; nguồn
+    /// khác chọn một file. Huỷ thì giữ nguyên.
+    pub(crate) fn browse_nle(&mut self) {
+        let lang = self.lang();
+        if self.tools.nle.source == NleApp::CapCut {
+            let Some(picked) = (self.hooks.pick_folder)(tr(lang, "title_pick_capcut"), "") else {
+                return;
+            };
+            self.tools.nle.path = pathutil::normpath(&picked).to_string_lossy().into_owned();
+            // Không đọc được hai file của project thì để nguyên hai ô (Python bỏ qua lỗi im lặng).
+            if let Some(autofill) = capcut::autofill(&picked.to_string_lossy()) {
+                self.tools.nle.apply_autofill(autofill);
+            }
+        } else {
+            let all_files: FileType<'_> = (tr(lang, "lbl_all_files"), &["*"]);
+            let xml: FileType<'_> = (tr(lang, "lbl_xml_files"), &["xml"]);
+            let types = if self.tools.nle.source == NleApp::Fcp7 { vec![xml, all_files] } else { vec![all_files] };
+            let Some(picked) = (self.hooks.pick_file)(None, None, &types) else {
+                return;
+            };
+            self.tools.nle.path = pathutil::normpath(&picked).to_string_lossy().into_owned();
+        }
+    }
+
+    /// Nút CHUYỂN ĐỔI (`run_conversion`): gửi lên server (server trừ phí), rồi hỏi nơi lưu kết quả.
+    pub(crate) fn click_nle_convert(&mut self) {
+        if self.tools.nle.busy || !self.guard_tool_run() {
+            return;
+        }
+        let lang = self.lang();
+        let st = &self.tools.nle;
+        // Cùng một phần mềm ở hai bên: bỏ qua im lặng như Python.
+        if st.source == st.dest {
+            return;
+        }
+        // Kiểm tra theo thứ tự của Python: đường dẫn trống, chiều chưa hỗ trợ, rồi file/thư mục có thật không.
+        let path = st.path.trim().to_string();
+        if path.is_empty() {
+            self.nle_error("dlg_error", tr(lang, "msg_nle_err_path").to_string());
+            return;
+        }
+        let Some(mode) = st.mode() else {
+            let text = fill(tr(lang, "msg_nle_unsupported"), &[("mode", &nle_core::mode_code(st.source, st.dest))]);
+            self.nle_error("dlg_error", text);
+            return;
+        };
+        let (found, missing_key) = match mode {
+            NleMode::Fcp7ToCapCut => (Path::new(&path).is_file(), "msg_nle_err_xml"),
+            NleMode::CapCutToFcp7 => (Path::new(&path).is_dir(), "msg_nle_err_cc"),
+        };
+        if !found {
+            self.nle_error("dlg_error", tr(lang, missing_key).to_string());
+            return;
+        }
+        let job = nle_tool::Job {
+            mode,
+            path,
+            fps: st.fps.clone(),
+            df_ndf: st.df_ndf.to_string(),
+            relink: st.relink,
+            memory: Arc::clone(&st.memory),
+            bill: self.billing("nle"),
+            lang,
+        };
+        let nle = &mut self.tools.nle;
+        nle.busy = true;
+        nle.unsaved = None;
+        nle.log.clear();
+        self.tasks.run_tool(ToolId::Nle, move |svc, out| nle_tool::run(svc, out, job));
+    }
+
+    /// Hộp "Lưu" (CapCut → FCP7) hoặc hộp chọn thư mục xuất (FCP7 → CapCut) rồi ghi kết quả. Chạy ở luồng giao diện, cả khi
+    /// mới chuyển đổi xong lẫn khi người dùng bấm "LƯU LẠI KẾT QUẢ".
+    pub(crate) fn save_nle_result(&mut self) {
+        let Some(unsaved) = self.tools.nle.unsaved.clone() else {
+            self.tools.nle.busy = false;
+            return;
+        };
+        let lang = self.lang();
+        match unsaved {
+            NleUnsaved::Xml { parent_dir, name, text } => {
+                // `asksaveasfilename(initialdir=<thư mục chứa project>, initialfile=<tên không trùng>)`.
+                let suggested = nle_save::suggest_xml_name(&parent_dir, &name);
+                let types = [("Final Cut Pro XML", &["xml"][..])];
+                let picked = (self.hooks.pick_save)(&parent_dir, &suggested, &types);
+                self.tools.nle.busy = false;
+                // Huỷ hộp "Lưu": kết quả đã trả phí nên được giữ lại (xem `Unsaved`); giao diện hiện nút lưu lại.
+                let Some(picked) = picked else {
+                    return;
+                };
+                let path = convert_core::with_default_extension(picked, "xml");
+                match nle_save::write_xml(&path, &text) {
+                    Ok(()) => {
+                        self.tools.nle.unsaved = None;
+                        let done = tr(lang, "msg_nle_suc_xml");
+                        self.nle_done(format!("{done}\n{}", path.display()), done.to_string());
+                    }
+                    Err(e) => self.nle_error("dlg_error", e),
+                }
+            }
+            NleUnsaved::CapCut { timeline, files } => {
+                let picked = (self.hooks.pick_folder)(tr(lang, "title_nle_output_dir"), "");
+                self.tools.nle.busy = false;
+                let Some(root) = picked else {
+                    return;
+                };
+                match nle_save::write_capcut_project(&root, &timeline, &files) {
+                    Ok(dir) => {
+                        self.tools.nle.unsaved = None;
+                        let text = format!("{}{}", tr(lang, "msg_nle_suc_cc"), dir.display());
+                        self.nle_done(text.clone(), text);
+                    }
+                    Err(e) => {
+                        let text = fill(tr(lang, "msg_nle_save_error"), &[("e", &e)]);
+                        self.nle_error("dlg_file_error", text);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Báo kết quả tốt của tab NLE: một dòng log và hộp thoại "Thành công".
+    fn nle_done(&mut self, log_text: String, dialog_text: String) {
+        self.tools.nle.log.write(LogKind::Success, &log_text, false);
+        self.dialog = Some(Dialog::Info { title_key: "dlg_success", text: dialog_text });
+    }
+
+    /// Báo lỗi của tab NLE: một dòng trong log và hộp thoại lỗi (`messagebox.showerror`).
+    fn nle_error(&mut self, title_key: &'static str, text: String) {
+        self.tools.nle.log.write(LogKind::Error, &format!("❌ {text}"), false);
+        self.dialog = Some(Dialog::Info { title_key, text });
+    }
+
+    fn on_nle_event(&mut self, event: nle_tool::Event) {
+        match event {
+            nle_tool::Event::NeedRelink { file_name, original, reply } => {
+                // `askopenfilename(title="Không tìm thấy: <tên>\nĐường dẫn gốc: <đường dẫn>", initialfile=<tên>)`: tiêu đề
+                // hộp thoại hệ thống chỉ có một dòng nên xuống dòng đổi thành dấu cách.
+                let lang = self.lang();
+                let title =
+                    format!("{}{file_name}{}{original}", tr(lang, "msg_nle_not_found"), tr(lang, "msg_nle_orig_path"))
+                        .replace('\n', " ");
+                let picked = (self.hooks.pick_file)(Some(&title), Some(&file_name), &[]);
+                // Luồng nền đang chờ câu trả lời; nó đã thoát thì không ai nhận.
+                let _ = reply.send(picked);
+            }
+            nle_tool::Event::Converted(unsaved) => {
+                self.tools.nle.unsaved = Some(unsaved);
+                self.save_nle_result();
+            }
+            nle_tool::Event::Failed { title_key, text } => {
+                self.tools.nle.busy = false;
+                self.nle_error(title_key, text);
+            }
+        }
+    }
+
+    // ----- Nhận kết quả ---------------------------------------------------------------------------------------
+
+    pub(super) fn on_tool_event(&mut self, event: ToolEvent) {
+        match event {
+            ToolEvent::Log { tool, kind, text, clear } => self.tools.log_mut(tool).write(kind, &text, clear),
+            ToolEvent::Idle(tool) => self.tools.set_busy(tool, false),
+            ToolEvent::Deducted { token, deduction } => {
+                // Chỉ áp số dư nếu vẫn là phiên đã gửi yêu cầu (người dùng có thể đã đăng xuất/đăng nhập tài khoản khác).
+                if self.session.is_logged_in() && self.session.token() == token {
+                    self.session.apply_deduction(&deduction);
+                }
+            }
+            ToolEvent::PayFailed(error) => self.show_pay_error(error),
+            ToolEvent::Space(event) => self.on_space_event(event),
+            ToolEvent::Clean(clean_tool::Event::Scanned(scan)) => {
+                clean_tool::write_scan_log(&mut self.tools.clean.log, self.session.lang(), &scan);
+                self.tools.clean.scan = scan;
+            }
+            ToolEvent::Filter(event) => self.on_filter_event(event),
+            ToolEvent::LrC1(event) => self.on_lr_event(event),
+            ToolEvent::C1Xmp(event) => self.on_c1x_event(event),
+            ToolEvent::Nle(event) => self.on_nle_event(event),
+        }
+    }
+
+    /// `process_deduction_api` thất bại: hộp thoại lỗi như bản Python.
+    fn show_pay_error(&mut self, error: PayError) {
+        let lang = self.lang();
+        self.dialog = Some(match error {
+            PayError::Rejected(message) => Dialog::Info {
+                title_key: "title_payment_failed",
+                text: message.unwrap_or_else(|| tr(lang, "msg_unknown_error").to_string()),
+            },
+            PayError::Connection(e) => {
+                Dialog::Info { title_key: "title_conn_error", text: format!("{}{e}", tr(lang, "msg_cannot_deduct")) }
+            }
+        });
+    }
+
+    fn on_space_event(&mut self, event: space_tool::Event) {
+        match event {
+            space_tool::Event::Picked { items, total } => {
+                let lang = self.lang();
+                let log = &mut self.tools.space.log;
+                log.clear();
+                for item in &items {
+                    log.write(
+                        LogKind::Plain,
+                        &format!(" • {} ({})", item.name, space_core::format_gb(item.size)),
+                        false,
+                    );
+                }
+                log.write(LogKind::Plain, "", false);
+                log.write(
+                    LogKind::Total,
+                    &format!("{}: {}", tr(lang, "lbl_total_caps"), space_core::format_gb(total)),
+                    false,
+                );
+                self.tools.space.selected = items;
+            }
+            space_tool::Event::RevealFailed(e) => {
+                let text = fill(tr(self.lang(), "msg_explorer_failed"), &[("e", &e)]);
+                self.toast(ToastKind::Error, text);
+            }
+        }
+    }
+
+    fn on_filter_event(&mut self, event: filter_tool::Event) {
+        use filter_tool::Event;
+        let lang = self.lang();
+        match event {
+            Event::NeedSource { mode, prepared, exts } => self.ask_sync_source(mode, prepared, exts),
+            Event::ConfirmMove { project, candidates } => {
+                let text = fill(tr(lang, "msg_confirm_move"), &[("n", &candidates.len().to_string())]);
+                self.tools.filter.pending = Some(PendingMove { project, candidates });
+                self.dialog =
+                    Some(Dialog::Confirm { title_key: "title_confirm", text, action: ConfirmAction::FilterMove });
+            }
+            Event::Progress { done, total, name } => {
+                if let Some(p) = self.tools.filter.progress.as_mut() {
+                    p.done = done;
+                    p.total = total;
+                    p.text = fill(
+                        tr(lang, "msg_moving"),
+                        &[("name", &name), ("i", &done.to_string()), ("n", &total.to_string())],
+                    );
+                }
+            }
+            Event::Moved(summary) => {
+                let linger = self.clock() + PROGRESS_LINGER_SECS;
+                if let Some(p) = self.tools.filter.progress.as_mut() {
+                    p.done = p.total;
+                    p.text = tr(lang, "msg_done_short").to_string();
+                    p.hide_at = Some(linger);
+                }
+                let text = fill(
+                    tr(lang, "msg_move_summary"),
+                    &[("raw", &summary.moved_raw.to_string()), ("side", &summary.moved_side.to_string())],
+                );
+                self.tools.filter.log.write(LogKind::Success, &text, true);
+            }
+        }
+    }
+
+    fn on_lr_event(&mut self, event: lrc1_tool::Event) {
+        match event {
+            lrc1_tool::Event::Converted { source, content } => {
+                self.tools.lr.unsaved = Some(lrc1_tool::Unsaved { source, content });
+                self.save_lr_result();
+            }
+            lrc1_tool::Event::Failed(text) => {
+                self.tools.lr.busy = false;
+                self.lr_error(text);
+            }
+        }
+    }
+
+    fn on_c1x_event(&mut self, event: c1xmp_tool::Event) {
+        match event {
+            c1xmp_tool::Event::Sending { n } => self.tools.c1x.sending = Some(n),
+            c1xmp_tool::Event::Finished(result) => {
+                self.tools.c1x.busy = false;
+                self.tools.c1x.sending = None;
+                self.dialog = Some(match result {
+                    Ok(summary) => {
+                        Dialog::Info { title_key: "dlg_success", text: c1xmp_tool::summary_text(self.lang(), &summary) }
+                    }
+                    Err(text) => Dialog::Info { title_key: "dlg_error", text },
+                });
+            }
+        }
+    }
+
+    /// Mỗi nhịp: ẩn thanh tiến trình đã hết thời gian chờ. Trả thời gian còn lại tới lúc đó (để lên lịch vẽ lại).
+    pub(super) fn tick_tools(&mut self) -> Option<std::time::Duration> {
+        let now = self.clock();
+        let progress = self.tools.filter.progress.as_ref()?;
+        let hide_at = progress.hide_at?;
+        if now >= hide_at {
+            self.tools.filter.progress = None;
+            None
+        } else {
+            Some(std::time::Duration::from_secs_f64(hide_at - now))
+        }
+    }
+}

@@ -1,0 +1,182 @@
+# PeaTools (bản Rust) — v0.0.1
+
+Bản viết lại `PeaTools.py` (Python/CustomTkinter, v1.00) sang Rust cho Windows. Giao diện dùng **egui/eframe**
+(vẽ bằng GPU, một tệp `.exe`, không cần cài thêm gì). Toàn bộ luồng nghiệp vụ và luồng kết nối máy chủ PHP
+(`https://peamark.com/app-api`) giữ nguyên như bản Python.
+
+## Build trên Windows
+
+1. Cài Rust: https://rustup.rs (chọn toolchain `stable-x86_64-pc-windows-msvc`).
+2. Cài **Visual Studio Build Tools** (workload "Desktop development with C++", gồm cả Windows SDK) nếu rustup chưa tự
+   yêu cầu. Windows SDK cung cấp `rc.exe`, dùng để nhúng biểu tượng và thông tin phiên bản vào `PeaTools.exe`.
+3. Trong thư mục này:
+
+```powershell
+cargo run --release -p peatools     # chạy thử
+cargo build --release               # tạo target\release\PeaTools.exe (LTO mỏng, build nhanh vừa phải)
+cargo build --profile dist          # tạo target\dist\PeaTools.exe (LTO đầy đủ: nhỏ và nhanh nhất, build lâu hơn) — bản gửi đi
+cargo test --workspace              # chạy toàn bộ test (không cần mạng)
+```
+
+Bản build mặc định cần `VCRUNTIME140.dll` (Microsoft Visual C++ Redistributable), có sẵn trên hầu hết máy Windows 10/11
+nhưng máy mới cài sạch có thể chưa có. Muốn `PeaTools.exe` chạy được ở mọi máy mà không cần cài thêm gì, build bản gửi đi
+với thư viện C tĩnh (chưa bật sẵn trong dự án vì chưa thử được trên Windows; nếu `cargo` báo lỗi liên kết khi bật thì
+báo lại):
+
+```powershell
+$env:RUSTFLAGS = "-C target-feature=+crt-static"
+cargo build --profile dist
+```
+
+**Nhật ký lỗi**: ứng dụng ghi `%APPDATA%\PeaMark\peatools.log` (cạnh `peamark_config.json`) — mỗi lần mở một dòng
+"PeaTools 0.0.1 khởi động", và các lỗi vốn chỉ in ra console ở bản Python (không tạo được khay, ghi Registry lỗi, ghi log
+sử dụng lên server lỗi, lưu cấu hình lỗi, panic…). Bản phát hành không có cửa sổ console nên khi gặp sự cố hãy gửi file này
+(chỉ có nội dung thông báo lỗi, không có mật khẩu hay token; quá 256 KiB thì được đổi tên thành `peatools.log.old`).
+
+Thiếu `rc.exe` thì chương trình vẫn biên dịch và chạy được, nhưng `PeaTools.exe` không có biểu tượng và `cargo` in một
+dòng `warning: PeaTools: không nhúng được biểu tượng/manifest vào .exe …`.
+
+Nếu `cargo build` báo lỗi, hãy gửi nguyên văn lỗi để mình sửa (phần mã chỉ chạy trên Windows — khay hệ thống,
+khởi động cùng Windows, khoá một bản chạy, hộp chọn thư mục, nhúng tài nguyên — chưa được biên dịch thử ở môi trường
+Linux của mình, trừ phần kiểm tra kiểu bằng `cargo check -p peatools --features check-windows`).
+
+## Cấu trúc
+
+| Thư mục | Nội dung |
+| --- | --- |
+| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/nle`, `tools/pytext`). |
+| `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, sáu trang công cụ (Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP, NLE Convert), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
+| `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
+
+Một số tên bên trong vẫn là "PeaMark" như bản Python, có chủ ý, để người đang dùng bản cũ không mất dữ liệu: tệp cấu hình
+`peamark_config.json` (bản Rust lưu ở `%APPDATA%\PeaMark\`, nếu chưa có thì đọc tệp của bản Python nằm cạnh `.exe` nên
+không phải đăng nhập lại) và giá trị `PeaMark` trong khoá Run của "Khởi động cùng Windows" (bật ở bản nào cũng thay đúng
+mục khởi động của bản kia). Mutex "chạy một bản" của bản Rust có tên riêng (`Global\PeaMark_RS_App_Mutex`) để hai bản
+chạy song song được khi đối chiếu. Các tên này đổi được bất cứ lúc nào nếu bạn muốn.
+
+## Tiến độ theo bước
+
+| Bước | Nội dung | Trạng thái |
+| --- | --- | --- |
+| 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
+| 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
+| 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
+| 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
+| 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode từ sidecar Sony, relink file media, lưu XML / xuất project CapCut | xong |
+| 5–6 | Release/dist profile, cửa sổ tự vừa màn hình nhỏ, nhật ký chẩn đoán và hộp báo lỗi nghiêm trọng, rà khay/khởi động cùng Windows/chạy một bản | xong (phần chỉ chạy trên Windows chưa thử; còn kiểm thử thủ công cuối) |
+
+## Việc cần kiểm tra bằng tay trên Windows (Bước 1)
+
+- Đăng nhập thật, tắt/mở lại ứng dụng với "Ghi nhớ" (tự đăng nhập), đăng xuất.
+- Thu nhỏ xuống khay: biểu tượng khay, bấm trái để mở lại, menu chuột phải (Mở / Thoát).
+- "Khởi động cùng Windows" (ghi/xoá khoá `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+- Mở bản thứ hai: phải hiện thông báo "đã chạy" và thoát.
+- Chuyển sang ngôn ngữ 中文: chữ Hán phải hiện (dùng font hệ thống, ví dụ Microsoft YaHei).
+- Thanh tiêu đề theo chế độ Sáng/Tối, co giãn cửa sổ tới 900×620.
+
+## Việc cần kiểm tra bằng tay trên Windows (Bước 2)
+
+Logic và luồng gọi server của ba công cụ đã có test tự động (máy chủ giả, thư mục tạm). Các phần dưới đây chỉ chạy
+được trên Windows nên cần thử bằng tay, tốt nhất trên một thư mục ảnh mẫu (đã sao lưu):
+
+- **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, mở sẵn ở
+  thư mục đang nhập, bấm Huỷ thì giữ nguyên.
+- **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
+  thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
+  phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
+- **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
+- **Lọc file**: TẠO LIST ghi `<tên thư mục>.txt`; THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và
+  sidecar sang `Selects`, báo cáo `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW.
+- **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi.
+- Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt.
+
+## Việc cần kiểm tra bằng tay trên Windows (biểu tượng và tên, Bước 2b)
+
+Phần nhúng tài nguyên (`rc.exe`), biểu tượng ở thanh tác vụ/khay và tên hiển thị không chạy được trên Linux, nên chưa
+thử thật:
+
+- **Explorer**: `target\release\PeaTools.exe` có biểu tượng hạt đậu ở mọi cỡ (Small / Medium / Large / Extra large).
+  Chuột phải → Properties → Details: *File description* = PeaTools, *Product version* = 0.0.1.
+- **Cửa sổ**: biểu tượng ở thanh tiêu đề, thanh tác vụ và Alt+Tab; tiêu đề cửa sổ là "PeaTools 0.0.1". Nếu thanh tác vụ
+  hoặc Alt+Tab hiện biểu tượng mặc định (trắng) thì báo lại.
+- **Khay hệ thống**: biểu tượng rõ nét ở 100% / 150% / 200% DPI; di chuột vào thấy "PeaTools 0.0.1"; menu có "Mở PeaTools".
+- **Thanh bên**: logo hạt đậu cạnh chữ "PeaTools" và "v0.0.1", ở cả giao diện Sáng và Tối.
+- **Tài khoản**: nút "Đăng ký" (khi chưa đăng nhập) và bấm vào email (khi đã đăng nhập) mở `https://peamark.com/settings`.
+- **Mở bản thứ hai**: hộp thoại "đã chạy" nhắc tên PeaTools.
+
+## Việc cần kiểm tra bằng tay trên Windows (Bước 3)
+
+Luồng gọi server của hai công cụ (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau
+đó) và việc ghi/sao lưu file đã có test tự động với máy chủ giả. Cần thử bằng tay những phần chỉ có trên Windows, trên
+một thư mục mẫu đã sao lưu:
+
+- **LR → C1**: nút thư mục ở ô đường dẫn lọc `*.xmp;*.lrtemplate` (kèm "Tất cả file"). Sau khi chuyển đổi, hộp "Lưu" gợi ý
+  `<tên>_Converted.costyle`, chỉ lọc `.costyle`, **tự thêm đuôi `.costyle`** khi gõ tên không có đuôi và **hỏi ghi đè** khi
+  trùng tên file. Mở file kết quả bằng Capture One để xem có nhận đúng không.
+- **LR → C1, bấm Huỷ ở hộp "Lưu"**: trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ"; bấm nút đó lưu được file mà
+  không bị trừ phí thêm lần nữa (bản Python mất kết quả ở trường hợp này).
+- **C1 → XMP, chế độ C1 → LR**: chọn thư mục `.cos`, file XMP mẫu (hộp chọn lọc `*.xmp`) và thư mục xuất; kiểm tra các file
+  `.xmp` sinh ra (tên bỏ `.cos`/`.ARW`) và hộp "Hoàn tất! Đã xử lý thành công: n/tổng".
+- **C1 → XMP, chế độ C1 → C1 và LR → LR**: thư mục `backup_<ngày>_<giờ>` được tạo ngay trong thư mục nguồn và chứa bản gốc
+  (giữ nguyên ngày giờ sửa của file); file nguồn bị ghi đè đúng chỗ cũ. Ô WB (C1 → C1) / Brightness (LR → LR) bị khoá và
+  bỏ tick.
+- **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` mới dùng `\r\n` (như `open(..., "w")` của Python),
+  còn nội dung gửi lên server luôn dùng `\n`. Nếu Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
+- **Số dư**: đặt giá cho `lr_c1` và `c1_xmp` trên server; số Gold/Xu phải giảm đúng một lần cho cả lô C1 → XMP và bảng
+  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy.
+- **Cửa sổ 900×620**: trang C1 → XMP cuộn được, không có phần nào bị cắt ngang (thư mục + template tự xếp cạnh nhau khi đủ
+  rộng).
+
+## Việc cần kiểm tra bằng tay trên Windows (Bước 4)
+
+Luồng gọi server của NLE Convert (một request cho mỗi chiều, server trừ phí trong chính request đó, ghi log sử dụng
+`NLE Convert` sau đó), việc quét project, relink, đặt tên file/thư mục và ghi kết quả đã có test tự động với máy chủ giả
+và thư mục tạm. Cần thử bằng tay những phần chỉ có trên Windows, trên một project CapCut và một file XML mẫu đã sao lưu:
+
+- **CapCut → FCP7**: nút thư mục chọn thư mục project (thư mục có `draft_content.json`); ô FPS và DF/NDF tự điền theo
+  project. Sau khi chuyển đổi, hộp "Lưu" mở sẵn ở thư mục cha của project, gợi ý `<tên project>.xml` (thêm `_v2`, `_v3`… nếu
+  đã có), **tự thêm đuôi `.xml`** khi gõ tên không có đuôi. Nhập file XML vào Premiere / DaVinci Resolve / FCP7 và so
+  timeline (số clip, vị trí, timecode đầu) với kết quả của bản Python trên cùng project.
+- **Relink** (bật sẵn): với file media không còn ở đường dẫn gốc, hộp chọn file hiện tiêu đề "Không tìm thấy: <tên file> Đường
+  dẫn gốc: …"; chọn một file thì các file cùng thư mục gốc được tự tìm ở thư mục mới (không hỏi lại), bấm Huỷ thì vẫn chạy
+  với đường dẫn gốc. Tắt ô "Relink đường dẫn Video" thì không hỏi gì.
+- **Timecode**: lấy từ file sidecar của camera Sony (`C0001M01.XML` cạnh file video); không có sidecar thì dùng
+  `01:00:00:00`. FPS lấy từ sidecar, nếu không có thì hỏi `ffprobe` (phải nằm trong `PATH`, như bản Python; không có thì
+  fps của clip là `0` và nguồn là `unknown`). Thử với một project có clip Sony và một project không có.
+  Lưu ý: bản Python có thêm hai nhánh đọc timecode từ KLV của file MP4 Sony và từ `ffprobe`, nhưng cả hai gọi hàm
+  `_normalize_tc` không hề được định nghĩa nên chưa bao giờ chạy được; bản Rust giữ đúng kết quả thực tế đó.
+- **FCP7 → CapCut**: chọn file `.xml` (hộp chọn lọc `*.xml`, có thêm "Tất cả file"), rồi chọn thư mục xuất; trong đó có
+  thư mục mới đặt theo tên timeline (bỏ ký tự lạ, thêm `_v2`… nếu trùng) chứa `draft_content.json` và
+  `draft_meta_info.json`. Chép thư mục đó vào thư mục draft của CapCut và mở thử trong CapCut.
+- **Bấm Huỷ ở hộp "Lưu"/chọn thư mục xuất**: trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ" (không bị trừ phí thêm;
+  bản Python mất kết quả ở trường hợp này). Thử luôn trường hợp thư mục đích không ghi được.
+- **Số dư**: đặt giá cho `nle` trên server; số Gold/Xu phải giảm đúng một lần mỗi lần chạy và `usage_logs` có đúng một dòng
+  `NLE Convert` (`{"mode": "capcut_to_fcp7"}` hoặc `{"mode": "fcp7_to_capcut"}`).
+- **Hai chiều chưa hỗ trợ** (DaVinci Resolve): chọn Resolve ở một trong hai hộp thì trang chỉ hiện dòng "Sắp hỗ trợ…", không
+  có nút chạy.
+- **Cửa sổ 900×620**: trang NLE không bị cắt, hàng FPS/DF-NDF không tràn khỏi khung.
+
+## Kiểm thử cuối trên Windows (Bước 5–6)
+
+Các phần này (cỡ cửa sổ theo màn hình, khay, Registry, mutex, nhật ký) chỉ chạy thật trên Windows; phần tính toán cỡ cửa sổ
+đã có test tự động. Làm sau cùng, sau khi đã qua các mục của Bước 1–4 ở trên:
+
+- **Build**: `cargo build --release` (và `cargo build --profile dist`) không lỗi, không cảnh báo `không nhúng được biểu
+  tượng/manifest`. `PeaTools.exe` chạy **không hiện cửa sổ console**. Cho mình biết kích thước file của `release` và `dist`.
+- **Cửa sổ mở ra vừa màn hình**: thử ở 1366×768 (100%), 1920×1080 ở 100% / 125% / 150% và, nếu có, 4K ở 200%. Cửa sổ phải
+  nằm trọn trong vùng làm việc (thanh tác vụ không che nút ở đáy), nằm giữa màn hình chính, thanh tiêu đề kéo được. Ở màn
+  hình lớn cửa sổ mở với cỡ mặc định 1120×740. Kéo nhỏ dần tới 900×620 (không nhỏ hơn). Cắm hai màn hình: cửa sổ mở ở màn
+  hình chính. Đổi mức thu phóng của Windows rồi mở lại: cỡ cửa sổ vẫn hợp lý.
+- **Khay hệ thống**: bật "Thu nhỏ xuống Traybar khi bấm tắt", bấm X → cửa sổ ẩn, biểu tượng hiện ở khay; ở lúc đang ẩn, số dư
+  và banner vẫn cập nhật (mở lại thấy số mới); bấm trái hoặc "Mở PeaTools" mở lại cửa sổ ở phía trước; "Thoát" làm biểu
+  tượng biến mất khỏi khay (không còn biểu tượng "ma"). Tắt tuỳ chọn đó thì bấm X là thoát hẳn.
+- **Khởi động cùng Windows**: bật → `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` có giá trị `PeaMark` là đường dẫn
+  `PeaTools.exe` đặt trong ngoặc kép; đăng xuất/khởi động lại máy → app tự mở (như bản Python: mở cửa sổ bình thường, không
+  ẩn sẵn). Tắt → giá trị bị xoá. Nếu ghi Registry lỗi thì có thông báo đỏ và `peatools.log` có dòng "Lỗi khởi động cùng
+  Windows".
+- **Chạy một bản duy nhất**: mở lần hai, kể cả lúc bản đầu đang ẩn dưới khay → hộp thoại báo đang chạy (đúng ngôn ngữ đã
+  lưu), bản thứ hai thoát, bản đầu không bị ảnh hưởng. Chạy song song với bản Python vẫn được (mutex khác tên).
+- **Nhật ký**: sau lần mở đầu có `%APPDATA%\PeaMark\peatools.log` với dòng "PeaTools 0.0.1 khởi động". Nếu app tự đóng bất
+  thình lình kèm hộp thoại "PeaTools gặp lỗi không mong muốn và phải đóng" thì gửi file này (có dòng `PANIC … tại <file>:<dòng>`).
+
+Xem thêm `THIRD_PARTY_NOTICES.md` cho giấy phép font và thư viện đi kèm.

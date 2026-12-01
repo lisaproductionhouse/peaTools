@@ -1,0 +1,279 @@
+//! Tab Lọc file: "TẠO LIST" (`run_build_list`) và ba nút lọc RAW (`_execute_smart_sync`).
+//!
+//! Chỉ "TẠO LIST" tính phí và ghi log sử dụng. Lọc RAW chạy qua ba giai đoạn vì cần người dùng xen vào:
+//!
+//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW. Chế độ tự quét đi tiếp luôn; chế độ TXT/thư mục dừng lại để giao
+//!    diện mở hộp chọn (`Event::NeedSource`).
+//! 2. `match_requests` (luồng nền): thu thập yêu cầu, chấm điểm, ghi báo cáo; có file hợp lệ thì dừng để hỏi xác nhận
+//!    (`Event::ConfirmMove`).
+//! 3. `move_files` (luồng nền): di chuyển có tiến trình.
+
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use peamark_core::{
+    i18n::{Lang, tr},
+    service::Service,
+    tools::filter::{self as core, MoveSummary, Prepared, Project},
+};
+use serde_json::json;
+
+use super::{Billing, LogBox, LogKind, ToolEvent, ToolId, fill};
+use crate::worker::ToolOut;
+
+/// Ba cách lấy danh sách ảnh khách chọn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncMode {
+    /// Từ thư mục khách trả về.
+    Folder,
+    /// Từ file TXT.
+    Txt,
+    /// Tự quét ảnh trong chính dự án.
+    Image,
+}
+
+/// Thanh tiến trình khi di chuyển file.
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    pub text: String,
+    /// Thời điểm (giây của `PeaMarkApp::clock`) ẩn thanh tiến trình; `None` là đang chạy.
+    pub hide_at: Option<f64>,
+}
+
+impl Progress {
+    pub fn fraction(&self) -> f32 {
+        if self.total == 0 { 0.0 } else { self.done as f32 / self.total as f32 }
+    }
+}
+
+/// Danh sách đã chấm điểm, chờ người dùng xác nhận di chuyển.
+pub struct PendingMove {
+    pub project: Project,
+    pub candidates: Vec<PathBuf>,
+}
+
+pub struct FilterState {
+    pub dir: String,
+    /// Các ô tick đuôi file, theo thứ tự `core::BUILD_EXTS`.
+    pub exts: [bool; core::BUILD_EXTS.len()],
+    pub custom_ext: String,
+    pub busy: bool,
+    pub log: LogBox,
+    pub progress: Option<Progress>,
+    pub pending: Option<PendingMove>,
+}
+
+impl FilterState {
+    pub fn new(dir: &str) -> FilterState {
+        // Mặc định chỉ tick `.JPG`.
+        let mut exts = [false; core::BUILD_EXTS.len()];
+        for (tick, ext) in exts.iter_mut().zip(core::BUILD_EXTS) {
+            *tick = ext == core::DEFAULT_CHECKED_EXT;
+        }
+        FilterState {
+            dir: dir.to_string(),
+            exts,
+            custom_ext: String::new(),
+            busy: false,
+            log: LogBox::default(),
+            progress: None,
+            pending: None,
+        }
+    }
+
+    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay.
+    pub fn selected_exts(&self) -> Vec<String> {
+        let checked: Vec<&str> =
+            core::BUILD_EXTS.iter().zip(self.exts).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
+        core::collect_exts(&checked, &self.custom_ext)
+    }
+}
+
+pub enum Event {
+    /// Cần người dùng chọn file TXT hoặc thư mục khách trả về.
+    NeedSource {
+        mode: SyncMode,
+        prepared: Prepared,
+        exts: Vec<String>,
+    },
+    /// Có file hợp lệ: hỏi "Di chuyển N file?".
+    ConfirmMove {
+        project: Project,
+        candidates: Vec<PathBuf>,
+    },
+    Progress {
+        done: usize,
+        total: usize,
+        name: String,
+    },
+    Moved(MoveSummary),
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// TẠO LIST
+// ---------------------------------------------------------------------------------------------------------------
+
+pub struct BuildJob {
+    pub dir: PathBuf,
+    pub exts: Vec<String>,
+    pub bill: Billing,
+    pub lang: Lang,
+}
+
+/// Trừ phí rồi ghi `<tên thư mục>.txt`. Giống bản Python: tính phí ngay cả khi không có file nào khớp, và chỉ ghi log sử
+/// dụng khi tạo được list.
+pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
+    let BuildJob { dir, exts, bill, lang } = job;
+    let tool = ToolId::Filter;
+    let Some(amounts) = bill.charge(svc, out) else {
+        out.idle(tool);
+        return;
+    };
+    match core::build_list(&dir, &exts) {
+        Ok(Some(path)) => {
+            out.log(
+                tool,
+                LogKind::Success,
+                fill(tr(lang, "msg_list_created"), &[("path", &path.to_string_lossy())]),
+                true,
+            );
+            out.idle(tool);
+            bill.log_usage(svc, "Build List", &json!({"extensions": exts}), amounts);
+        }
+        Ok(None) => {
+            out.log(tool, LogKind::Hint, tr(lang, "msg_list_empty"), true);
+            out.idle(tool);
+        }
+        Err(e) => {
+            out.log(tool, LogKind::Error, fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())]), true);
+            out.idle(tool);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lọc RAW
+// ---------------------------------------------------------------------------------------------------------------
+
+pub struct PrepareJob {
+    pub dir: PathBuf,
+    pub mode: SyncMode,
+    pub exts: Vec<String>,
+    pub lang: Lang,
+}
+
+/// Giai đoạn 1: cấu hình dự án (tạo `Selects`), quét RAW, kiểm tra đuôi file.
+pub fn prepare(out: &ToolOut, job: PrepareJob) {
+    let PrepareJob { dir, mode, exts, lang } = job;
+    let tool = ToolId::Filter;
+    let prepared = match core::prepare(&dir) {
+        Ok(p) => p,
+        Err(e) => {
+            out.log(tool, LogKind::Error, fill(tr(lang, "msg_project_error"), &[("e", &e.to_string())]), true);
+            out.idle(tool);
+            return;
+        }
+    };
+    if prepared.raws.is_empty() {
+        out.log(tool, LogKind::Error, tr(lang, "msg_no_raw_found"), true);
+        out.idle(tool);
+        return;
+    }
+    if mode != SyncMode::Txt && exts.is_empty() {
+        out.log(tool, LogKind::Error, tr(lang, "msg_pick_ext"), true);
+        out.idle(tool);
+        return;
+    }
+    match mode {
+        SyncMode::Image => match_requests(out, MatchJob { prepared, source: Source::Project, exts, dir, lang }),
+        SyncMode::Txt | SyncMode::Folder => out.send(ToolEvent::Filter(Event::NeedSource { mode, prepared, exts })),
+    }
+}
+
+/// Nơi lấy danh sách ảnh khách chọn.
+pub enum Source {
+    Txt(PathBuf),
+    Folder(PathBuf),
+    /// Quét chính thư mục dự án.
+    Project,
+}
+
+pub struct MatchJob {
+    pub prepared: Prepared,
+    pub source: Source,
+    pub exts: Vec<String>,
+    /// Thư mục dự án (nơi ghi báo cáo).
+    pub dir: PathBuf,
+    pub lang: Lang,
+}
+
+/// Giai đoạn 2: thu thập yêu cầu, chấm điểm, ghi báo cáo lỗi/trùng, rồi xin xác nhận di chuyển.
+pub fn match_requests(out: &ToolOut, job: MatchJob) {
+    let MatchJob { prepared, source, exts, dir, lang } = job;
+    let tool = ToolId::Filter;
+
+    let requests = match &source {
+        Source::Txt(path) => match core::requests_from_txt(path) {
+            Ok(requests) => requests,
+            Err(e) => {
+                out.log(tool, LogKind::Error, fill(tr(lang, "msg_txt_read_error"), &[("e", &e.to_string())]), true);
+                out.idle(tool);
+                return;
+            }
+        },
+        Source::Folder(folder) => core::requests_from_folder(folder, &exts),
+        Source::Project => core::requests_from_project(&prepared.project, &exts),
+    };
+    if requests.is_empty() {
+        out.log(tool, LogKind::Error, tr(lang, "msg_no_requests"), true);
+        out.idle(tool);
+        return;
+    }
+
+    let plan = core::plan_matches(&requests, &prepared.raws);
+    if !plan.errors.is_empty() {
+        match core::write_report(&dir, &plan.errors) {
+            Ok(path) => {
+                let text = fill(
+                    tr(lang, "msg_sync_errors"),
+                    &[("n", &plan.errors.len().to_string()), ("path", &path.to_string_lossy())],
+                );
+                out.log(tool, LogKind::Error, text, false);
+            }
+            Err(e) => {
+                out.log(tool, LogKind::Error, fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())]), false);
+            }
+        }
+    }
+    if plan.candidates.is_empty() {
+        // Python xoá log ở đây (làm mất luôn dòng báo cáo vừa ghi); giữ lại dòng đó nếu có.
+        out.log(tool, LogKind::Error, tr(lang, "msg_nothing_to_move"), plan.errors.is_empty());
+        out.idle(tool);
+        return;
+    }
+    out.send(ToolEvent::Filter(Event::ConfirmMove { project: prepared.project, candidates: plan.candidates }));
+}
+
+pub struct MoveJob {
+    pub project: Project,
+    pub candidates: Vec<PathBuf>,
+}
+
+/// Giai đoạn 3: di chuyển RAW và sidecar vào `Selects`, báo tiến trình.
+pub fn move_files(out: &ToolOut, job: MoveJob) {
+    let MoveJob { project, candidates } = job;
+    let mut last_sent: Option<Instant> = None;
+    let summary = core::move_candidates(&project, &candidates, |done, total, name| {
+        // Không đẩy từng file một khi có hàng nghìn file: tối đa ~25 lần cập nhật mỗi giây.
+        let due = last_sent.is_none_or(|t| t.elapsed() >= Duration::from_millis(40));
+        if due || done == total {
+            last_sent = Some(Instant::now());
+            out.send(ToolEvent::Filter(Event::Progress { done, total, name: name.to_string() }));
+        }
+    });
+    out.send(ToolEvent::Filter(Event::Moved(summary)));
+    out.idle(ToolId::Filter);
+}

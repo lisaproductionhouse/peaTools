@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/peamark-core", "crates/peamark-app"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+# Bản phát hành (`cargo build --release` -> target\release\PeaTools.exe): LTO mỏng, build nhanh vừa phải.
+# Không đặt `panic = "abort"`: `worker.rs` bắt panic của việc nền bằng `catch_unwind` để công cụ không kẹt ở "đang chạy".
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Bản gửi đi (`cargo build --profile dist` -> target\dist\PeaTools.exe): LTO đầy đủ, file nhỏ và nhanh nhất, build lâu hơn.
+[profile.dist]
+inherits = "release"
+lto = "fat"
