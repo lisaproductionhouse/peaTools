@@ -26,7 +26,10 @@ use peamark_core::{
 use serde_json::{Value, json};
 
 use super::*;
-use crate::theme;
+use crate::{
+    theme,
+    ui::{SIDEBAR_PAD_X, SIDEBAR_WIDTH},
+};
 
 // ----- Máy chủ giả -----------------------------------------------------------------------------------------------
 
@@ -976,6 +979,111 @@ fn every_page_renders_in_every_state_theme_and_language() {
     }
     assert_eq!(count, 2 * 3 * 3 * 7);
     assert!(missing.is_empty(), "các ký tự không có glyph trong font đã cài: {missing:?}");
+}
+
+// ----- Thanh bên không được tràn ---------------------------------------------------------------------------------
+
+/// Hình chữ nhật bao ngoài của mọi chữ, khối màu và hình tròn đã vẽ trong một khung hình, kèm mô tả để báo lỗi.
+fn painted_extents(out: &egui::FullOutput) -> Vec<(String, Rect)> {
+    use egui::epaint::Shape;
+    fn walk(shape: &Shape, acc: &mut Vec<(String, Rect)>) {
+        match shape {
+            Shape::Vec(list) => list.iter().for_each(|s| walk(s, acc)),
+            Shape::Text(t) => acc.push((format!("chữ {:?}", t.galley.text()), shape.visual_bounding_rect())),
+            Shape::Rect(_) => acc.push(("khối màu".to_string(), shape.visual_bounding_rect())),
+            Shape::Circle(_) => acc.push(("hình tròn".to_string(), shape.visual_bounding_rect())),
+            _ => {}
+        }
+    }
+    let mut acc = Vec::new();
+    for clipped in &out.shapes {
+        walk(&clipped.shape, &mut acc);
+    }
+    acc
+}
+
+/// Đăng nhập bằng email và số dư tuỳ ý. Lần đồng bộ nền sau đó (mỗi 60 giây) cũng nhận đúng số dư này.
+fn logged_in_with(name: &str, setup: Setup, email: &str, gold: i64, coin: i64) -> Harness {
+    let reply = json!({"status": "success", "gold": gold, "coin": coin, "coin_expiry": "2099-12-01 00:00:00", "auth_token": "jwt.new"});
+    let text = reply.to_string();
+    let script = Script { password_login: text.clone(), token_login: text.clone(), balance: text, ..Script::default() };
+    let mut h = Harness::new(name, setup, script);
+    let req = h.app.session.password_login_request(email, "pw").unwrap();
+    h.app.session.finish_login(&req, false, &reply);
+    h
+}
+
+/// Vẽ vài khung hình ở cửa sổ rộng 1120, cao `height`, trả về khung cuối.
+fn render_at_height(h: &mut Harness, height: f32) -> egui::FullOutput {
+    let mut last = None;
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1120.0, height))),
+            ..Default::default()
+        };
+        if let Some(previous) = last.replace(h.frame_with(input)) {
+            previous.drop_without_applying_deltas();
+        }
+    }
+    last.unwrap()
+}
+
+/// Mọi hình vẽ trong thanh bên phải nằm gọn giữa hai lề, dù email dài đến đâu hay ngôn ngữ nào. Email dài từng làm dòng
+/// tên rộng hơn thẻ tài khoản; `egui` nới luôn bề rộng còn lại của vùng chứa, nên nút Đăng xuất và hàng chọn ngôn ngữ
+/// (tính bề rộng sau đó) cũng bị đẩy ra ngoài mép phải và bị cắt.
+#[test]
+fn sidebar_content_stays_inside_the_panel() {
+    let (left, right) = (f32::from(SIDEBAR_PAD_X), SIDEBAR_WIDTH - f32::from(SIDEBAR_PAD_X));
+    // Hình nào bắt đầu trong vùng nội dung của thanh bên mà kết thúc quá lề phải là bị tràn. Nền của chính thanh bắt đầu
+    // ở x = 0 và vùng giữa bắt đầu từ mép phải thanh bên nên không bị tính nhầm.
+    let overflowing = |out: &egui::FullOutput| -> Vec<String> {
+        painted_extents(out)
+            .into_iter()
+            .filter(|(_, r)| r.min.x >= left - 1.0 && r.min.x < SIDEBAR_WIDTH - 1.0 && r.max.x > right + 1.0)
+            .map(|(what, r)| format!("{what}: x từ {:.1} đến {:.1} (lề phải {right})", r.min.x, r.max.x))
+            .collect()
+    };
+    let emails = [
+        "me@example.com",
+        "LisaProductionHouse@gmail.com",
+        "nguyen.van.dat.photography.studio@mail.example.com.vn",
+        "Đặng.Thị.Ánh.Nguyệt@gmail.com",
+    ];
+    let mut checked = 0;
+    for lang in Lang::ALL {
+        // Số dư lớn nhất có thể (cột `INT UNSIGNED`) làm các dòng Gold/Xu dài nhất.
+        for email in emails {
+            let mut h = logged_in_with(
+                "sidebar-overflow",
+                Setup { lang, ..Setup::default() },
+                email,
+                4_294_967_295,
+                123_456_789,
+            );
+            // Cao bình thường, và cao nhỏ nhất của cửa sổ (thanh bên chuyển sang bố cục gọn).
+            for height in [740.0, 620.0] {
+                let out = render_at_height(&mut h, height);
+                assert_has(&painted_text(&out), tr(lang, "btn_logout"), &format!("nút đăng xuất ({email}, {height})"));
+                let bad = overflowing(&out);
+                assert!(
+                    bad.is_empty(),
+                    "{email} / {} / cao {height}: tràn thanh bên:\n{}",
+                    lang.code(),
+                    bad.join("\n")
+                );
+                out.drop_without_applying_deltas();
+                checked += 1;
+            }
+        }
+        // Khách: thẻ có nút Đăng ký.
+        let mut h = Harness::new("sidebar-overflow-guest", Setup { lang, ..Setup::default() }, Script::default());
+        let out = render_at_height(&mut h, 740.0);
+        assert_has(&painted_text(&out), tr(lang, "btn_register"), "nút đăng ký");
+        let bad = overflowing(&out);
+        assert!(bad.is_empty(), "khách / {}: tràn thanh bên:\n{}", lang.code(), bad.join("\n"));
+        out.drop_without_applying_deltas();
+    }
+    assert_eq!(checked, 3 * emails.len() * 2);
 }
 
 fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str) {

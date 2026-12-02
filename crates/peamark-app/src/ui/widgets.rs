@@ -242,26 +242,9 @@ pub fn title(text: &str, size: f32) -> RichText {
     RichText::new(text).font(font_bold(size))
 }
 
-/// Cắt chuỗi ở `max` ký tự và thêm "…" (hiển thị email dài).
-pub fn ellipsize(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let head: String = s.chars().take(max.saturating_sub(1)).collect();
-    format!("{head}…")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ellipsize_counts_chars_not_bytes() {
-        assert_eq!(ellipsize("abc", 5), "abc");
-        assert_eq!(ellipsize("abcdef", 4), "abc…");
-        assert_eq!(ellipsize("Việt Nam đẹp lắm", 6), "Việt …");
-        assert_eq!(ellipsize("", 3), "");
-    }
 
     /// Chạy một khung hình rỗng với màn hình rộng `width` và trả về kết quả của `add`.
     fn in_ui<R>(width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {

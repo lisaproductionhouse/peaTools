@@ -11,14 +11,18 @@ use peamark_core::{
     i18n::{Lang, tooltip, tr},
 };
 
-use super::widgets::{Tone, avatar, button_h, coin_dot, dim, ellipsize, icon_button, nav_item, segmented};
+use super::widgets::{Tone, avatar, button_h, coin_dot, dim, icon_button, nav_item, segmented};
 use crate::{
     app::{Page, PeaMarkApp},
     platform::icon,
     theme::{font, font_bold},
 };
 
-const SIDEBAR_WIDTH: f32 = 244.0;
+/// Bề rộng cả thanh bên (điểm logic), gồm hai lề `SIDEBAR_PAD_X`.
+pub(crate) const SIDEBAR_WIDTH: f32 = 244.0;
+
+/// Lề trái và lề phải của nội dung thanh bên (điểm logic): nội dung rộng `SIDEBAR_WIDTH - 2 * SIDEBAR_PAD_X`.
+pub(crate) const SIDEBAR_PAD_X: i8 = 14;
 
 /// Cạnh logo ở góc trên thanh bên (điểm logic).
 const LOGO_SIZE: f32 = 40.0;
@@ -41,7 +45,7 @@ const COMPACT_BELOW: f32 = 700.0;
 impl PeaMarkApp {
     pub(crate) fn ui_sidebar(&mut self, ui: &mut Ui) {
         let compact = ui.ctx().content_rect().height() < COMPACT_BELOW;
-        let margin = Margin::symmetric(14, if compact { 12 } else { 16 });
+        let margin = Margin::symmetric(SIDEBAR_PAD_X, if compact { 12 } else { 16 });
         let frame = Frame::new().fill(self.pal.panel).inner_margin(margin);
         Panel::left("sidebar").exact_size(SIDEBAR_WIDTH).resizable(false).show_separator_line(true).frame(frame).show(
             ui,
@@ -100,12 +104,15 @@ impl PeaMarkApp {
 
     fn ui_sidebar_footer(&mut self, ui: &mut Ui, compact: bool) {
         let pal = self.pal;
+        // Lấy bề rộng TRƯỚC khi vẽ thẻ tài khoản. Một widget vượt chỗ sẽ nới luôn bề rộng còn lại của `ui`
+        // (`Region::expand_to_include_rect`), nên `available_width()` đo sau đó có thể rộng hơn thanh bên.
+        let full_width = ui.available_width();
         ui.add_space(if compact { 4.0 } else { 8.0 });
         self.ui_account_card(ui, compact);
         ui.add_space(if compact { 8.0 } else { 12.0 });
         ui.horizontal(|ui| {
             let theme_button = 36.0;
-            let width = ui.available_width() - theme_button - ui.spacing().item_spacing.x;
+            let width = full_width - theme_button - ui.spacing().item_spacing.x;
             let items: Vec<(Lang, String)> =
                 vec![(Lang::Vi, "VI".to_string()), (Lang::En, "EN".to_string()), (Lang::Cn, "中文".to_string())];
             if let Some(lang) = segmented(ui, &pal, "lang", &items, self.lang(), width) {
@@ -133,10 +140,14 @@ impl PeaMarkApp {
             .inner_margin(Margin::same(margin))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                // Mọi chữ trong thẻ dùng `truncate()`: dài quá chỗ còn lại của hàng thì cắt bằng "…" chứ không kéo rộng
+                // thẻ (nếu không, thẻ, nút Đăng xuất và hàng chọn ngôn ngữ bị đẩy ra ngoài mép phải thanh bên).
                 let Some(email) = self.session.logged_in_user().map(str::to_owned) else {
                     ui.horizontal(|ui| {
                         avatar(ui, &pal, '?', avatar_size);
-                        ui.add(Label::new(RichText::new(tr(lang, "lbl_guest")).size(13.0).color(pal.text_dim)));
+                        ui.add(
+                            Label::new(RichText::new(tr(lang, "lbl_guest")).size(13.0).color(pal.text_dim)).truncate(),
+                        );
                     });
                     ui.add_space(if compact { 6.0 } else { 8.0 });
                     let width = ui.available_width();
@@ -150,9 +161,10 @@ impl PeaMarkApp {
 
                 ui.horizontal(|ui| {
                     avatar(ui, &pal, email.chars().next().unwrap_or('?'), avatar_size);
-                    let name = RichText::new(ellipsize(&email, 22)).font(font_bold(13.0)).color(pal.accent);
+                    // Email đầy đủ hiện ở gợi ý khi rê chuột.
+                    let name = RichText::new(email.as_str()).font(font_bold(13.0)).color(pal.accent);
                     let response = ui
-                        .add(Label::new(name).sense(Sense::click()))
+                        .add(Label::new(name).truncate().sense(Sense::click()))
                         .on_hover_text(&email)
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() {
@@ -167,7 +179,8 @@ impl PeaMarkApp {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
                     coin_dot(ui, pal.gold, 14.0);
-                    ui.label(RichText::new(format!("{} Gold", account.gold)).font(font_bold(13.0)).color(pal.gold));
+                    let text = RichText::new(format!("{} Gold", account.gold)).font(font_bold(13.0)).color(pal.gold);
+                    ui.add(Label::new(text).truncate());
                 });
                 if coin.coin > 0 {
                     ui.horizontal(|ui| {
@@ -179,7 +192,7 @@ impl PeaMarkApp {
                                 tr(lang, "fmt_days_left").replace("{n}", &days.to_string())
                             ));
                         }
-                        ui.label(RichText::new(text).font(font(13.0)).color(pal.coin));
+                        ui.add(Label::new(RichText::new(text).font(font(13.0)).color(pal.coin)).truncate());
                     });
                 }
                 ui.add_space(if compact { 6.0 } else { 8.0 });

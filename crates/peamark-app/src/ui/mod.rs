@@ -16,3 +16,6 @@ mod tool_common;
 pub mod widgets;
 
 pub(crate) use sidebar::load_logo;
+// Chỉ bài kiểm thử "thanh bên không tràn" (`app::flow_tests`) cần hai hằng này.
+#[cfg(test)]
+pub(crate) use sidebar::{SIDEBAR_PAD_X, SIDEBAR_WIDTH};
