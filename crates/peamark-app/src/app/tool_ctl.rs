@@ -241,29 +241,29 @@ impl PeaMarkApp {
         self.tasks.run_tool(ToolId::Clean, move |svc, out| clean_tool::run(svc, out, job));
     }
 
-    // ----- Lọc file -------------------------------------------------------------------------------------------
+    // ----- Tạo list và Lọc file ---------------------------------------------------------------------------------
 
-    /// Nút TẠO LIST (`run_build_list`).
+    /// Nút TẠO LIST (`run_build_list`), ở tab Tạo list: kết quả ghi vào log của tab đó.
     pub(crate) fn click_build_list(&mut self) {
         if self.tools.filter.busy || !self.guard_tool_run() {
             return;
         }
         let lang = self.lang();
         let Some(dir) = existing_dir(&self.tools.filter.dir) else {
-            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
+            self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
         let exts = self.tools.filter.selected_exts();
         if exts.is_empty() {
-            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
+            self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
             return;
         }
         let job = BuildJob { dir, exts, bill: self.billing("tools"), lang };
         self.tools.filter.busy = true;
-        self.tasks.run_tool(ToolId::Filter, move |svc, out| filter_tool::build_list(svc, out, job));
+        self.tasks.run_tool(ToolId::BuildList, move |svc, out| filter_tool::build_list(svc, out, job));
     }
 
-    /// Ba nút lọc RAW (`_execute_smart_sync`): miễn phí và không ghi log sử dụng.
+    /// Ba nút lọc RAW (`_execute_smart_sync`), ở tab Lọc file: miễn phí và không ghi log sử dụng.
     pub(crate) fn click_sync(&mut self, mode: SyncMode) {
         if self.tools.filter.busy || !self.guard_tool_run() {
             return;

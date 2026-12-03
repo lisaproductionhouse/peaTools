@@ -66,6 +66,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     // ---- Nhãn tab / điều hướng ----
     t!("tab_opt", "Dung lượng", "Space", "空间"),
     t!("tab_clean", "Dọn dẹp", "Clean Up", "清理"),
+    t!("tab_list", "Tạo list", "Create List", "创建列表"),
     t!("tab_tools", "Lọc file", "Filter", "过滤"),
     t!("tab_lr_c1", "LR → C1", "LR → C1", "LR → C1"),
     t!("tab_c1_xmp", "C1 → XMP", "C1 → XMP", "C1 → XMP"),
@@ -93,11 +94,17 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
-    // ---- Tab Lọc file ----
+    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một, dùng chung thư mục và bộ đuôi file) ----
     t!("f1_title", "Tạo danh sách file (.txt)", "Create file list (.txt)", "创建文件列表 (.txt)"),
     t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
     t!("btn_list", "TẠO LIST", "CREATE LIST", "创建列表"),
     t!("f2_title", "Lọc RAW", "Smart RAW Filter", "智能 RAW 过滤"),
+    t!(
+        "lbl_filter_exts",
+        "Đuôi file ảnh khách chọn (dùng cho THEO THƯ MỤC và TỰ ĐỘNG QUÉT)",
+        "Client image extensions (used by BY FOLDER and AUTO SCAN)",
+        "客户图像格式（用于“按文件夹”和“按图像”）"
+    ),
     t!("btn_sync_folder", "📁 THEO THƯ MỤC", "📁 BY FOLDER", "📁 按文件夹"),
     t!("btn_sync_img", "📸 TỰ ĐỘNG QUÉT", "📸 AUTO SCAN", "📸 按图像"),
     t!("btn_sync_txt", "📄 THEO TXT", "📄 BY TXT", "📄 按 TXT"),
@@ -639,6 +646,12 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "Dọn dẹp các file rác, sidecar lẻ và ảnh trùng lặp",
         "Clean trash, orphaned sidecars, and dupes",
         "清理垃圾，孤立的sidecar和重复项"
+    ),
+    t!(
+        "tt_tab_list",
+        "Ghi tên các file trong thư mục dự án ra file .txt (theo các đuôi file đã chọn)",
+        "Write the file names of a project folder to a .txt list (for the selected extensions)",
+        "按所选扩展名，将项目文件夹中的文件名写入 .txt 列表"
     ),
     t!(
         "tt_tab_tools",

@@ -1,6 +1,7 @@
 //! Giao diện egui: các `impl PeaMarkApp` được chia theo vùng màn hình.
 
 pub mod banner;
+mod build_list;
 mod c1xmp;
 mod clean;
 mod dialogs;

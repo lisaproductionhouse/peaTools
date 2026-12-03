@@ -1,4 +1,8 @@
-//! Tab Lọc file: "TẠO LIST" (`run_build_list`) và ba nút lọc RAW (`_execute_smart_sync`).
+//! Hai tab của nhóm file: Tạo list ("TẠO LIST", `run_build_list`) và Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
+//!
+//! Bản Python để cả hai trong một tab nên dùng chung thư mục dự án và bộ đuôi file (hai chế độ lọc "theo thư mục" và
+//! "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST"). Bản này tách thành hai tab nhưng giữ nguyên điều đó: một
+//! `FilterState` chung, mỗi tab một ô log riêng.
 //!
 //! Chỉ "TẠO LIST" tính phí và ghi log sử dụng. Lọc RAW chạy qua ba giai đoạn vì cần người dùng xen vào:
 //!
@@ -55,13 +59,21 @@ pub struct PendingMove {
     pub candidates: Vec<PathBuf>,
 }
 
+/// Trạng thái chung của hai tab Tạo list và Lọc file.
 pub struct FilterState {
+    /// Thư mục dự án (`tools_dir_var`): ô nhập của cả hai tab.
     pub dir: String,
-    /// Các ô tick đuôi file, theo thứ tự `core::BUILD_EXTS`.
+    /// Các ô tick đuôi file, theo thứ tự `core::BUILD_EXTS` (`build_ext_vars`): Tạo list và hai chế độ lọc "theo thư mục"
+    /// / "tự động quét" cùng đọc bộ này.
     pub exts: [bool; core::BUILD_EXTS.len()],
+    /// Đuôi file nhập tay (`entry_custom_ext`).
     pub custom_ext: String,
+    /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
     pub busy: bool,
+    /// Log của tab Lọc file (`txt_tools` của bản Python, phần Lọc RAW).
     pub log: LogBox,
+    /// Log của tab Tạo list.
+    pub list_log: LogBox,
     pub progress: Option<Progress>,
     pub pending: Option<PendingMove>,
 }
@@ -79,6 +91,7 @@ impl FilterState {
             custom_ext: String::new(),
             busy: false,
             log: LogBox::default(),
+            list_log: LogBox::default(),
             progress: None,
             pending: None,
         }
@@ -127,7 +140,7 @@ pub struct BuildJob {
 /// dụng khi tạo được list.
 pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
     let BuildJob { dir, exts, bill, lang } = job;
-    let tool = ToolId::Filter;
+    let tool = ToolId::BuildList;
     let Some(amounts) = bill.charge(svc, out) else {
         out.idle(tool);
         return;

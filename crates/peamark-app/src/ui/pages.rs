@@ -61,12 +61,13 @@ impl PeaMarkApp {
             self.ui_login_gate(ui);
         } else {
             match page {
+                Page::Nle => self.ui_nle_page(ui),
+                Page::LrC1 => self.ui_lr_page(ui),
+                Page::C1Xmp => self.ui_c1x_page(ui),
+                Page::BuildList => self.ui_build_list_page(ui),
                 Page::Filter => self.ui_filter_page(ui),
                 Page::Clean => self.ui_clean_page(ui),
                 Page::Space => self.ui_space_page(ui),
-                Page::LrC1 => self.ui_lr_page(ui),
-                Page::C1Xmp => self.ui_c1x_page(ui),
-                Page::Nle => self.ui_nle_page(ui),
                 // Trang Cài đặt không đi qua cổng chặn của các công cụ (xem `ui_page`).
                 Page::Settings => {}
             }
@@ -79,8 +80,8 @@ impl PeaMarkApp {
         let lang = self.lang();
         ui.horizontal(|ui| {
             ui.add(Label::new(RichText::new(tr(lang, page.title_key())).font(font_bold(26.0))));
-            if let Some(key) = page.cost_key() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.cost_pill(ui, key));
+            if page.shows_cost() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.cost_pill(ui, page.cost_key()));
             }
         });
         let hint = tooltip(lang, page.tooltip_key());
@@ -91,11 +92,12 @@ impl PeaMarkApp {
     }
 
     /// Nhãn giá: "⚡ 5 Gold/Xu" nếu tính phí, "MIỄN PHÍ" nếu không (giá lấy từ server, mặc định theo `DEFAULT_COSTS`).
-    fn cost_pill(&self, ui: &mut Ui, key: &str) {
+    /// Trang không có khoá giá (`None`, tức tab Lọc file) luôn miễn phí.
+    fn cost_pill(&self, ui: &mut Ui, key: Option<&str>) {
         let pal = self.pal;
         let lang = self.lang();
         let costs = self.session.costs();
-        if costs.is_paid(key) {
+        if let Some(key) = key.filter(|key| costs.is_paid(key)) {
             let text = format!("⚡ {}", cost_label(lang, costs.cost(key), costs.mode(key)));
             pill(ui, &text, pal.warning, pal.warning.gamma_multiply(0.16));
         } else {

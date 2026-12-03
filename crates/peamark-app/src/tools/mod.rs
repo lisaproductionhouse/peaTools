@@ -1,4 +1,4 @@
-//! Các công cụ: Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP, NLE Convert.
+//! Các công cụ: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng.
 //!
 //! Việc quét, chấm điểm, di chuyển và chuyển đổi file nằm ở `peamark_core::tools`. Ở đây là phần nối với ứng dụng: trạng
 //! thái của biểu mẫu, các việc chạy trên luồng nền (trừ phí -> làm việc -> ghi log sử dụng, đúng thứ tự của bản Python;
@@ -26,10 +26,14 @@ use serde_json::Value;
 use crate::worker::ToolOut;
 
 /// Công cụ nào (để định tuyến log và trạng thái "đang chạy").
+///
+/// `BuildList` (tab Tạo list) và `Filter` (tab Lọc file) là hai tab của cùng một nhóm file: mỗi tab có log riêng nhưng
+/// chung thư mục dự án, bộ đuôi file và cờ "đang chạy" (xem `filter::FilterState`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolId {
     Space,
     Clean,
+    BuildList,
     Filter,
     LrC1,
     C1Xmp,
@@ -148,6 +152,7 @@ impl Tools {
         match tool {
             ToolId::Space => &mut self.space.log,
             ToolId::Clean => &mut self.clean.log,
+            ToolId::BuildList => &mut self.filter.list_log,
             ToolId::Filter => &mut self.filter.log,
             ToolId::LrC1 => &mut self.lr.log,
             ToolId::C1Xmp => &mut self.c1x.log,
@@ -159,7 +164,8 @@ impl Tools {
         match tool {
             ToolId::Space => self.space.busy = busy,
             ToolId::Clean => self.clean.busy = busy,
-            ToolId::Filter => self.filter.busy = busy,
+            // Hai tab của nhóm file dùng chung một cờ: việc của tab này chạy thì nút của tab kia cũng bị khoá.
+            ToolId::BuildList | ToolId::Filter => self.filter.busy = busy,
             ToolId::LrC1 => self.lr.busy = busy,
             ToolId::C1Xmp => self.c1x.busy = busy,
             ToolId::Nle => self.nle.busy = busy,

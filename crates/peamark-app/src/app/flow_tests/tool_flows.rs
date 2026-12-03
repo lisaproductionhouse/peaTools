@@ -797,7 +797,8 @@ fn build_list_writes_the_txt_charges_and_logs_the_extensions() {
     let mut lines: Vec<String> = fs::read_to_string(&out).unwrap().lines().map(str::to_string).collect();
     lines.sort();
     assert_eq!(lines, ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"]);
-    assert_eq!(h.app.tools.filter.log.text(), fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]));
+    assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]));
+    assert!(a_log_is_empty(&h), "kết quả Tạo list không được ghi vào log của tab Lọc file");
     assert_eq!(h.app.session.account().gold, 11);
     let usage = &h.server.requests_to("/log_usage.php")[0];
     assert_eq!(field(usage, "tool_name"), "Build List");
@@ -813,8 +814,8 @@ fn build_list_without_matches_still_charges_but_logs_no_usage() {
 
     h.app.click_build_list();
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
-    assert_eq!(h.app.tools.filter.log.text(), text("msg_list_empty"));
-    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Hint);
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_empty"));
+    assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Hint);
     h.settle(150);
     assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1, "Python trừ phí trước khi biết có file hay không");
     assert!(h.server.requests_to("/log_usage.php").is_empty());
@@ -828,14 +829,15 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
 
     h.app.tools.filter.exts = [false; 5];
     h.app.click_build_list();
-    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_ext"));
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
 
     h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
     h.app.click_build_list();
-    assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"));
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_invalid_dir"));
     h.settle(100);
     assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+    assert!(a_log_is_empty(&h), "lỗi đầu vào của Tạo list chỉ hiện ở tab Tạo list");
 
     // Đuôi nhập tay được thêm vào danh sách (viết hoa, có dấu chấm).
     h.app.tools.filter.exts = [false; 5];
@@ -847,6 +849,107 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
 fn filter_page_ticks_jpg_by_default() {
     let h = logged_in("filter_defaults", json!({}));
     assert_eq!(h.app.tools.filter.selected_exts(), [".JPG"]);
+}
+
+// ----- Tách tab Tạo list khỏi Lọc file ---------------------------------------------------------------------------
+
+/// Hai tab có log riêng: việc ở tab này không để dấu ở tab kia, dù chung thư mục dự án.
+#[test]
+fn create_list_and_filter_tabs_keep_separate_logs() {
+    let mut h = logged_in("list_filter_logs", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    h.app.click_build_list();
+    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    let created = fill(text("msg_list_created"), &[("path", &shoot.client().join("client.txt").to_string_lossy())]);
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+    assert!(a_log_is_empty(&h), "tab Lọc file phải còn trống sau khi tạo list");
+
+    // Lọc RAW (cùng bộ đuôi file đã tick) ghi vào log của tab Lọc file, log của Tạo list vẫn nguyên.
+    let (_root, no_raw) = lone_project(&["IMG_0001.JPG"]);
+    h.app.tools.filter.dir = dir_text(&no_raw);
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("lọc xong", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+}
+
+/// Hai tab dùng chung một cờ "đang chạy" (bản Python chạy tuần tự trong một tab): việc của tab này chạy thì nút của tab
+/// kia bị bỏ qua, cả khi bấm thẳng vào hàm xử lý.
+#[test]
+fn a_running_job_of_one_file_tab_blocks_the_other_tab() {
+    let mut h = logged_in("list_filter_lock", json!({"tools": 1}));
+    let (_root, proj) = lone_project(&["IMG_0001.ARW"]); // có RAW, không có ảnh .JPG nào
+    h.app.tools.filter.dir = dir_text(&proj);
+
+    // Lọc RAW đang chạy (cờ bật ngay khi bấm): TẠO LIST bị bỏ qua, không trừ phí.
+    h.app.click_sync(SyncMode::Image);
+    assert!(h.app.tools.filter.busy);
+    h.app.click_build_list();
+    h.pump_until("lọc xong", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_requests"));
+    h.settle(100);
+    assert!(h.app.tools.filter.list_log.is_empty());
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+
+    // TẠO LIST đang chạy: các nút lọc RAW bị bỏ qua, log của tab Lọc file không đổi.
+    h.app.tools.filter.log.clear();
+    h.app.click_build_list();
+    assert!(h.app.tools.filter.busy);
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_empty"));
+    h.settle(100);
+    assert!(a_log_is_empty(&h));
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
+}
+
+/// Giá `tools` chỉ gắn với TẠO LIST (nút duy nhất tính phí) nên chỉ tab Tạo list hiện giá; tab Lọc file luôn "MIỄN PHÍ".
+#[test]
+fn only_the_create_list_tab_shows_the_tools_price() {
+    let mut h = logged_in("page_prices", json!({"tools": 3}));
+    let price = {
+        let costs = h.app.session.costs();
+        assert!(costs.is_paid("tools"));
+        format!("⚡ {}", cost_label(Lang::Vi, costs.cost("tools"), costs.mode("tools")))
+    };
+
+    h.app.page = Page::BuildList;
+    let list = h.render(3);
+    assert_has(&list, &price, "giá ở tab Tạo list");
+    assert_lacks(&list, text("lbl_free"), "nhãn miễn phí ở tab Tạo list");
+
+    h.app.page = Page::Filter;
+    let filter = h.render(3);
+    assert_has(&filter, text("lbl_free"), "nhãn miễn phí ở tab Lọc file");
+    assert_lacks(&filter, &price, "giá ở tab Lọc file");
+}
+
+/// Thư mục dự án và bộ đuôi file là một: trang nào cũng hiện đúng giá trị đang đặt (bản Python để chúng chung một tab).
+#[test]
+fn both_file_tabs_show_the_same_project_folder_and_extensions() {
+    let mut h = logged_in("shared_inputs", json!({}));
+    h.app.tools.filter.dir = "D:/Khach/Dam_cuoi_Lan".into();
+    h.app.tools.filter.custom_ext = ".RAF".into();
+    for page in [Page::BuildList, Page::Filter] {
+        h.app.page = page;
+        let shown = h.render(3);
+        assert_has(&shown, "D:/Khach/Dam_cuoi_Lan", &format!("thư mục dự án ({page:?})"));
+        assert_has(&shown, ".RAF", &format!("đuôi nhập tay ({page:?})"));
+        for ext in peamark_core::tools::filter::BUILD_EXTS {
+            assert_has(&shown, ext, &format!("ô đuôi file {ext} ({page:?})"));
+        }
+    }
+}
+
+/// Mở app là vào tab đầu tiên của thanh bên (NLE Convert).
+#[test]
+fn a_fresh_app_opens_on_the_first_sidebar_tab() {
+    let h = Harness::new("first_tab", Setup::default(), Script::default());
+    assert_eq!(h.app.page, Page::Nle);
+    assert_eq!(h.app.page, Page::TOOLS[0]);
 }
 
 // ----- LR → C1 ---------------------------------------------------------------------------------------------------

@@ -44,27 +44,34 @@ const MAX_BANNER_TEXTURES: usize = 8;
 /// Tải ảnh banner lỗi thì đợi chừng này giây rồi mới thử lại.
 const BANNER_RETRY_SECS: u64 = 120;
 
-/// Các trang của app. Thứ tự các tab công cụ giống bản Python.
+/// Các trang của app. Thứ tự các tab công cụ là thứ tự trên thanh bên (xem `Page::TOOLS`).
+///
+/// Bản Python gộp "Tạo list" và "Lọc file" làm một tab; ở đây chúng là hai trang (`BuildList`, `Filter`) dùng chung
+/// thư mục dự án và bộ đuôi file (`tools::filter::FilterState`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
-    Filter,
+    Nle,
     LrC1,
     C1Xmp,
-    Nle,
+    BuildList,
+    Filter,
     Clean,
     Space,
     Settings,
 }
 
 impl Page {
-    pub const TOOLS: [Page; 6] = [Page::Filter, Page::LrC1, Page::C1Xmp, Page::Nle, Page::Clean, Page::Space];
+    /// Các tab công cụ theo thứ tự trên thanh bên (tab đầu tiên là trang mở sẵn khi khởi động).
+    pub const TOOLS: [Page; 7] =
+        [Page::Nle, Page::LrC1, Page::C1Xmp, Page::BuildList, Page::Filter, Page::Clean, Page::Space];
 
     pub fn title_key(self) -> &'static str {
         match self {
-            Page::Filter => "tab_tools",
+            Page::Nle => "tab_nle",
             Page::LrC1 => "tab_lr_c1",
             Page::C1Xmp => "tab_c1_xmp",
-            Page::Nle => "tab_nle",
+            Page::BuildList => "tab_list",
+            Page::Filter => "tab_tools",
             Page::Clean => "tab_clean",
             Page::Space => "tab_opt",
             Page::Settings => "tab_about",
@@ -73,10 +80,11 @@ impl Page {
 
     pub fn tooltip_key(self) -> &'static str {
         match self {
-            Page::Filter => "tt_tab_tools",
+            Page::Nle => "tt_tab_nle",
             Page::LrC1 => "tt_tab_lr_c1",
             Page::C1Xmp => "tt_tab_c1_xmp",
-            Page::Nle => "tt_tab_nle",
+            Page::BuildList => "tt_tab_list",
+            Page::Filter => "tt_tab_tools",
             Page::Clean => "tt_tab_clean",
             Page::Space => "tt_tab_opt",
             Page::Settings => "tt_tab_about",
@@ -85,27 +93,36 @@ impl Page {
 
     pub fn icon(self) -> &'static str {
         match self {
-            Page::Filter => "🛠",
+            Page::Nle => "🎬",
             Page::LrC1 => "🔄",
             Page::C1Xmp => "🔁",
-            Page::Nle => "🎬",
+            // Không dùng 📋: font đi kèm vẽ nó như một cái nhãn (tag), dễ nhầm.
+            Page::BuildList => "📝",
+            Page::Filter => "🛠",
             Page::Clean => "🗑",
             Page::Space => "📦",
             Page::Settings => "⚙",
         }
     }
 
-    /// Khoá giá trong bảng giá của server (`app_config.json` → `costs`); trang Cài đặt không có.
+    /// Khoá giá trong bảng giá của server (`app_config.json` → `costs`). Trang Cài đặt không có; trang Lọc file cũng
+    /// không có vì ba nút lọc RAW miễn phí (chỉ "TẠO LIST" của tab Tạo list tính phí `tools`).
     pub fn cost_key(self) -> Option<&'static str> {
         match self {
-            Page::Filter => Some("tools"),
+            Page::Nle => Some("nle"),
             Page::LrC1 => Some("lr_c1"),
             Page::C1Xmp => Some("c1_xmp"),
-            Page::Nle => Some("nle"),
+            Page::BuildList => Some("tools"),
+            Page::Filter => None,
             Page::Clean => Some("clean"),
             Page::Space => Some("opt"),
             Page::Settings => None,
         }
+    }
+
+    /// Tiêu đề trang có nhãn giá ("MIỄN PHÍ" hoặc "⚡ n Gold/Xu"): mọi trang công cụ, trừ trang Cài đặt.
+    pub fn shows_cost(self) -> bool {
+        self != Page::Settings
     }
 }
 
@@ -253,8 +270,8 @@ impl PeaMarkApp {
             pal: Palette::of(theme),
             logo: load_logo(&ctx),
             started: Instant::now(),
-            // Tab đầu tiên của bản Python.
-            page: Page::Filter,
+            // Tab đầu tiên của thanh bên (bản Python cũng mở tab đầu tiên).
+            page: Page::TOOLS[0],
             tools: Tools::new(&tools::default_dir()),
             email: String::new(),
             password: String::new(),
@@ -731,9 +748,15 @@ mod tests {
 
     #[test]
     fn pages_cover_the_python_tabs_and_cost_keys() {
+        // Chỉ "TẠO LIST" (tab Tạo list) tính phí `tools`; ba nút lọc RAW của tab Lọc file miễn phí nên tab đó không có khoá giá.
         let keys: Vec<_> = Page::TOOLS.iter().filter_map(|p| p.cost_key()).collect();
-        assert_eq!(keys, ["tools", "lr_c1", "c1_xmp", "nle", "clean", "opt"]);
+        assert_eq!(keys, ["nle", "lr_c1", "c1_xmp", "tools", "clean", "opt"]);
+        assert_eq!(Page::BuildList.cost_key(), Some("tools"));
+        assert_eq!(Page::Filter.cost_key(), None);
         assert_eq!(Page::Settings.cost_key(), None);
+        // Nhãn giá có ở mọi trang công cụ (Lọc file hiện "MIỄN PHÍ" cố định) và không có ở trang Cài đặt.
+        assert!(Page::TOOLS.iter().all(|p| p.shows_cost()));
+        assert!(!Page::Settings.shows_cost());
         // Mọi khoá i18n của trang phải tồn tại (thiếu khoá thì `tr` trả lại chính khoá).
         for page in Page::TOOLS.iter().chain([&Page::Settings]) {
             let (vi, en) = (tr(Lang::Vi, page.title_key()), tr(Lang::En, page.title_key()));
@@ -741,6 +764,27 @@ mod tests {
             assert_ne!(en, page.title_key());
             assert!(!peamark_core::i18n::tooltip(Lang::Vi, page.tooltip_key()).is_empty());
         }
+    }
+
+    /// Thứ tự các tab trên thanh bên: NLE Convert | LR → C1 | C1 → XMP | Tạo list | Lọc file | Dọn dẹp | Dung lượng.
+    #[test]
+    fn sidebar_tab_order_is_nle_first_and_build_list_just_above_filter() {
+        let titles = |lang| Page::TOOLS.iter().map(|p| tr(lang, p.title_key())).collect::<Vec<_>>();
+        assert_eq!(
+            titles(Lang::Vi),
+            ["NLE Convert", "LR → C1", "C1 → XMP", "Tạo list", "Lọc file", "Dọn dẹp", "Dung lượng"]
+        );
+        assert_eq!(
+            titles(Lang::En),
+            ["NLE Convert", "LR → C1", "C1 → XMP", "Create List", "Filter", "Clean Up", "Space"]
+        );
+        // Không có hai tab trùng, và mỗi tab có biểu tượng riêng để phân biệt trên thanh bên.
+        let mut icons: Vec<_> = Page::TOOLS.iter().chain([&Page::Settings]).map(|p| p.icon()).collect();
+        icons.sort_unstable();
+        icons.dedup();
+        assert_eq!(icons.len(), Page::TOOLS.len() + 1);
+        // Mở app là rơi vào tab đầu tiên.
+        assert_eq!(Page::TOOLS[0], Page::Nle);
     }
 }
 

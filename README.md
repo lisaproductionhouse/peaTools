@@ -45,7 +45,7 @@ Linux của mình, trừ phần kiểm tra kiểu bằng `cargo check -p peatool
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/nle`, `tools/pytext`). |
-| `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, sáu trang công cụ (Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP, NLE Convert), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
+| `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
 | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
 
 Một số tên bên trong vẫn là "PeaMark" như bản Python, có chủ ý, để người đang dùng bản cũ không mất dữ liệu: tệp cấu hình
@@ -60,6 +60,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | --- | --- | --- |
 | 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
+| 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file) và đưa NLE Convert lên đầu thanh bên | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode từ sidecar Sony, relink file media, lưu XML / xuất project CapCut | xong |
@@ -85,8 +86,13 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Lọc file**: TẠO LIST ghi `<tên thư mục>.txt`; THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và
-  sidecar sang `Selects`, báo cáo `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW.
+- **Tạo list** (tab riêng, trên Lọc file): TẠO LIST ghi `<tên thư mục>.txt` theo các đuôi file đã tick; đây là nút duy nhất
+  của hai tab này tính phí (`tools`) và ghi log sử dụng.
+- **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
+  `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ".
+- **Hai tab Tạo list và Lọc file dùng chung** thư mục dự án và bộ đuôi file (như bản Python, nơi chúng chung một tab; chế
+  độ THEO THƯ MỤC và TỰ ĐỘNG QUÉT đọc đúng các ô đuôi file của TẠO LIST), nên cả hai tab đều có ô thư mục và hàng đuôi file.
+  Log thì riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi.
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt.
 

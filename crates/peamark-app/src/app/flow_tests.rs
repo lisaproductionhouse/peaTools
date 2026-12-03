@@ -977,7 +977,8 @@ fn every_page_renders_in_every_state_theme_and_language() {
             }
         }
     }
-    assert_eq!(count, 2 * 3 * 3 * 7);
+    // 2 giao diện × 3 ngôn ngữ × 3 tình huống × 8 trang (bảy tab công cụ và Cài đặt).
+    assert_eq!(count, 2 * 3 * 3 * 8);
     assert!(missing.is_empty(), "các ký tự không có glyph trong font đã cài: {missing:?}");
 }
 
@@ -1087,7 +1088,7 @@ fn sidebar_content_stays_inside_the_panel() {
 }
 
 fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str) {
-    // Thanh bên luôn có đủ bảy mục.
+    // Thanh bên luôn có đủ tám mục (bảy tab công cụ và Cài đặt).
     for p in Page::TOOLS.into_iter().chain([Page::Settings]) {
         assert_has(text, tr(lang, p.title_key()), &format!("mục thanh bên ({what})"));
     }
@@ -1110,7 +1111,13 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
                 Some("opt" | "clean" | "tools") => assert_has(text, tr(lang, "lbl_free"), what),
                 Some("lr_c1" | "c1_xmp") => assert_has(text, &format!("⚡ {}", cost_label(lang, 1.0, "mixed")), what),
                 Some("nle") => assert_has(text, &format!("⚡ {}", cost_label(lang, 5.0, "mixed")), what),
+                // Tab Lọc file không có khoá giá (ba nút lọc RAW miễn phí) nhưng vẫn hiện nhãn "MIỄN PHÍ".
+                None if page == Page::Filter => assert_has(text, tr(lang, "lbl_free"), what),
                 _ => {}
+            }
+            if page != Page::Settings {
+                // Dòng mô tả của tab nằm dưới tiêu đề trang.
+                assert_has(text, tooltip(lang, page.tooltip_key()), &format!("mô tả của trang ({what})"));
             }
             if page == Page::Settings {
                 assert_has(text, tr(lang, "chk_autostart"), what);
@@ -1133,14 +1140,18 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
 
 /// Điều khiển của từng trang công cụ khi đã đăng nhập.
 fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
+    // Hai trang của nhóm file cùng có thư mục dự án và ô đuôi file; phần còn lại chỉ ở đúng một trang: nút TẠO LIST ở
+    // trang Tạo list, ba nút lọc RAW ở trang Lọc file.
+    const LIST_ONLY: [&str; 1] = ["f1_title"];
+    const FILTER_ONLY: [&str; 3] = ["f2_title", "lbl_filter_exts", "btn_sync_folder"];
     let (labels, tips): (&[&str], &[&str]) = match page {
+        Page::BuildList => (&["lbl_project_dir", "f1_title", "lbl_custom", "btn_list"], &[]),
         Page::Filter => (
             &[
                 "lbl_project_dir",
-                "f1_title",
                 "lbl_custom",
-                "btn_list",
                 "f2_title",
+                "lbl_filter_exts",
                 "btn_sync_folder",
                 "btn_sync_txt",
                 "btn_sync_img",
@@ -1198,6 +1209,16 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     }
     for key in tips {
         assert_has(text, tooltip(lang, key), &format!("{key} ({what})"));
+    }
+    // Tách tab là tách thật: phần của trang kia không được lọt sang đây. Không kiểm `btn_list` vì chữ Hán của nó trùng
+    // tên tab "Tạo list" trên thanh bên.
+    let foreign: &[&str] = match page {
+        Page::BuildList => &FILTER_ONLY,
+        Page::Filter => &LIST_ONLY,
+        _ => &[],
+    };
+    for key in foreign {
+        assert_lacks(text, tr(lang, key), &format!("{key} (phần của trang kia, {what})"));
     }
     // Hai hộp chọn phần mềm của chiều mặc định.
     if page == Page::Nle {
