@@ -95,9 +95,27 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
     // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này chung thư mục, riêng bộ đuôi file) ----
-    t!("f1_title", "Tạo danh sách file (.txt)", "Create file list (.txt)", "创建文件列表 (.txt)"),
+    t!("f1_title", "Tạo danh sách file", "Create file list", "创建文件列表"),
     t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
-    t!("btn_list", "TẠO LIST", "CREATE LIST", "创建列表"),
+    // Hai nút của tab Tạo list: XUẤT .TXT (nút TẠO LIST của bản Python) và SAO CHÉP (chép vào clipboard).
+    t!("btn_list", "XUẤT .TXT", "EXPORT .TXT", "导出 .TXT"),
+    t!("btn_copy_list", "SAO CHÉP", "COPY", "复制"),
+    // Kiểu ngăn cách giữa các tên file: bốn lựa chọn theo thứ tự hiển thị (`ListFormat::ALL`).
+    t!("lbl_list_format", "Định dạng danh sách", "List format", "列表格式"),
+    t!("opt_list_lines", "Mỗi file 1 hàng (xuống dòng)", "One file per line (line break)", "每个文件一行（换行）"),
+    t!("opt_list_comma", "Cách nhau bởi dấu phẩy (\", \")", "Separated by commas (\", \")", "用逗号分隔（\", \"）"),
+    t!(
+        "opt_list_semicolon",
+        "Cách nhau bởi dấu chấm phẩy (\"; \")",
+        "Separated by semicolons (\"; \")",
+        "用分号分隔（\"; \"）"
+    ),
+    t!(
+        "opt_list_space",
+        "Một hàng, cách nhau bởi khoảng trắng (\" \")",
+        "Single line, separated by spaces (\" \")",
+        "单行，用空格分隔（\" \"）"
+    ),
     t!("f2_title", "Lọc RAW", "Smart RAW Filter", "智能 RAW 过滤"),
     t!(
         "lbl_filter_exts",
@@ -330,6 +348,12 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("title_confirm", "Xác nhận", "Confirm", "确认"),
     t!("msg_no_ext", "⚠️ Chưa chọn định dạng file nào!", "⚠️ No extensions selected!", "⚠️ 未选择任何文件格式！"),
     t!("msg_list_created", "✅ Đã tạo: {path}", "✅ Created: {path}", "✅ 已创建：{path}"),
+    t!(
+        "msg_list_copied",
+        "✅ Đã sao chép danh sách {n} file vào clipboard",
+        "✅ Copied the list of {n} file(s) to the clipboard",
+        "✅ 已将 {n} 个文件的列表复制到剪贴板"
+    ),
     t!(
         "msg_list_empty",
         "Không có file nào khớp với định dạng đã chọn.",
@@ -649,9 +673,21 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "tt_tab_list",
-        "Ghi tên các file trong thư mục dự án ra file .txt (theo các đuôi file đã chọn)",
-        "Write the file names of a project folder to a .txt list (for the selected extensions)",
-        "按所选扩展名，将项目文件夹中的文件名写入 .txt 列表"
+        "Liệt kê tên file theo đuôi đã chọn: xuất ra .txt hoặc chép vào clipboard",
+        "List file names by extension: export to .txt or copy to the clipboard",
+        "按所选扩展名列出文件名：导出为 .txt 或复制到剪贴板"
+    ),
+    t!(
+        "tt_btn_list",
+        "Ghi danh sách (đúng định dạng đang chọn) ra file <tên thư mục>.txt trong thư mục dự án",
+        "Write the list (in the selected format) to <folder name>.txt inside the project folder",
+        "将列表（按所选格式）写入项目文件夹中的 <文件夹名>.txt"
+    ),
+    t!(
+        "tt_btn_copy_list",
+        "Chép danh sách (đúng định dạng đang chọn) vào clipboard, không tạo file .txt. Tính phí như XUẤT .TXT",
+        "Copy the list (in the selected format) to the clipboard without creating a .txt file. Same fee as EXPORT .TXT",
+        "将列表（按所选格式）复制到剪贴板，不创建 .txt 文件。费用与“导出 .TXT”相同"
     ),
     t!(
         "tt_tab_tools",

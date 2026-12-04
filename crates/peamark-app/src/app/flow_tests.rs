@@ -227,6 +227,8 @@ struct Harness {
     tray_shown: Rc<Cell<u32>>,
     tray_fails: Rc<Cell<bool>>,
     tray_queue: Rc<RefCell<VecDeque<TrayAction>>>,
+    /// Mọi đoạn chữ app đã yêu cầu chép vào clipboard (`Context::copy_text`), theo thứ tự, lấy từ đầu ra của khung hình.
+    copied: Vec<String>,
 }
 
 fn temp_config(name: &str) -> PathBuf {
@@ -275,6 +277,24 @@ fn painted_text(out: &egui::FullOutput) -> String {
         walk(&clipped.shape, &mut acc);
     }
     acc
+}
+
+/// Khung bao của dòng chữ đã vẽ có nội dung đúng bằng `label` (dòng đầu tiên tìm thấy). Chữ nằm ngoài vùng nhìn thấy (ví
+/// dụ dưới mép của vùng cuộn) không được vẽ nên không có trong kết quả.
+fn painted_text_rect(out: &egui::FullOutput, label: &str) -> Option<Rect> {
+    fn find(shape: &egui::epaint::Shape, label: &str) -> Option<Rect> {
+        match shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(shape.visual_bounding_rect()),
+            egui::epaint::Shape::Vec(list) => list.iter().find_map(|s| find(s, label)),
+            _ => None,
+        }
+    }
+    out.shapes.iter().find_map(|clipped| find(&clipped.shape, label))
+}
+
+/// Tâm của dòng chữ đã vẽ có nội dung đúng bằng `label`.
+fn painted_text_center(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+    painted_text_rect(out, label).map(|rect| rect.center())
 }
 
 fn commands_of(out: &egui::FullOutput) -> Vec<ViewportCommand> {
@@ -377,7 +397,20 @@ impl Harness {
         theme::setup(&ctx);
         let service = Service::with_api(ApiClient::new_no_proxy(&server.base));
         let app = PeaMarkApp::with_service(ctx.clone(), session, service, hooks);
-        Harness { app, picks, ctx, server, script, config_path, opened, quits, tray_shown, tray_fails, tray_queue }
+        Harness {
+            app,
+            picks,
+            ctx,
+            server,
+            script,
+            config_path,
+            opened,
+            quits,
+            tray_shown,
+            tray_fails,
+            tray_queue,
+            copied: Vec::new(),
+        }
     }
 
     fn set_script(&self, edit: impl FnOnce(&mut Script)) {
@@ -388,10 +421,16 @@ impl Harness {
     fn frame_with(&mut self, input: egui::RawInput) -> egui::FullOutput {
         let ctx = self.ctx.clone();
         let app = &mut self.app;
-        ctx.run_ui(input, |ui| {
+        let out = ctx.run_ui(input, |ui| {
             app.tick(&ui.ctx().clone());
             app.show(ui);
-        })
+        });
+        // Lệnh chép clipboard đi theo đầu ra của khung hình; ghi lại để test xem app đã chép gì.
+        self.copied.extend(out.platform_output.commands.iter().filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        }));
+        out
     }
 
     fn frame(&mut self) -> egui::FullOutput {
@@ -464,6 +503,22 @@ impl Harness {
             out.drop_without_applying_deltas();
         }
         text
+    }
+
+    /// Bấm chuột trái vào dòng chữ `label` đang hiện trên màn hình (nút, ô chọn...): vẽ một khung để biết chữ nằm đâu,
+    /// rồi gửi một khung có di chuột, nhấn và nhả ngay giữa dòng chữ đó, như người dùng bấm thật.
+    fn click_label(&mut self, label: &str) {
+        let out = self.frame();
+        let at = painted_text_center(&out, label).unwrap_or_else(|| panic!("không thấy chữ {label:?} để bấm"));
+        out.drop_without_applying_deltas();
+        let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+        let mut input = raw();
+        input.events = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton { pos: at, button, pressed: true, modifiers },
+            egui::Event::PointerButton { pos: at, button, pressed: false, modifiers },
+        ];
+        self.frame_with(input).drop_without_applying_deltas();
     }
 }
 
@@ -1140,12 +1195,35 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
 
 /// Điều khiển của từng trang công cụ khi đã đăng nhập.
 fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
-    // Hai trang của nhóm file cùng có thư mục dự án và ô đuôi file; phần còn lại chỉ ở đúng một trang: nút TẠO LIST ở
-    // trang Tạo list, ba nút lọc RAW ở trang Lọc file.
-    const LIST_ONLY: [&str; 1] = ["f1_title"];
+    // Hai trang của nhóm file cùng có thư mục dự án và ô đuôi file; phần còn lại chỉ ở đúng một trang: kiểu ngăn cách
+    // và hai nút XUẤT .TXT / SAO CHÉP ở trang Tạo list, ba nút lọc RAW ở trang Lọc file.
+    const LIST_ONLY: [&str; 8] = [
+        "f1_title",
+        "lbl_list_format",
+        "opt_list_lines",
+        "opt_list_comma",
+        "opt_list_semicolon",
+        "opt_list_space",
+        "btn_list",
+        "btn_copy_list",
+    ];
     const FILTER_ONLY: [&str; 3] = ["f2_title", "lbl_filter_exts", "btn_sync_folder"];
     let (labels, tips): (&[&str], &[&str]) = match page {
-        Page::BuildList => (&["lbl_project_dir", "f1_title", "lbl_custom", "btn_list"], &[]),
+        Page::BuildList => (
+            &[
+                "lbl_project_dir",
+                "lbl_custom",
+                "lbl_list_format",
+                "opt_list_lines",
+                "opt_list_comma",
+                "opt_list_semicolon",
+                "opt_list_space",
+                "f1_title",
+                "btn_list",
+                "btn_copy_list",
+            ],
+            &[],
+        ),
         Page::Filter => (
             &[
                 "lbl_project_dir",
@@ -1210,8 +1288,8 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     for key in tips {
         assert_has(text, tooltip(lang, key), &format!("{key} ({what})"));
     }
-    // Tách tab là tách thật: phần của trang kia không được lọt sang đây. Không kiểm `btn_list` vì chữ Hán của nó trùng
-    // tên tab "Tạo list" trên thanh bên.
+    // Tách tab là tách thật: phần của trang kia không được lọt sang đây (kể cả kiểu ngăn cách và hai nút xuất danh sách,
+    // không có trên trang Lọc file).
     let foreign: &[&str] = match page {
         Page::BuildList => &FILTER_ONLY,
         Page::Filter => &LIST_ONLY,

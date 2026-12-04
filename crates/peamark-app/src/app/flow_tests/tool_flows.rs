@@ -13,6 +13,7 @@ use peamark_core::{
     tools::{
         clean::CleanMode,
         convert::{self as convert_core, BatchItem, C1Checks, C1Mode, C1OffsetText, C1Offsets},
+        filter::ListFormat,
         nle::{self as nle_core, NleApp},
         pytext,
     },
@@ -1068,6 +1069,370 @@ fn only_the_tab_with_an_empty_extension_set_complains() {
         h.app.tools.filter.list_log.text(),
         fill(text("msg_list_created"), &[("path", &shoot.client().join("client.txt").to_string_lossy())])
     );
+}
+
+// ----- Tạo list: kiểu ngăn cách, XUẤT .TXT và SAO CHÉP -----------------------------------------------------------
+
+/// Ba ảnh khách trong thư mục `client` của `shoot`, theo thứ tự chữ cái.
+const CLIENT_JPGS: [&str; 3] = ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"];
+
+/// Tên file trong nội dung một danh sách: tách theo đúng dấu ngăn cách của `format` rồi sắp xếp (thứ tự của `read_dir`
+/// tuỳ hệ điều hành). Dấu ngăn cách thừa ở đầu hay cuối cho ra phần tử rỗng nên test bắt được.
+fn list_entries(content: &str, format: ListFormat) -> Vec<String> {
+    let mut names: Vec<String> = content.split(format.separator()).map(str::to_string).collect();
+    names.sort();
+    names
+}
+
+/// Chờ việc nền của Tạo list xong hẳn: server đã nhận đủ `usages` log sử dụng (tính từ đầu test) và các nút đã mở lại.
+fn wait_for_list_job(h: &mut Harness, usages: usize) {
+    h.pump_until_requests("log_usage", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == usages);
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+}
+
+/// Bấm XUẤT .TXT rồi chờ xong.
+fn export_list_and_wait(h: &mut Harness, usages: usize) {
+    h.app.click_build_list();
+    wait_for_list_job(h, usages);
+}
+
+/// Bấm SAO CHÉP rồi chờ xong.
+fn copy_list_and_wait(h: &mut Harness, usages: usize) {
+    h.app.click_copy_list();
+    wait_for_list_job(h, usages);
+}
+
+/// Mặc định mỗi file một hàng (như bản Python); XUẤT .TXT ghi `<tên thư mục>.txt` đúng kiểu ngăn cách đang chọn và không
+/// để dấu ngăn cách thừa ở cuối.
+#[test]
+fn export_txt_writes_the_list_with_the_chosen_separator() {
+    let mut h = logged_in("list_format_export", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+    assert_eq!(h.app.tools.filter.list_format, ListFormat::Lines, "mặc định là mỗi file một hàng");
+
+    let out = shoot.client().join("client.txt");
+    for (i, format) in ListFormat::ALL.into_iter().enumerate() {
+        h.app.tools.filter.list_format = format;
+        export_list_and_wait(&mut h, i + 1);
+
+        let content = fs::read_to_string(&out).unwrap();
+        assert_eq!(list_entries(&content, format), CLIENT_JPGS, "{format:?}: {content:?}");
+        assert_eq!(content.matches(format.separator()).count(), 2, "{format:?}: dấu ngăn cách thừa trong {content:?}");
+        let created = fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]);
+        assert_eq!(h.app.tools.filter.list_log.text(), created, "{format:?}");
+    }
+    assert!(h.copied.is_empty(), "XUẤT .TXT không đụng tới clipboard");
+}
+
+/// SAO CHÉP chép vào clipboard đúng nội dung mà XUẤT .TXT sẽ ghi ở cùng kiểu ngăn cách, và không ghi file `.txt`.
+#[test]
+fn copy_puts_the_list_on_the_clipboard_in_the_chosen_format_without_writing_a_file() {
+    let mut h = logged_in("list_format_copy", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    for (i, format) in ListFormat::ALL.into_iter().enumerate() {
+        h.app.tools.filter.list_format = format;
+        copy_list_and_wait(&mut h, i + 1);
+
+        assert_eq!(h.copied.len(), i + 1, "mỗi lần bấm SAO CHÉP chép đúng một lần ({format:?})");
+        let pasted = h.copied.last().unwrap();
+        assert_eq!(list_entries(pasted, format), CLIENT_JPGS, "{format:?}: {pasted:?}");
+        assert_eq!(pasted.matches(format.separator()).count(), 2, "{format:?}: dấu ngăn cách thừa trong {pasted:?}");
+        assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_list_copied"), &[("n", "3")]), "{format:?}");
+        assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Success);
+    }
+    assert!(!shoot.client().join("client.txt").exists(), "SAO CHÉP không xuất file .txt");
+    assert!(a_log_is_empty(&h), "kết quả của Tạo list không được ghi vào log của tab Lọc file");
+}
+
+/// SAO CHÉP đi cùng quy trình với XUẤT .TXT: trừ phí `tools` trước, ghi log sau, và dòng log sử dụng "Build List" (kèm bộ
+/// đuôi file) giống hệt nhau.
+#[test]
+fn copy_is_charged_and_logged_exactly_like_export_txt() {
+    let mut h = logged_in("list_copy_billing", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    export_list_and_wait(&mut h, 1);
+    h.set_script(|s| s.deduct = ok_deduct(10, 3, 1, 0));
+    copy_list_and_wait(&mut h, 2);
+
+    let billing: Vec<String> = paths(&h.server.requests())
+        .into_iter()
+        .filter(|p| p.ends_with("/deduct_balance.php") || p.ends_with("/log_usage.php"))
+        .collect();
+    assert_eq!(
+        billing,
+        ["POST /deduct_balance.php", "POST /log_usage.php", "POST /deduct_balance.php", "POST /log_usage.php"]
+    );
+    for deduct in h.server.requests_to("/deduct_balance.php") {
+        assert_eq!(field(&deduct, "tool_key"), "tools");
+    }
+    for usage in h.server.requests_to("/log_usage.php") {
+        assert_eq!(field(&usage, "tool_name"), "Build List");
+        assert_eq!(field(&usage, "details"), r#"{"extensions": [".JPG"]}"#);
+        assert_eq!(field(&usage, "gold_deducted"), "1");
+        assert_eq!(field(&usage, "coin_deducted"), "0");
+    }
+    let account = h.app.session.account();
+    assert_eq!((account.gold, account.coin), (10, 3), "số dư theo phản hồi của lần trừ phí thứ hai");
+}
+
+/// Không có file nào khớp: SAO CHÉP vẫn bị tính phí (như TẠO LIST của bản Python) nhưng không chép gì và không ghi log
+/// sử dụng.
+#[test]
+fn copy_without_matches_still_charges_but_leaves_the_clipboard_alone() {
+    let mut h = logged_in("list_copy_empty", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.app.tools.filter.dir = dir_text(&shoot.proj()); // chỉ có .ARW/.XMP, không có .JPG
+
+    h.app.click_copy_list();
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_empty"));
+    assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Hint);
+    h.settle(150);
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1, "trừ phí trước khi biết có file hay không");
+    assert!(h.server.requests_to("/log_usage.php").is_empty());
+    assert!(h.copied.is_empty(), "không có danh sách thì không chép gì");
+    assert!(!shoot.proj().join("proj.txt").exists());
+}
+
+/// Thiếu đuôi file hoặc thư mục không có thật: báo lỗi ở log của tab Tạo list và dừng trước khi trừ phí, không chép gì.
+#[test]
+fn copy_needs_an_extension_and_a_real_folder_before_charging() {
+    let mut h = logged_in("list_copy_checks", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+
+    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.click_copy_list();
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
+    assert!(!h.app.tools.filter.busy);
+
+    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.click_copy_list();
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_invalid_dir"));
+    h.settle(100);
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+    assert!(h.copied.is_empty());
+    assert!(a_log_is_empty(&h), "lỗi đầu vào của Tạo list chỉ hiện ở tab Tạo list");
+}
+
+/// Khách chưa đăng nhập không dùng được cả hai nút: SAO CHÉP không phải đường vòng để lấy danh sách mà khỏi qua kiểm tra
+/// đăng nhập và trừ phí.
+#[test]
+fn guests_can_neither_export_nor_copy_the_list() {
+    let mut h = Harness::new("list_guest", Setup::default(), Script::default());
+    h.pump_sync_done();
+    let shoot = shoot(&mut h);
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    h.app.click_copy_list();
+    h.app.click_build_list();
+    assert!(!h.app.tools.filter.busy);
+    h.settle(100);
+    assert!(h.copied.is_empty());
+    assert!(!shoot.client().join("client.txt").exists());
+    assert!(h.app.tools.filter.list_log.is_empty());
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+}
+
+/// Server từ chối trừ phí thì không có danh sách nào ra khỏi app: không ghi file, không chép clipboard, không log sử dụng.
+#[test]
+fn rejected_payment_exports_and_copies_nothing() {
+    let mut h = logged_in("list_rejected", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    for click in [PeaMarkApp::click_copy_list, PeaMarkApp::click_build_list] {
+        h.app.dialog = None;
+        click(&mut h.app);
+        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+        h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+        assert_eq!(info_dialog(&h), ("title_payment_failed", "Không đủ số dư".to_string()));
+    }
+    h.settle(100);
+    assert!(h.copied.is_empty(), "chưa trả phí thì không chép gì");
+    assert!(!shoot.client().join("client.txt").exists(), "chưa trả phí thì không ghi file");
+    assert!(h.server.requests_to("/log_usage.php").is_empty());
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 2);
+    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
+}
+
+/// Hai nút xuất danh sách dùng chung cờ "đang chạy" với ba nút Lọc RAW: lúc có việc đang chạy thì bấm nút khác bị bỏ qua
+/// (không trừ phí, không chép, không ghi file).
+#[test]
+fn copy_and_export_cannot_start_while_another_job_runs() {
+    let mut h = logged_in("list_copy_busy", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+
+    // SAO CHÉP đang chạy (cờ bật ngay khi bấm): XUẤT .TXT và nút lọc RAW bị bỏ qua.
+    h.app.click_copy_list();
+    assert!(h.app.tools.filter.busy);
+    h.app.click_build_list();
+    h.app.click_sync(SyncMode::Image);
+    wait_for_list_job(&mut h, 1);
+    h.settle(100);
+    assert_eq!(h.copied.len(), 1);
+    assert!(!shoot.client().join("client.txt").exists(), "XUẤT .TXT bấm lúc đang chạy phải bị bỏ qua");
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
+    assert!(a_log_is_empty(&h), "nút lọc RAW bấm lúc đang chạy phải bị bỏ qua");
+
+    // Lọc RAW đang chạy: SAO CHÉP bị bỏ qua, không trừ phí, không chép.
+    let (_root, proj) = lone_project(&["IMG_0001.ARW"]);
+    h.app.tools.filter.dir = dir_text(&proj);
+    h.app.click_sync(SyncMode::Image);
+    assert!(h.app.tools.filter.busy);
+    h.app.click_copy_list();
+    h.pump_until("lọc xong", |a| !a.tools.filter.busy);
+    h.settle(100);
+    assert_eq!(h.copied.len(), 1, "SAO CHÉP bấm lúc Lọc RAW đang chạy phải bị bỏ qua");
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
+}
+
+/// SAO CHÉP đọc bộ đuôi file của tab Tạo list (không phải của tab Lọc file), như XUẤT .TXT, và ghi đúng bộ đó vào log
+/// sử dụng.
+#[test]
+fn copy_reads_only_the_create_list_tabs_extensions() {
+    let mut h = logged_in("list_copy_own_exts", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.proj());
+
+    // Tab Lọc file chọn `.JPG` + `.PNG` thì SAO CHÉP vẫn chỉ lấy `.ARW` + `.XMP` của chính tab Tạo list.
+    h.app.tools.filter.filter_exts.ticks = [false, false, true, true, false];
+    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
+    h.app.tools.filter.list_exts.custom = "xmp".into();
+    h.app.tools.filter.list_format = ListFormat::Comma;
+    copy_list_and_wait(&mut h, 1);
+
+    let pasted = h.copied.last().unwrap();
+    assert_eq!(
+        list_entries(pasted, ListFormat::Comma),
+        ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"]
+    );
+    assert_eq!(field(&h.server.requests_to("/log_usage.php")[0], "details"), r#"{"extensions": [".ARW", ".XMP"]}"#);
+}
+
+/// Danh sách ở cả bốn kiểu ngăn cách (xuất bằng XUẤT .TXT, hoặc chép bằng SAO CHÉP rồi dán vào một file .txt) đều nạp lại
+/// được bằng THEO TXT ở tab Lọc file và ra cùng một kết quả: ba ảnh khách -> hai RAW khớp (IMG_0001, IMG_0003), còn
+/// IMG_0009 không có RAW nên vào báo cáo kiểm tra lại.
+#[test]
+fn every_list_format_loads_back_through_theo_txt() {
+    let mut h = logged_in("list_theo_txt", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    let exported = shoot.client().join("client.txt");
+    let pasted = shoot.root.path().join("da_dan.txt");
+    let report = shoot.proj().join("Danh_sach_kiem_tra_lai.txt");
+
+    let mut usages = 0;
+    for format in ListFormat::ALL {
+        h.app.tools.filter.list_format = format;
+        h.app.tools.filter.dir = dir_text(&shoot.client());
+        usages += 1;
+        export_list_and_wait(&mut h, usages);
+        usages += 1;
+        copy_list_and_wait(&mut h, usages);
+        write(&pasted, h.copied.last().unwrap());
+
+        for (how, list) in [("XUẤT .TXT", &exported), ("SAO CHÉP rồi dán", &pasted)] {
+            let _ = fs::remove_file(&report);
+            h.app.tools.filter.dir = dir_text(&shoot.proj());
+            h.picks.lock().unwrap().files.push_back(Some(list.clone()));
+            h.app.click_sync(SyncMode::Txt);
+            h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
+            assert_eq!(h.app.dialog, Some(confirm_move_dialog(2)), "{format:?} / {how}");
+            let missing = fs::read_to_string(&report).unwrap();
+            assert!(missing.contains("img_0009"), "{format:?} / {how}: báo cáo phải nêu img_0009, thấy {missing:?}");
+            assert!(!missing.contains("img_0001") && !missing.contains("img_0003"), "{format:?} / {how}: {missing:?}");
+            h.app.dialog = None;
+            h.app.answer_confirm(ConfirmAction::FilterMove, false);
+            assert!(!h.app.tools.filter.busy);
+        }
+    }
+    assert!(shoot.proj().join("IMG_0001.ARW").exists() && shoot.proj().join("IMG_0003.ARW").exists());
+}
+
+/// Giao diện nối đúng vào hành động: bấm từng kiểu ngăn cách thì đổi kiểu đang chọn; SAO CHÉP chép vào clipboard còn
+/// XUẤT .TXT ghi file, cả hai theo kiểu đang chọn.
+#[test]
+fn the_create_list_page_wires_radios_and_buttons_to_their_actions() {
+    let mut h = logged_in("list_page_wiring", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.page = Page::BuildList;
+    h.render(3);
+
+    // Bấm lần lượt cả bốn lựa chọn theo thứ tự ngược, để mỗi cú bấm đều đổi sang một kiểu khác kiểu đang chọn.
+    let choices = [
+        (ListFormat::Lines, "opt_list_lines"),
+        (ListFormat::Comma, "opt_list_comma"),
+        (ListFormat::Semicolon, "opt_list_semicolon"),
+        (ListFormat::Space, "opt_list_space"),
+    ];
+    for (format, key) in choices.into_iter().rev() {
+        h.click_label(text(key));
+        assert_eq!(h.app.tools.filter.list_format, format, "bấm {key}");
+    }
+
+    // Mỗi nút dùng đúng kiểu đang chọn: SAO CHÉP -> clipboard, XUẤT .TXT -> file.
+    h.click_label(text("opt_list_semicolon"));
+    h.click_label(text("btn_copy_list"));
+    wait_for_list_job(&mut h, 1);
+    assert_eq!(list_entries(h.copied.last().unwrap(), ListFormat::Semicolon), CLIENT_JPGS);
+    assert!(!shoot.client().join("client.txt").exists(), "SAO CHÉP không ghi file");
+
+    h.click_label(text("btn_list"));
+    wait_for_list_job(&mut h, 2);
+    let content = fs::read_to_string(shoot.client().join("client.txt")).unwrap();
+    assert_eq!(list_entries(&content, ListFormat::Semicolon), CLIENT_JPGS);
+    assert_eq!(h.copied.len(), 1, "XUẤT .TXT không chép vào clipboard");
+}
+
+/// Cửa sổ nhỏ nhất (900×620): trang Tạo list có thêm danh sách kiểu ngăn cách và hai nút, nhưng dòng đầu của ô log (nơi hai
+/// nút báo kết quả) và dòng "Đang xử lý..." vẫn phải nằm trong tầm nhìn, không bắt người dùng cuộn trang mới thấy. Chữ
+/// nằm ngoài vùng nhìn thấy không được vẽ nên không có trong khung hình.
+#[test]
+fn the_create_list_result_and_busy_lines_stay_in_view_in_the_smallest_window() {
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 620.0));
+    for lang in Lang::ALL {
+        let name = format!("list_small_{}", lang.code());
+        let mut h = logged_in_with(&name, Setup { lang, ..Setup::default() }, "me@example.com", 12, 3);
+        h.app.page = Page::BuildList;
+        let result = fill(tr(lang, "msg_list_copied"), &[("n", "128")]);
+        h.app.tools.filter.list_log.write(LogKind::Success, &result, true);
+
+        for busy in [false, true] {
+            h.app.tools.filter.busy = busy;
+            let mut last = None;
+            for _ in 0..3 {
+                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                if let Some(previous) = last.replace(h.frame_with(input)) {
+                    previous.drop_without_applying_deltas();
+                }
+            }
+            let out = last.unwrap();
+            // Rảnh thì phải thấy dòng kết quả; đang chạy thì phải thấy dòng "Đang xử lý..." (kết quả chỉ hiện khi xong việc).
+            let (what, label) = if busy {
+                ("dòng đang xử lý", tr(lang, "lbl_working"))
+            } else {
+                ("dòng kết quả", result.as_str())
+            };
+            let rect = painted_text_rect(&out, label)
+                .unwrap_or_else(|| panic!("{}: {what} nằm ngoài vùng nhìn thấy (busy = {busy})", lang.code()));
+            assert!(screen.contains_rect(rect), "{}: {what} {rect:?} tràn khỏi cửa sổ {screen:?}", lang.code());
+            out.drop_without_applying_deltas();
+        }
+    }
 }
 
 /// Mở app là vào tab đầu tiên của thanh bên (NLE Convert).

@@ -26,7 +26,8 @@ use crate::{
     tools::{
         Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, existing_dir, fill,
         filter::{
-            self as filter_tool, BuildJob, MatchJob, MoveJob, PendingMove, PrepareJob, Progress, Source, SyncMode,
+            self as filter_tool, BuildJob, ListTarget, MatchJob, MoveJob, PendingMove, PrepareJob, Progress, Source,
+            SyncMode,
         },
         lrc1 as lrc1_tool,
         nle::{self as nle_tool, Unsaved as NleUnsaved},
@@ -243,8 +244,19 @@ impl PeaMarkApp {
 
     // ----- Tạo list và Lọc file ---------------------------------------------------------------------------------
 
-    /// Nút TẠO LIST (`run_build_list`), ở tab Tạo list: kết quả ghi vào log của tab đó.
+    /// Nút XUẤT .TXT (nút TẠO LIST của bản Python, `run_build_list`), ở tab Tạo list: ghi `<tên thư mục>.txt` theo kiểu
+    /// ngăn cách đang chọn. Kết quả ghi vào log của tab đó.
     pub(crate) fn click_build_list(&mut self) {
+        self.start_list(ListTarget::File);
+    }
+
+    /// Nút SAO CHÉP, ở tab Tạo list: cùng quy trình với XUẤT .TXT (kiểm tra đầu vào, trừ phí `tools`, log sử dụng) và cùng
+    /// nội dung theo kiểu ngăn cách đang chọn, nhưng chép danh sách vào clipboard thay vì ghi file `.txt`.
+    pub(crate) fn click_copy_list(&mut self) {
+        self.start_list(ListTarget::Clipboard);
+    }
+
+    fn start_list(&mut self, target: ListTarget) {
         if self.tools.filter.busy || !self.guard_tool_run() {
             return;
         }
@@ -259,7 +271,8 @@ impl PeaMarkApp {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
             return;
         }
-        let job = BuildJob { dir, exts, bill: self.billing("tools"), lang };
+        let format = self.tools.filter.list_format;
+        let job = BuildJob { dir, exts, format, target, bill: self.billing("tools"), lang };
         self.tools.filter.busy = true;
         self.tasks.run_tool(ToolId::BuildList, move |svc, out| filter_tool::build_list(svc, out, job));
     }
@@ -721,6 +734,8 @@ impl PeaMarkApp {
                 );
                 self.tools.filter.log.write(LogKind::Success, &text, true);
             }
+            // Clipboard thuộc luồng giao diện: egui chuyển lệnh này cho hệ điều hành ở cuối khung hình.
+            Event::CopyList(text) => self.ctx.copy_text(text),
         }
     }
 

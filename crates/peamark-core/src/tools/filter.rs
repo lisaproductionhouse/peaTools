@@ -1,4 +1,5 @@
-//! Tab Lọc file: "TẠO LIST" (`run_build_list`) và ba nút "Lọc RAW" (`_execute_smart_sync`).
+//! Tab Lọc file: "TẠO LIST" (`run_build_list`, nay là hai nút XUẤT .TXT và SAO CHÉP) và ba nút "Lọc RAW"
+//! (`_execute_smart_sync`).
 //!
 //! Chỉ "TẠO LIST" tính phí (`tools`); ba nút lọc RAW miễn phí và không ghi log, đúng như bản Python. Các hàm ở đây
 //! không hỏi người dùng gì: chọn thư mục/file TXT và hộp xác nhận "Di chuyển N file?" nằm ở giao diện, xen giữa
@@ -42,16 +43,62 @@ pub fn matches_ext(name: &str, exts: &[String]) -> bool {
 // TẠO LIST
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Ghi `<tên thư mục>.txt` (mỗi dòng một tên) gồm các mục trong thư mục có đuôi khớp. Không có mục nào thì không ghi gì
-/// và trả `None`. Thứ tự là thứ tự của `os.listdir`; thư mục con trùng đuôi cũng được liệt kê như Python.
-pub fn build_list(dir: &Path, exts: &[String]) -> io::Result<Option<PathBuf>> {
-    let names: Vec<String> = listdir(dir)?.into_iter().filter(|f| matches_ext(f, exts)).collect();
+/// Kiểu ngăn cách giữa các tên file trong danh sách của tab Tạo list. Bản Python chỉ có `Lines`; ba kiểu còn lại là thêm
+/// mới theo yêu cầu của chủ dự án.
+///
+/// Danh sách không có ký tự ngăn cách ở cuối. Tên file chứa chính ký tự ngăn cách (dấu phẩy, chấm phẩy, khoảng trắng)
+/// không được thoát hay đặt trong ngoặc: danh sách chỉ để đọc, dán đi nơi khác, hoặc nạp lại bằng "THEO TXT". Bộ đọc đó
+/// (`requests_from_txt`) chỉ lấy các cụm chữ-số-`_`-`-` có ít nhất một chữ số nên không phụ thuộc kiểu ngăn cách: cả
+/// bốn kiểu nạp lại ra cùng một danh sách yêu cầu (có test vòng tròn ở cuối file này).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListFormat {
+    /// Mỗi file một hàng (xuống dòng), đúng như bản Python. Mặc định.
+    #[default]
+    Lines,
+    /// Cách nhau bởi dấu phẩy và một khoảng trắng: `a.JPG, b.JPG`.
+    Comma,
+    /// Cách nhau bởi dấu chấm phẩy và một khoảng trắng: `a.JPG; b.JPG`.
+    Semicolon,
+    /// Một hàng, cách nhau bởi một khoảng trắng: `a.JPG b.JPG`.
+    Space,
+}
+
+impl ListFormat {
+    /// Bốn kiểu theo thứ tự hiển thị trên giao diện.
+    pub const ALL: [ListFormat; 4] = [ListFormat::Lines, ListFormat::Comma, ListFormat::Semicolon, ListFormat::Space];
+
+    /// Chuỗi đặt giữa hai tên file liền nhau. Xuống dòng theo hệ điều hành như file Python ghi ra (`newline`).
+    pub fn separator(self) -> &'static str {
+        match self {
+            ListFormat::Lines => newline(),
+            ListFormat::Comma => ", ",
+            ListFormat::Semicolon => "; ",
+            ListFormat::Space => " ",
+        }
+    }
+
+    /// Nội dung danh sách: các tên nối bằng `separator`, không có ký tự ngăn cách thừa ở đầu hay cuối. Nội dung này
+    /// là chuỗi nằm trong file `.txt` (nút XUẤT .TXT) và cũng là chuỗi đưa vào clipboard (nút SAO CHÉP).
+    pub fn join(self, names: &[String]) -> String {
+        names.join(self.separator())
+    }
+}
+
+/// Các mục trong thư mục có đuôi khớp, theo thứ tự của `os.listdir`; thư mục con trùng đuôi cũng được liệt kê như Python.
+pub fn list_names(dir: &Path, exts: &[String]) -> io::Result<Vec<String>> {
+    Ok(listdir(dir)?.into_iter().filter(|f| matches_ext(f, exts)).collect())
+}
+
+/// Ghi `<tên thư mục>.txt` gồm các mục trong thư mục có đuôi khớp (`list_names`), ngăn cách theo `format`. Không có mục
+/// nào thì không ghi gì và trả `None`.
+pub fn build_list(dir: &Path, exts: &[String], format: ListFormat) -> io::Result<Option<PathBuf>> {
+    let names = list_names(dir, exts)?;
     if names.is_empty() {
         return Ok(None);
     }
     // `Path::file_name` bỏ dấu `\` cuối ("D:\Anh\" -> "Anh"); Python trả "" và ra file ".txt".
     let out = dir.join(format!("{}.txt", basename(dir)));
-    fs::write(&out, names.join(newline()))?;
+    fs::write(&out, format.join(&names))?;
     Ok(Some(out))
 }
 
@@ -465,7 +512,7 @@ mod tests {
         write(&d, "b.jpg");
         write(&d, "a.JPG");
         write(&d, "c.png");
-        let out = build_list(&d, &exts(&[".JPG"])).unwrap().expect("có file");
+        let out = build_list(&d, &exts(&[".JPG"]), ListFormat::Lines).unwrap().expect("có file");
         assert_eq!(out, d.join("Album.txt"));
         let text = fs::read_to_string(&out).unwrap();
         let mut lines: Vec<&str> = text.split(newline()).collect();
@@ -478,9 +525,105 @@ mod tests {
     fn build_list_does_nothing_without_matches() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "a.png");
-        assert_eq!(build_list(dir.path(), &exts(&[".JPG"])).unwrap(), None);
+        for format in ListFormat::ALL {
+            assert_eq!(build_list(dir.path(), &exts(&[".JPG"]), format).unwrap(), None);
+            assert!(build_list(&dir.path().join("missing"), &exts(&[".JPG"]), format).is_err());
+        }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "không tạo file nào");
-        assert!(build_list(&dir.path().join("missing"), &exts(&[".JPG"])).is_err());
+        assert!(list_names(&dir.path().join("missing"), &exts(&[".JPG"])).is_err());
+        assert!(list_names(dir.path(), &exts(&[".JPG"])).unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_formats_join_names_with_their_separator() {
+        let names: Vec<String> = ["a.JPG", "b.JPG", "c.JPG"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(ListFormat::default(), ListFormat::Lines, "mặc định là mỗi file một hàng");
+        assert_eq!(ListFormat::ALL, [ListFormat::Lines, ListFormat::Comma, ListFormat::Semicolon, ListFormat::Space]);
+        assert_eq!(ListFormat::Lines.join(&names), ["a.JPG", "b.JPG", "c.JPG"].join(newline()));
+        assert_eq!(ListFormat::Comma.join(&names), "a.JPG, b.JPG, c.JPG");
+        assert_eq!(ListFormat::Semicolon.join(&names), "a.JPG; b.JPG; c.JPG");
+        assert_eq!(ListFormat::Space.join(&names), "a.JPG b.JPG c.JPG");
+        assert_eq!(ListFormat::Comma.separator(), ", ");
+        assert_eq!(ListFormat::Semicolon.separator(), "; ");
+        assert_eq!(ListFormat::Space.separator(), " ");
+        // Một tên: không có ký tự ngăn cách thừa; không có tên nào: chuỗi rỗng.
+        for format in ListFormat::ALL {
+            assert_eq!(format.join(&names[..1]), "a.JPG", "{format:?}");
+            assert_eq!(format.join(&[]), "", "{format:?}");
+        }
+    }
+
+    #[test]
+    fn build_list_writes_the_chosen_separator() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("Album");
+        for name in ["b.jpg", "a.JPG", "c.png"] {
+            write(&d, name);
+        }
+        for format in ListFormat::ALL {
+            let out = build_list(&d, &exts(&[".JPG"]), format).unwrap().expect("có file");
+            assert_eq!(out, d.join("Album.txt"), "{format:?}");
+            let text = fs::read_to_string(&out).unwrap();
+            // Đúng hai tên và một ký tự ngăn cách ở giữa, không có gì thừa ở đầu hay cuối (thứ tự là của listdir).
+            let sep = format.separator();
+            assert!(text == format!("a.JPG{sep}b.jpg") || text == format!("b.jpg{sep}a.JPG"), "{format:?}: {text:?}");
+        }
+    }
+
+    /// "THEO TXT" nạp lại được cả bốn định dạng: mỗi định dạng ra đúng các tên đã xuất, theo đúng thứ tự trong file.
+    #[test]
+    fn every_list_format_loads_back_through_the_txt_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("Album");
+        // Tên thường gặp của Sony/Canon/Fuji/Panasonic: gạch dưới, gạch ngang, hoa thường lẫn lộn.
+        let stems = ["DSC00034", "IMG_0035", "MNM-00036", "_MG_0037", "dsc_00038", "A9", "P1000039"];
+        for stem in stems {
+            write(&d, &format!("{stem}.JPG"));
+        }
+        write(&d, "ghi_chu.JPG"); // không có chữ số: bộ đọc bỏ qua như bản Python
+        let exts = exts(&[".JPG"]);
+
+        for format in ListFormat::ALL {
+            let out = build_list(&d, &exts, format).unwrap().expect("có file");
+            let names = list_names(&d, &exts).unwrap();
+            assert_eq!(names.len(), stems.len() + 1);
+            let in_file_order: Vec<String> = names
+                .iter()
+                .map(|n| n.trim_end_matches(".JPG").to_string())
+                .filter(|s| s.bytes().any(|b| b.is_ascii_digit()))
+                .collect();
+            let loaded = requests_from_txt(&out).unwrap();
+            assert_eq!(loaded, in_file_order, "{format:?}");
+            let mut sorted = loaded.clone();
+            sorted.sort();
+            let mut expected: Vec<String> = stems.iter().map(|s| s.to_string()).collect();
+            expected.sort();
+            assert_eq!(sorted, expected, "{format:?}: đủ mọi tên có chữ số, không thừa không thiếu");
+        }
+    }
+
+    /// Kể cả khi tên file lẻ loi (chứa khoảng trắng, dấu phẩy, chấm phẩy, ngoặc, đuôi có chữ số) thì bốn định dạng vẫn
+    /// cho bộ đọc đúng cùng một dãy yêu cầu: các ký tự ngăn cách đều không thuộc `[A-Za-z0-9_-]` nên chỉ là chỗ ngắt cụm.
+    #[test]
+    fn the_txt_reader_gives_the_same_requests_for_all_four_formats_even_with_odd_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("Odd");
+        for name in ["IMG_0001.CR2", "IMG_0002 (1).CR2", "IMG 0003.CR2", "A,B_0004.CR2", "C;D_0005.CR2", "x.CR2"] {
+            write(&d, name);
+        }
+        let exts = exts(&[".CR2"]);
+
+        let mut per_format = Vec::new();
+        for format in ListFormat::ALL {
+            let out = build_list(&d, &exts, format).unwrap().expect("có file");
+            per_format.push((format, requests_from_txt(&out).unwrap()));
+        }
+        let (_, first) = &per_format[0];
+        assert!(first.iter().any(|t| t == "IMG_0001") && first.iter().any(|t| t == "B_0004"), "{first:?}");
+        assert!(first.iter().any(|t| t == "CR2"), "đuôi có chữ số cũng là một cụm, như bản Python: {first:?}");
+        for (format, tokens) in &per_format {
+            assert_eq!(tokens, first, "{format:?}");
+        }
     }
 
     // ---- dự án ----

@@ -61,6 +61,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
 | 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file), mỗi tab có bộ đuôi file và log riêng, và đưa NLE Convert lên đầu thanh bên | xong |
+| 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra THEO TXT nạp lại được cả 4 kiểu | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode từ sidecar Sony, relink file media, lưu XML / xuất project CapCut | xong |
@@ -86,8 +87,24 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): TẠO LIST ghi `<tên thư mục>.txt` theo các đuôi file đã tick ở tab Tạo list; đây
-  là nút duy nhất của hai tab này tính phí (`tools`) và ghi log sử dụng (`details` là đúng bộ đuôi của tab này).
+- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án theo các đuôi file đã tick ở tab Tạo
+  list, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
+  file). Hai nút dùng chung một **kiểu ngăn cách** giữa các tên file, chọn ở danh sách ngay trên hai nút, mặc định "Mỗi
+  file 1 hàng": (1) mỗi file một hàng (xuống dòng), (2) cách nhau bởi dấu phẩy (`, `), (3) cách nhau bởi dấu chấm phẩy
+  (`; `), (4) một hàng, cách nhau bởi khoảng trắng (` `). Không có dấu ngăn cách thừa ở cuối; nội dung chép vào clipboard
+  giống hệt nội dung file xuất ra. Hai nút này là hai nút duy nhất của hai tab file tính phí (`tools`) và ghi log sử dụng
+  ("Build List", `details` là đúng bộ đuôi của tab này): **SAO CHÉP tính phí và ghi log y hệt XUẤT .TXT**, kể cả việc tính
+  phí ngay cả khi không có file nào khớp (như bản Python, lúc đó không chép gì và không ghi log sử dụng). Kiểu ngăn cách
+  chỉ nhớ trong lúc app chạy (như các ô tick đuôi file), mở lại là về "Mỗi file 1 hàng".
+- **Tạo list → THEO TXT** (tab Lọc file): danh sách ở cả bốn kiểu ngăn cách nạp lại được và ra cùng một kết quả, không
+  phải sửa bộ đọc. Bộ đọc giữ nguyên như bản Python (`re.findall(r'[a-zA-Z0-9_-]*\d+[a-zA-Z0-9_-]*', dòng)`): chỉ lấy các cụm
+  chữ-số-`_`-`-` có ít nhất một chữ số nên xuống dòng, dấu phẩy, dấu chấm phẩy hay khoảng trắng đều chỉ là chỗ ngắt. Có
+  test tự động cho cả bốn kiểu, qua XUẤT .TXT lẫn qua SAO CHÉP rồi dán vào file `.txt`. Hai điều có sẵn từ bản Python và
+  đúng ở cả bốn kiểu (không phải lỗi của kiểu mới): chữ có chữ số nằm trong đuôi file như `CR2`, `MP4` cũng bị lấy làm một
+  "yêu cầu" rác; tên file có khoảng trắng hay dấu ngoặc thì bị cắt ngay chỗ đó.
+- **SAO CHÉP vào clipboard**: bấm rồi dán (Ctrl+V) vào Notepad hay Excel. Trên Windows, kiểu "Mỗi file 1 hàng" dán ra từng
+  hàng (xuống dòng `\r\n`, giống file xuất ra); ba kiểu còn lại dán ra đúng một hàng. Phần chuyển lệnh chép sang clipboard
+  của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
 - **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
   `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
   THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi).
@@ -96,8 +113,10 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   Bản Python chỉ có một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án.
   Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi đuôi
   file ở một tab rồi chuyển sang tab kia, bộ đuôi của tab kia phải giữ nguyên.
-- **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi.
-- Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt.
+- **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
+  (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
+- Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô
+  log (sau khi bấm XUẤT .TXT hay SAO CHÉP) và dòng "Đang xử lý…" vẫn nằm trong tầm nhìn, không phải cuộn trang.
 
 ## Việc cần kiểm tra bằng tay trên Windows (biểu tượng và tên, Bước 2b)
 

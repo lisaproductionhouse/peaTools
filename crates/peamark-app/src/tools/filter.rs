@@ -1,11 +1,13 @@
-//! Hai tab của nhóm file: Tạo list ("TẠO LIST", `run_build_list`) và Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
+//! Hai tab của nhóm file: Tạo list (nút XUẤT .TXT, tức "TẠO LIST" / `run_build_list` của bản Python, và nút SAO CHÉP) và
+//! Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
 //!
 //! Bản Python để cả hai trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file (hai chế độ lọc "theo thư mục"
 //! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab: thư mục dự án
 //! vẫn chung (`FilterState::dir`), còn bộ đuôi file (`ExtPick`) và ô log thì mỗi tab một bộ riêng theo yêu cầu của chủ dự
 //! án; lọc RAW chỉ đọc bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc bộ của tab Tạo list.
 //!
-//! Chỉ "TẠO LIST" tính phí và ghi log sử dụng. Lọc RAW chạy qua ba giai đoạn vì cần người dùng xen vào:
+//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Lọc RAW chạy
+//! qua ba giai đoạn vì cần người dùng xen vào:
 //!
 //! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW. Chế độ tự quét đi tiếp luôn; chế độ TXT/thư mục dừng lại để giao
 //!    diện mở hộp chọn (`Event::NeedSource`).
@@ -21,7 +23,7 @@ use std::{
 use peamark_core::{
     i18n::{Lang, tr},
     service::Service,
-    tools::filter::{self as core, MoveSummary, Prepared, Project},
+    tools::filter::{self as core, ListFormat, MoveSummary, Prepared, Project},
 };
 use serde_json::json;
 
@@ -92,8 +94,10 @@ impl ExtPick {
 pub struct FilterState {
     /// Thư mục dự án (`tools_dir_var`): ô nhập của cả hai tab.
     pub dir: String,
-    /// Đuôi file của tab Tạo list: những đuôi TẠO LIST liệt kê vào file `.txt`.
+    /// Đuôi file của tab Tạo list: những đuôi mà XUẤT .TXT và SAO CHÉP liệt kê.
     pub list_exts: ExtPick,
+    /// Kiểu ngăn cách giữa các tên file trong danh sách của tab Tạo list (mặc định mỗi file một hàng, như Python).
+    pub list_format: ListFormat,
     /// Đuôi file của tab Lọc file: đuôi ảnh khách chọn mà hai chế độ "theo thư mục" và "tự động quét" tìm.
     pub filter_exts: ExtPick,
     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
@@ -111,6 +115,7 @@ impl FilterState {
         FilterState {
             dir: dir.to_string(),
             list_exts: ExtPick::default(),
+            list_format: ListFormat::default(),
             filter_exts: ExtPick::default(),
             busy: false,
             log: LogBox::default(),
@@ -139,36 +144,62 @@ pub enum Event {
         name: String,
     },
     Moved(MoveSummary),
+    /// Danh sách của nút SAO CHÉP đã sẵn sàng: giao diện đưa chữ này vào clipboard (`Context::copy_text`).
+    CopyList(String),
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // TẠO LIST
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Nơi danh sách đi tới: nút XUẤT .TXT ghi file `<tên thư mục>.txt`, nút SAO CHÉP chép vào clipboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListTarget {
+    File,
+    Clipboard,
+}
+
 pub struct BuildJob {
     pub dir: PathBuf,
     pub exts: Vec<String>,
+    /// Kiểu ngăn cách đang chọn (`FilterState::list_format`), dùng cho cả file lẫn clipboard.
+    pub format: ListFormat,
+    pub target: ListTarget,
     pub bill: Billing,
     pub lang: Lang,
 }
 
-/// Trừ phí rồi ghi `<tên thư mục>.txt`. Giống bản Python: tính phí ngay cả khi không có file nào khớp, và chỉ ghi log sử
-/// dụng khi tạo được list.
+/// Trừ phí rồi xuất danh sách: ghi `<tên thư mục>.txt` (XUẤT .TXT) hoặc chép vào clipboard (SAO CHÉP), theo `job.target`.
+///
+/// Hai nút đi cùng một quy trình (kiểm tra đầu vào ở `click_*`, trừ phí `tools`, quét thư mục, log sử dụng "Build
+/// List") và cùng một nội dung (`ListFormat::join`); chỉ khác nơi nhận danh sách. Giống bản Python: tính phí ngay cả khi
+/// không có file nào khớp, và chỉ ghi log sử dụng khi xuất được danh sách.
 pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
-    let BuildJob { dir, exts, bill, lang } = job;
+    let BuildJob { dir, exts, format, target, bill, lang } = job;
     let tool = ToolId::BuildList;
     let Some(amounts) = bill.charge(svc, out) else {
         out.idle(tool);
         return;
     };
-    match core::build_list(&dir, &exts) {
-        Ok(Some(path)) => {
-            out.log(
-                tool,
-                LogKind::Success,
-                fill(tr(lang, "msg_list_created"), &[("path", &path.to_string_lossy())]),
-                true,
-            );
+    // `Ok(Some(dòng báo thành công))`, `Ok(None)` khi không có file nào khớp, `Err(dòng báo lỗi)`.
+    let result: Result<Option<String>, String> = match target {
+        ListTarget::File => match core::build_list(&dir, &exts, format) {
+            Ok(path) => Ok(path.map(|path| fill(tr(lang, "msg_list_created"), &[("path", &path.to_string_lossy())]))),
+            Err(e) => Err(fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())])),
+        },
+        ListTarget::Clipboard => match core::list_names(&dir, &exts) {
+            Ok(names) if names.is_empty() => Ok(None),
+            Ok(names) => {
+                // Clipboard thuộc luồng giao diện: gửi chữ về đó rồi mới báo thành công.
+                out.send(ToolEvent::Filter(Event::CopyList(format.join(&names))));
+                Ok(Some(fill(tr(lang, "msg_list_copied"), &[("n", &names.len().to_string())])))
+            }
+            Err(e) => Err(fill(tr(lang, "msg_project_error"), &[("e", &e.to_string())])),
+        },
+    };
+    match result {
+        Ok(Some(done)) => {
+            out.log(tool, LogKind::Success, done, true);
             out.idle(tool);
             bill.log_usage(svc, "Build List", &json!({"extensions": exts}), amounts);
         }
@@ -176,8 +207,8 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
             out.log(tool, LogKind::Hint, tr(lang, "msg_list_empty"), true);
             out.idle(tool);
         }
-        Err(e) => {
-            out.log(tool, LogKind::Error, fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())]), true);
+        Err(text) => {
+            out.log(tool, LogKind::Error, text, true);
             out.idle(tool);
         }
     }

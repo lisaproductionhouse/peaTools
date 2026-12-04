@@ -1,18 +1,42 @@
-//! Trang Tạo list: ghi tên các file của thư mục dự án ra `<tên thư mục>.txt` theo các đuôi file đã chọn.
+//! Trang Tạo list: liệt kê tên các file của thư mục dự án theo các đuôi file đã chọn, rồi xuất ra `<tên thư mục>.txt`
+//! (nút XUẤT .TXT) hoặc chép thẳng vào clipboard (nút SAO CHÉP), cùng một kiểu ngăn cách giữa các tên.
 //!
 //! Đây là nửa "TẠO LIST" của tab Lọc File ở bản Python, giờ là một tab riêng nằm ngay trên tab Lọc file. Thư mục dự án
 //! vẫn dùng chung với tab Lọc file (`filter::project_dir_card`); bộ đuôi file (`FilterState::list_exts`, vẽ bằng
-//! `filter::ext_row`) và log thì riêng của trang này.
+//! `filter::ext_row`), kiểu ngăn cách (`FilterState::list_format`) và log thì riêng của trang này.
 
-use eframe::egui::Ui;
-use peamark_core::i18n::tr;
+use eframe::egui::{Label, Ui};
+use peamark_core::{
+    i18n::{tooltip, tr},
+    tools::filter::ListFormat,
+};
 
 use super::{
     filter::{ext_row, project_dir_card},
-    tool_common::{busy_indicator, caption, log_fill_height, log_view},
-    widgets::{Tone, button, card},
+    tool_common::{busy_indicator, caption, log_fill_height, log_view, with_tip},
+    widgets::{Tone, button, card, dim},
 };
-use crate::app::{BrowseTarget, PeaMarkApp};
+use crate::{
+    app::{BrowseTarget, PeaMarkApp},
+    tools::filter::ListTarget,
+};
+
+/// Chiều rộng của hai nút XUẤT .TXT và SAO CHÉP.
+const BUTTON_WIDTH: f32 = 170.0;
+
+/// Chiều cao một dòng của danh sách kiểu ngăn cách: thấp hơn mặc định của giao diện để cả trang vẫn gọn trong cửa sổ nhỏ
+/// nhất (900×620) và dòng đầu của ô log, nơi hai nút báo kết quả, còn nằm trong tầm nhìn.
+const FORMAT_ROW_HEIGHT: f32 = 22.0;
+
+/// Khoá chữ của từng kiểu ngăn cách trong danh sách chọn (theo thứ tự `ListFormat::ALL`).
+fn format_label_key(format: ListFormat) -> &'static str {
+    match format {
+        ListFormat::Lines => "opt_list_lines",
+        ListFormat::Comma => "opt_list_comma",
+        ListFormat::Semicolon => "opt_list_semicolon",
+        ListFormat::Space => "opt_list_space",
+    }
+}
 
 impl PeaMarkApp {
     pub(crate) fn ui_build_list_page(&mut self, ui: &mut Ui) {
@@ -20,7 +44,7 @@ impl PeaMarkApp {
         let lang = self.lang();
         let st = &mut self.tools.filter;
         let busy = st.busy;
-        let mut build = false;
+        let mut action: Option<ListTarget> = None;
 
         let browse = project_dir_card(ui, &pal, lang, "list_dir", st);
 
@@ -29,8 +53,31 @@ impl PeaMarkApp {
             caption(ui, &pal, tr(lang, "f1_title"));
             ui.add_space(8.0);
             ext_row(ui, &pal, lang, "list_custom_ext", &mut st.list_exts, !busy);
+
             ui.add_space(10.0);
-            build = button(ui, &pal, Tone::Primary, tr(lang, "btn_list"), !busy, 170.0).clicked();
+            ui.add(Label::new(dim(tr(lang, "lbl_list_format"), &pal)));
+            ui.add_space(2.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = FORMAT_ROW_HEIGHT;
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_enabled_ui(!busy, |ui| {
+                    for format in ListFormat::ALL {
+                        ui.radio_value(&mut st.list_format, format, tr(lang, format_label_key(format)));
+                    }
+                });
+            });
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let export = button(ui, &pal, Tone::Primary, tr(lang, "btn_list"), !busy, BUTTON_WIDTH);
+                if with_tip(export, tooltip(lang, "tt_btn_list")).clicked() {
+                    action = Some(ListTarget::File);
+                }
+                let copy = button(ui, &pal, Tone::Secondary, tr(lang, "btn_copy_list"), !busy, BUTTON_WIDTH);
+                if with_tip(copy, tooltip(lang, "tt_btn_copy_list")).clicked() {
+                    action = Some(ListTarget::Clipboard);
+                }
+            });
         });
         if busy {
             ui.add_space(8.0);
@@ -43,8 +90,10 @@ impl PeaMarkApp {
         if browse {
             self.browse_dir(BrowseTarget::Filter);
         }
-        if build {
-            self.click_build_list();
+        match action {
+            Some(ListTarget::File) => self.click_build_list(),
+            Some(ListTarget::Clipboard) => self.click_copy_list(),
+            None => {}
         }
     }
 }
