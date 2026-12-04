@@ -19,7 +19,12 @@ use peamark_core::{
 };
 
 use super::*;
-use crate::tools::{LogBox, LogKind, fill, filter::SyncMode, lrc1::Unsaved, nle::Unsaved as NleUnsaved};
+use crate::tools::{
+    LogBox, LogKind, fill,
+    filter::{ExtPick, SyncMode},
+    lrc1::Unsaved,
+    nle::Unsaved as NleUnsaved,
+};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -747,12 +752,12 @@ fn filter_reports_problems_before_asking_anything() {
     let mut h = logged_in("filter_problems", json!({}));
     let shoot = shoot(&mut h);
 
-    // Không tick đuôi nào (chế độ cần đuôi).
-    h.app.tools.filter.exts = [false; 5];
+    // Không tick đuôi nào ở tab Lọc file (chế độ cần đuôi).
+    h.app.tools.filter.filter_exts.ticks = [false; 5];
     h.app.click_sync(SyncMode::Image);
     h.pump_until("rảnh", |a| !a.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_pick_ext"));
-    h.app.tools.filter.exts[2] = true;
+    h.app.tools.filter.filter_exts.ticks[2] = true;
 
     // Có ảnh khách nhưng thư mục không có RAW nào.
     let (_root_a, no_raw) = lone_project(&["IMG_0001.JPG"]);
@@ -827,7 +832,7 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
     let mut h = logged_in("build_checks", json!({"tools": 1}));
     let shoot = shoot(&mut h);
 
-    h.app.tools.filter.exts = [false; 5];
+    h.app.tools.filter.list_exts.ticks = [false; 5];
     h.app.click_build_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
@@ -839,21 +844,28 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
     assert!(h.server.requests_to("/deduct_balance.php").is_empty());
     assert!(a_log_is_empty(&h), "lỗi đầu vào của Tạo list chỉ hiện ở tab Tạo list");
 
-    // Đuôi nhập tay được thêm vào danh sách (viết hoa, có dấu chấm).
-    h.app.tools.filter.exts = [false; 5];
-    h.app.tools.filter.custom_ext = "raf, xmp".into();
-    assert_eq!(h.app.tools.filter.selected_exts(), [".RAF", ".XMP"]);
+    // Đuôi nhập tay được thêm vào danh sách (viết hoa, có dấu chấm), ở cả hai tab.
+    for pick in [&mut h.app.tools.filter.list_exts, &mut h.app.tools.filter.filter_exts] {
+        pick.ticks = [false; 5];
+        pick.custom = "raf, xmp".into();
+        assert_eq!(pick.selected(), [".RAF", ".XMP"]);
+    }
 }
 
+/// Mở app là cả hai tab chỉ tick `.JPG` (`DEFAULT_CHECKED_EXT`), ô nhập tay trống: hai bộ khởi đầu giống nhau.
 #[test]
-fn filter_page_ticks_jpg_by_default() {
+fn both_file_tabs_tick_only_jpg_by_default() {
     let h = logged_in("filter_defaults", json!({}));
-    assert_eq!(h.app.tools.filter.selected_exts(), [".JPG"]);
+    let st = &h.app.tools.filter;
+    assert_eq!(st.list_exts.selected(), [".JPG"]);
+    assert_eq!(st.filter_exts.selected(), [".JPG"]);
+    assert_eq!(st.list_exts, ExtPick::default());
+    assert_eq!(st.filter_exts, ExtPick::default());
 }
 
 // ----- Tách tab Tạo list khỏi Lọc file ---------------------------------------------------------------------------
 
-/// Hai tab có log riêng: việc ở tab này không để dấu ở tab kia, dù chung thư mục dự án.
+/// Hai tab có log riêng: việc ở tab này không để dấu ở tab kia, dù chung thư mục dự án và cờ "đang chạy".
 #[test]
 fn create_list_and_filter_tabs_keep_separate_logs() {
     let mut h = logged_in("list_filter_logs", json!({"tools": 1}));
@@ -867,7 +879,8 @@ fn create_list_and_filter_tabs_keep_separate_logs() {
     assert_eq!(h.app.tools.filter.list_log.text(), created);
     assert!(a_log_is_empty(&h), "tab Lọc file phải còn trống sau khi tạo list");
 
-    // Lọc RAW (cùng bộ đuôi file đã tick) ghi vào log của tab Lọc file, log của Tạo list vẫn nguyên.
+    // Lọc RAW (theo bộ đuôi file của tab Lọc file, mặc định cũng chỉ tick .JPG) ghi vào log của tab Lọc file, log của
+    // Tạo list vẫn nguyên.
     let (_root, no_raw) = lone_project(&["IMG_0001.JPG"]);
     h.app.tools.filter.dir = dir_text(&no_raw);
     h.app.click_sync(SyncMode::Image);
@@ -927,21 +940,134 @@ fn only_the_create_list_tab_shows_the_tools_price() {
     assert_lacks(&filter, &price, "giá ở tab Lọc file");
 }
 
-/// Thư mục dự án và bộ đuôi file là một: trang nào cũng hiện đúng giá trị đang đặt (bản Python để chúng chung một tab).
+/// Thư mục dự án là một (trang nào cũng hiện đúng giá trị đang đặt), còn đuôi nhập tay thì mỗi trang một ô riêng: trang
+/// nào hiện đuôi của trang đó. Dùng `.CR3` và `.NEF` chứ không dùng `.RAF`, vì `.RAF` cũng là chữ gợi ý của ô nhập khi
+/// để trống nên không phân biệt được "đang có giá trị" với "đang trống".
 #[test]
-fn both_file_tabs_show_the_same_project_folder_and_extensions() {
-    let mut h = logged_in("shared_inputs", json!({}));
+fn both_file_tabs_share_the_project_folder_but_keep_their_own_extensions() {
+    let mut h = logged_in("shared_dir_own_exts", json!({}));
     h.app.tools.filter.dir = "D:/Khach/Dam_cuoi_Lan".into();
-    h.app.tools.filter.custom_ext = ".RAF".into();
-    for page in [Page::BuildList, Page::Filter] {
+    h.app.tools.filter.list_exts.custom = ".CR3".into();
+    h.app.tools.filter.filter_exts.custom = ".NEF".into();
+    for (page, own, other) in [(Page::BuildList, ".CR3", ".NEF"), (Page::Filter, ".NEF", ".CR3")] {
         h.app.page = page;
         let shown = h.render(3);
         assert_has(&shown, "D:/Khach/Dam_cuoi_Lan", &format!("thư mục dự án ({page:?})"));
-        assert_has(&shown, ".RAF", &format!("đuôi nhập tay ({page:?})"));
+        assert_has(&shown, own, &format!("đuôi nhập tay của chính trang ({page:?})"));
+        assert_lacks(&shown, other, &format!("đuôi nhập tay của trang kia ({page:?})"));
         for ext in peamark_core::tools::filter::BUILD_EXTS {
             assert_has(&shown, ext, &format!("ô đuôi file {ext} ({page:?})"));
         }
     }
+
+    // Ô nhập tay để trống thì cả hai trang cùng hiện chữ gợi ý ".RAF".
+    h.app.tools.filter.list_exts.custom.clear();
+    h.app.tools.filter.filter_exts.custom.clear();
+    for page in [Page::BuildList, Page::Filter] {
+        h.app.page = page;
+        assert_has(&h.render(3), ".RAF", &format!("gợi ý của ô nhập tay ({page:?})"));
+    }
+}
+
+/// Mỗi tab một bộ đuôi file riêng: TẠO LIST chỉ đọc bộ của tab Tạo list, bất kể bộ của tab Lọc file đang chọn gì, và
+/// ghi đúng bộ đó vào log sử dụng.
+#[test]
+fn build_list_reads_only_the_create_list_tabs_extensions() {
+    let mut h = logged_in("list_own_exts", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+
+    // Tab Lọc file đổi sang `.PNG` + `.MP4` + `.RAF` tay: TẠO LIST vẫn liệt kê `.JPG` của chính nó.
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.filter_exts.ticks = [false, false, false, true, true];
+    h.app.tools.filter.filter_exts.custom = "raf".into();
+    h.app.click_build_list();
+    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    let mut lines: Vec<String> =
+        fs::read_to_string(shoot.client().join("client.txt")).unwrap().lines().map(str::to_string).collect();
+    lines.sort();
+    assert_eq!(lines, ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"]);
+    assert_eq!(field(&h.server.requests_to("/log_usage.php")[0], "details"), r#"{"extensions": [".JPG"]}"#);
+
+    // Đổi bộ của chính tab Tạo list (`.ARW` + `.XMP` tay) thì danh sách đổi theo, còn bộ của tab Lọc file không bị đụng.
+    let filter_before = h.app.tools.filter.filter_exts.clone();
+    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
+    h.app.tools.filter.list_exts.custom = "xmp".into();
+    h.app.click_build_list();
+    h.pump_until_requests("log_usage lần hai", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == 2);
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    let mut lines: Vec<String> =
+        fs::read_to_string(shoot.proj().join("proj.txt")).unwrap().lines().map(str::to_string).collect();
+    lines.sort();
+    assert_eq!(lines, ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"]);
+    assert_eq!(field(&h.server.requests_to("/log_usage.php")[1], "details"), r#"{"extensions": [".ARW", ".XMP"]}"#);
+    assert_eq!(h.app.tools.filter.filter_exts, filter_before);
+    assert!(a_log_is_empty(&h), "tab Lọc file không có dấu vết nào của việc Tạo list");
+}
+
+/// Chiều ngược lại: tự động quét của tab Lọc file chỉ đọc bộ đuôi của tab Lọc file, đổi bộ của tab Tạo list không làm
+/// khách mất ảnh hay có thêm ảnh.
+#[test]
+fn automatic_scan_reads_only_the_filter_tabs_extensions() {
+    let mut h = logged_in("filter_own_exts", json!({}));
+    let shoot = shoot(&mut h);
+    write(&shoot.proj().join("IMG_0002.JPG"), "khách chọn");
+
+    // Tab Tạo list chỉ còn `.PNG`: tab Lọc file vẫn quét `.JPG` của chính nó và thấy ảnh của khách.
+    h.app.tools.filter.list_exts.ticks = [false, false, false, true, false];
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
+    assert_eq!(h.app.dialog, Some(confirm_move_dialog(1)));
+    h.app.dialog = None;
+    h.app.answer_confirm(ConfirmAction::FilterMove, false);
+    assert!(!h.app.tools.filter.busy);
+    assert!(shoot.proj().join("IMG_0002.ARW").exists(), "trả lời Không thì không dời gì");
+
+    // Tab Lọc file đổi sang `.PNG`, tab Tạo list về `.JPG`: không còn ảnh khách nào khớp đuôi của tab Lọc file.
+    h.app.tools.filter.log.clear();
+    h.app.tools.filter.filter_exts.ticks = [false, false, false, true, false];
+    h.app.tools.filter.list_exts = ExtPick::default();
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("rảnh", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_requests"));
+    assert!(h.app.dialog.is_none());
+    assert!(h.app.tools.filter.list_log.is_empty(), "tab Tạo list không có dấu vết nào của việc Lọc RAW");
+}
+
+/// Hết đuôi file thì chỉ tab có bộ trống phàn nàn (log riêng của tab đó); tab kia vẫn chạy bình thường với bộ của nó.
+#[test]
+fn only_the_tab_with_an_empty_extension_set_complains() {
+    let mut h = logged_in("own_exts_missing", json!({"tools": 1}));
+    let shoot = shoot(&mut h);
+
+    // Tab Tạo list hết đuôi, tab Lọc file vẫn còn `.JPG`: TẠO LIST dừng trước khi trừ phí.
+    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.click_build_list();
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
+    assert!(!h.app.tools.filter.busy && a_log_is_empty(&h));
+    h.settle(100);
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+
+    // Tab Lọc file hết đuôi, tab Tạo list đã có đuôi trở lại: chỉ lọc RAW phàn nàn.
+    h.app.tools.filter.list_log.clear();
+    h.app.tools.filter.list_exts = ExtPick::default();
+    h.app.tools.filter.filter_exts.ticks = [false; 5];
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("rảnh", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_pick_ext"));
+    assert!(h.app.tools.filter.list_log.is_empty());
+
+    // Cùng lúc đó TẠO LIST (bộ đuôi của nó vẫn đủ) chạy được, không bị ảnh hưởng bởi bộ trống của tab Lọc file.
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.click_build_list();
+    h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+    assert_eq!(
+        h.app.tools.filter.list_log.text(),
+        fill(text("msg_list_created"), &[("path", &shoot.client().join("client.txt").to_string_lossy())])
+    );
 }
 
 /// Mở app là vào tab đầu tiên của thanh bên (NLE Convert).

@@ -1,8 +1,9 @@
 //! Hai tab của nhóm file: Tạo list ("TẠO LIST", `run_build_list`) và Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
 //!
-//! Bản Python để cả hai trong một tab nên dùng chung thư mục dự án và bộ đuôi file (hai chế độ lọc "theo thư mục" và
-//! "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST"). Bản này tách thành hai tab nhưng giữ nguyên điều đó: một
-//! `FilterState` chung, mỗi tab một ô log riêng.
+//! Bản Python để cả hai trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file (hai chế độ lọc "theo thư mục"
+//! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab: thư mục dự án
+//! vẫn chung (`FilterState::dir`), còn bộ đuôi file (`ExtPick`) và ô log thì mỗi tab một bộ riêng theo yêu cầu của chủ dự
+//! án; lọc RAW chỉ đọc bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc bộ của tab Tạo list.
 //!
 //! Chỉ "TẠO LIST" tính phí và ghi log sử dụng. Lọc RAW chạy qua ba giai đoạn vì cần người dùng xen vào:
 //!
@@ -59,15 +60,42 @@ pub struct PendingMove {
     pub candidates: Vec<PathBuf>,
 }
 
-/// Trạng thái chung của hai tab Tạo list và Lọc file.
+/// Bộ chọn đuôi file của một tab: các ô tick theo thứ tự `core::BUILD_EXTS` (`build_ext_vars` của bản Python) và ô nhập
+/// đuôi tay (`entry_custom_ext`). Mỗi tab có một bộ riêng, khởi đầu giống nhau (chỉ tick `.JPG`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtPick {
+    pub ticks: [bool; core::BUILD_EXTS.len()],
+    pub custom: String,
+}
+
+impl Default for ExtPick {
+    /// Chỉ tick `.JPG` (`core::DEFAULT_CHECKED_EXT`), ô nhập tay trống.
+    fn default() -> Self {
+        let mut ticks = [false; core::BUILD_EXTS.len()];
+        for (tick, ext) in ticks.iter_mut().zip(core::BUILD_EXTS) {
+            *tick = ext == core::DEFAULT_CHECKED_EXT;
+        }
+        ExtPick { ticks, custom: String::new() }
+    }
+}
+
+impl ExtPick {
+    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay.
+    pub fn selected(&self) -> Vec<String> {
+        let checked: Vec<&str> =
+            core::BUILD_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
+        core::collect_exts(&checked, &self.custom)
+    }
+}
+
+/// Trạng thái của hai tab Tạo list và Lọc file: chung thư mục dự án và cờ "đang chạy", riêng bộ đuôi file và log.
 pub struct FilterState {
     /// Thư mục dự án (`tools_dir_var`): ô nhập của cả hai tab.
     pub dir: String,
-    /// Các ô tick đuôi file, theo thứ tự `core::BUILD_EXTS` (`build_ext_vars`): Tạo list và hai chế độ lọc "theo thư mục"
-    /// / "tự động quét" cùng đọc bộ này.
-    pub exts: [bool; core::BUILD_EXTS.len()],
-    /// Đuôi file nhập tay (`entry_custom_ext`).
-    pub custom_ext: String,
+    /// Đuôi file của tab Tạo list: những đuôi TẠO LIST liệt kê vào file `.txt`.
+    pub list_exts: ExtPick,
+    /// Đuôi file của tab Lọc file: đuôi ảnh khách chọn mà hai chế độ "theo thư mục" và "tự động quét" tìm.
+    pub filter_exts: ExtPick,
     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
     pub busy: bool,
     /// Log của tab Lọc file (`txt_tools` của bản Python, phần Lọc RAW).
@@ -80,28 +108,16 @@ pub struct FilterState {
 
 impl FilterState {
     pub fn new(dir: &str) -> FilterState {
-        // Mặc định chỉ tick `.JPG`.
-        let mut exts = [false; core::BUILD_EXTS.len()];
-        for (tick, ext) in exts.iter_mut().zip(core::BUILD_EXTS) {
-            *tick = ext == core::DEFAULT_CHECKED_EXT;
-        }
         FilterState {
             dir: dir.to_string(),
-            exts,
-            custom_ext: String::new(),
+            list_exts: ExtPick::default(),
+            filter_exts: ExtPick::default(),
             busy: false,
             log: LogBox::default(),
             list_log: LogBox::default(),
             progress: None,
             pending: None,
         }
-    }
-
-    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay.
-    pub fn selected_exts(&self) -> Vec<String> {
-        let checked: Vec<&str> =
-            core::BUILD_EXTS.iter().zip(self.exts).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
-        core::collect_exts(&checked, &self.custom_ext)
     }
 }
 

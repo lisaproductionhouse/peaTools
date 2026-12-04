@@ -47,7 +47,7 @@ const BANNER_RETRY_SECS: u64 = 120;
 /// Các trang của app. Thứ tự các tab công cụ là thứ tự trên thanh bên (xem `Page::TOOLS`).
 ///
 /// Bản Python gộp "Tạo list" và "Lọc file" làm một tab; ở đây chúng là hai trang (`BuildList`, `Filter`) dùng chung
-/// thư mục dự án và bộ đuôi file (`tools::filter::FilterState`).
+/// thư mục dự án, mỗi trang có bộ đuôi file và log riêng (`tools::filter::FilterState`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Nle,

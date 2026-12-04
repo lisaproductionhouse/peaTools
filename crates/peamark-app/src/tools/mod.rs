@@ -27,8 +27,8 @@ use crate::worker::ToolOut;
 
 /// Công cụ nào (để định tuyến log và trạng thái "đang chạy").
 ///
-/// `BuildList` (tab Tạo list) và `Filter` (tab Lọc file) là hai tab của cùng một nhóm file: mỗi tab có log riêng nhưng
-/// chung thư mục dự án, bộ đuôi file và cờ "đang chạy" (xem `filter::FilterState`).
+/// `BuildList` (tab Tạo list) và `Filter` (tab Lọc file) là hai tab của cùng một nhóm file: mỗi tab có log và bộ đuôi
+/// file riêng, nhưng chung thư mục dự án và cờ "đang chạy" (xem `filter::FilterState`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolId {
     Space,

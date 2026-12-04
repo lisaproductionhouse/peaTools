@@ -253,7 +253,8 @@ impl PeaMarkApp {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
-        let exts = self.tools.filter.selected_exts();
+        // Chỉ đọc bộ đuôi file của tab Tạo list.
+        let exts = self.tools.filter.list_exts.selected();
         if exts.is_empty() {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
             return;
@@ -273,7 +274,8 @@ impl PeaMarkApp {
             self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
-        let exts = self.tools.filter.selected_exts();
+        // Chỉ đọc bộ đuôi file của tab Lọc file (chế độ TXT không dùng, nhưng vẫn truyền đi như Python).
+        let exts = self.tools.filter.filter_exts.selected();
         self.tools.filter.busy = true;
         self.tools.filter.progress = None;
         let job = PrepareJob { dir, mode, exts, lang };

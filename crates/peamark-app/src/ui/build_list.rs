@@ -1,7 +1,8 @@
 //! Trang Tạo list: ghi tên các file của thư mục dự án ra `<tên thư mục>.txt` theo các đuôi file đã chọn.
 //!
 //! Đây là nửa "TẠO LIST" của tab Lọc File ở bản Python, giờ là một tab riêng nằm ngay trên tab Lọc file. Thư mục dự án
-//! và bộ đuôi file vẫn là một (`FilterState`, vẽ bằng `filter::project_dir_card` và `filter::ext_row`); log thì riêng.
+//! vẫn dùng chung với tab Lọc file (`filter::project_dir_card`); bộ đuôi file (`FilterState::list_exts`, vẽ bằng
+//! `filter::ext_row`) và log thì riêng của trang này.
 
 use eframe::egui::Ui;
 use peamark_core::i18n::tr;
@@ -27,7 +28,7 @@ impl PeaMarkApp {
         card(ui, &pal, |ui| {
             caption(ui, &pal, tr(lang, "f1_title"));
             ui.add_space(8.0);
-            ext_row(ui, &pal, lang, "list_custom_ext", st);
+            ext_row(ui, &pal, lang, "list_custom_ext", &mut st.list_exts, !busy);
             ui.add_space(10.0);
             build = button(ui, &pal, Tone::Primary, tr(lang, "btn_list"), !busy, 170.0).clicked();
         });

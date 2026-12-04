@@ -94,7 +94,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
-    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một, dùng chung thư mục và bộ đuôi file) ----
+    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này chung thư mục, riêng bộ đuôi file) ----
     t!("f1_title", "Tạo danh sách file (.txt)", "Create file list (.txt)", "创建文件列表 (.txt)"),
     t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
     t!("btn_list", "TẠO LIST", "CREATE LIST", "创建列表"),

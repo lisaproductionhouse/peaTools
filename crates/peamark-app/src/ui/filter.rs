@@ -1,8 +1,8 @@
 //! Trang Lọc file: lọc RAW theo ảnh khách đã chọn (ba nút của `_execute_smart_sync`).
 //!
-//! Trang này và trang Tạo list (`build_list.rs`) là hai nửa của một tab ở bản Python, nên dùng chung thư mục dự án và bộ
-//! đuôi file (`FilterState`): hai chế độ "theo thư mục" và "tự động quét" đọc đúng các ô đuôi file mà "TẠO LIST" dùng.
-//! Hai hàm `project_dir_card` và `ext_row` dưới đây vẽ phần dùng chung đó cho cả hai trang.
+//! Trang này và trang Tạo list (`build_list.rs`) là hai nửa của một tab ở bản Python. Hai trang dùng chung thư mục dự án
+//! (`FilterState::dir`, vẽ bằng `project_dir_card`) nhưng mỗi trang có bộ đuôi file riêng (`ExtPick`, vẽ bằng `ext_row`):
+//! hai chế độ "theo thư mục" và "tự động quét" chỉ đọc bộ của trang này (`FilterState::filter_exts`).
 
 use eframe::egui::{Checkbox, Label, Ui};
 use peamark_core::{
@@ -17,7 +17,7 @@ use super::{
 use crate::{
     app::{BrowseTarget, PeaMarkApp},
     theme::Palette,
-    tools::filter::{FilterState, SyncMode},
+    tools::filter::{ExtPick, FilterState, SyncMode},
 };
 
 /// Thẻ "Thư mục dự án" (ô nhập và nút chọn thư mục), ghi thẳng vào `FilterState::dir`. `salt` phải khác nhau giữa hai
@@ -39,18 +39,17 @@ pub(super) fn project_dir_card(
     browse
 }
 
-/// Hàng chọn đuôi file: các ô tick (`BUILD_EXTS`) rồi ô nhập đuôi tay "KHÁC:". Ghi thẳng vào `FilterState`, nên tick ở
-/// trang này thì trang kia cũng thấy.
-pub(super) fn ext_row(ui: &mut Ui, pal: &Palette, lang: Lang, salt: &'static str, st: &mut FilterState) {
-    let enabled = !st.busy;
+/// Hàng chọn đuôi file: các ô tick (`BUILD_EXTS`) rồi ô nhập đuôi tay "KHÁC:". Ghi thẳng vào bộ `pick` của trang gọi,
+/// không đụng tới bộ của trang kia. `salt` phải khác nhau giữa hai trang để Id của ô nhập không trùng.
+pub(super) fn ext_row(ui: &mut Ui, pal: &Palette, lang: Lang, salt: &'static str, pick: &mut ExtPick, enabled: bool) {
     ui.horizontal_wrapped(|ui| {
         ui.add_enabled_ui(enabled, |ui| {
-            for (tick, ext) in st.exts.iter_mut().zip(BUILD_EXTS) {
+            for (tick, ext) in pick.ticks.iter_mut().zip(BUILD_EXTS) {
                 ui.add(Checkbox::new(tick, ext));
             }
         });
         ui.add(Label::new(dim(tr(lang, "lbl_custom"), pal)));
-        small_edit(ui, salt, &mut st.custom_ext, 90.0, ".RAF", enabled);
+        small_edit(ui, salt, &mut pick.custom, 90.0, ".RAF", enabled);
     });
 }
 
@@ -71,7 +70,7 @@ impl PeaMarkApp {
             // Hai chế độ "theo thư mục" và "tự động quét" cần biết đuôi file của ảnh khách chọn (chế độ TXT thì không).
             ui.add(Label::new(dim(tr(lang, "lbl_filter_exts"), &pal)).wrap());
             ui.add_space(4.0);
-            ext_row(ui, &pal, lang, "filter_custom_ext", st);
+            ext_row(ui, &pal, lang, "filter_custom_ext", &mut st.filter_exts, !busy);
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 let width = ((ui.available_width() - ui.spacing().item_spacing.x * 2.0) / 3.0).max(110.0);

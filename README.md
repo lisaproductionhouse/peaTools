@@ -60,7 +60,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | --- | --- | --- |
 | 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
-| 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file) và đưa NLE Convert lên đầu thanh bên | xong |
+| 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file), mỗi tab có bộ đuôi file và log riêng, và đưa NLE Convert lên đầu thanh bên | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode từ sidecar Sony, relink file media, lưu XML / xuất project CapCut | xong |
@@ -86,13 +86,16 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): TẠO LIST ghi `<tên thư mục>.txt` theo các đuôi file đã tick; đây là nút duy nhất
-  của hai tab này tính phí (`tools`) và ghi log sử dụng.
+- **Tạo list** (tab riêng, trên Lọc file): TẠO LIST ghi `<tên thư mục>.txt` theo các đuôi file đã tick ở tab Tạo list; đây
+  là nút duy nhất của hai tab này tính phí (`tools`) và ghi log sử dụng (`details` là đúng bộ đuôi của tab này).
 - **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
-  `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ".
-- **Hai tab Tạo list và Lọc file dùng chung** thư mục dự án và bộ đuôi file (như bản Python, nơi chúng chung một tab; chế
-  độ THEO THƯ MỤC và TỰ ĐỘNG QUÉT đọc đúng các ô đuôi file của TẠO LIST), nên cả hai tab đều có ô thư mục và hàng đuôi file.
-  Log thì riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia.
+  `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
+  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi).
+- **Hai tab Tạo list và Lọc file dùng chung thư mục dự án** (nhập một lần, cả hai tab cùng hiện) **nhưng mỗi tab có bộ đuôi
+  file riêng**: các ô tick và ô "KHÁC:" ở tab này không ảnh hưởng tab kia, cả hai khởi đầu giống nhau (chỉ tick `.JPG`).
+  Bản Python chỉ có một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án.
+  Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi đuôi
+  file ở một tab rồi chuyển sang tab kia, bộ đuôi của tab kia phải giữ nguyên.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi.
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt.
 
