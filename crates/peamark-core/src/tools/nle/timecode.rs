@@ -1,26 +1,36 @@
-//! Timecode và fps của file media: đọc từ file sidecar XML của camera Sony (`C0001M01.XML`) hoặc hỏi `ffprobe`.
+//! Timecode và fps của file media: đọc từ file sidecar XML của camera Sony (`C0001M01.XML`), không có thì đọc metadata
+//! `NonRealTimeMeta` nhúng trong chính file video ([`super::sony_meta`]).
 //!
 //! Tương ứng `_decode_sony_bcd`, `parse_timecode_from_sidecar`, `find_sidecar_xmls_for_media`,
-//! `parse_fps_from_sidecar`, `ffprobe_fps`, `resolve_timecode_for_path` và `resolve_media_meta` của `PeaTools.py`.
+//! `parse_fps_from_sidecar`, `resolve_timecode_for_path` và `resolve_media_meta` của `PeaTools.py`.
 //!
-//! # Nguồn timecode: hành vi THỰC TẾ của bản Python
+//! # Nguồn timecode và fps (theo yêu cầu của chủ dự án)
 //!
-//! `resolve_timecode_for_path` thử lần lượt sidecar XML, đọc KLV trong file MP4 của Sony, rồi `ffprobe`. Nhưng hai
-//! nhánh sau (`extract_timecode_from_mp4_sony_klv`, `ffprobe_timecode`) đều gọi `_normalize_tc`, một hàm KHÔNG được định
-//! nghĩa ở đâu trong `PeaTools.py`. Lời gọi ném `NameError`, bị `except Exception` nuốt, nên hai nhánh đó luôn trả `None`.
-//! Kết quả thực tế của bản Python là: timecode từ sidecar nếu có, không thì `01:00:00:00` ("default"). Bản Rust giữ
-//! đúng kết quả đó và bỏ hẳn hai nhánh vô hiệu (kết quả giống hệt, chỉ khỏi đọc cả file video nhiều GB và khỏi mở
-//! `ffprobe` vô ích cho mỗi file). `ffprobe` chỉ còn được dùng để lấy fps (`ffprobe_fps`), nhánh này chạy được.
+//! Thứ tự ưu tiên: **file sidecar XML → metadata nhúng trong file video → mặc định** (`01:00:00:00` cho timecode,
+//! "0" cho fps). Hai nhánh của bản Python không có trong bản Rust, theo yêu cầu "bỏ `ffprobe` ngoài và KLV phức tạp, đọc
+//! thẳng metadata từ file video như `ToolsPage.tsx`":
+//!
+//! - nhánh **KLV** (`extract_timecode_from_mp4_sony_klv`, quét cả file MP4 tìm 4 byte `00 08 10 02`);
+//! - nhánh **`ffprobe`** (`ffprobe_timecode` và `ffprobe_fps`, chạy chương trình ngoài cho mỗi file).
+//!
+//! Cả hai nhánh timecode của Python vốn chưa bao giờ chạy được (chúng gọi `_normalize_tc`, hàm không được định nghĩa ở
+//! đâu trong `PeaTools.py`: `NameError` bị `except Exception` nuốt nên luôn trả `None`), nên với timecode thì Python thực
+//! tế là "sidecar hoặc mặc định". Riêng fps thì `ffprobe_fps` của Python chạy được; giờ file video không có sidecar cũng
+//! không có metadata nhúng (điện thoại, máy quay khác hãng...) có fps "0" và nguồn "unknown", đúng như bản web.
+//!
+//! Nhãn nguồn gửi kèm lên server: `"sidecar"` và `"default"` như Python, `"skip"` cho file không phải video, và
+//! `"sony_metadata_extractor"` ([`SRC_SONY_META`]) cho giá trị đọc từ metadata nhúng (nhãn của `ToolsPage.tsx`; nhãn
+//! `"sony_klv"` và `"ffprobe"` chưa từng được gửi đi vì hai nhánh đó chưa bao giờ chạy được).
 
 use std::{
+    cell::OnceCell,
     collections::HashSet,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use roxmltree::{Document, Node, ParsingOptions};
-use serde_json::Value;
 
+use super::sony_meta;
 use crate::{
     pycompat,
     tools::{pathutil, pytext},
@@ -55,8 +65,13 @@ pub fn decode_sony_bcd(value: &str) -> Option<String> {
     let nibble = |b: u8| (b as char).to_digit(16).unwrap_or(0);
     // Các byte đảo ngược: [b0 b1 b2 b3] -> b3 b2 b1 b0.
     let pair = |index: usize| nibble(last8[index * 2]) * 10 + nibble(last8[index * 2 + 1]);
-    let (hh, mm, ss, ff) = (pair(3), pair(2), pair(1), pair(0));
-    if hh < 100 && mm < 60 && ss < 60 && ff < 100 { Some(format!("{hh:02}:{mm:02}:{ss:02}:{ff:02}")) } else { None }
+    format_timecode(pair(3), pair(2), pair(1), pair(0))
+}
+
+/// `HH:MM:SS:FF` từ bốn số, `None` nếu một số vượt giới hạn (giờ < 100, phút và giây < 60, khung < 100): giới hạn của
+/// `_decode_sony_bcd`, dùng chung cho mọi nguồn timecode.
+fn format_timecode(hh: u32, mm: u32, ss: u32, ff: u32) -> Option<String> {
+    (hh < 100 && mm < 60 && ss < 60 && ff < 100).then(|| format!("{hh:02}:{mm:02}:{ss:02}:{ff:02}"))
 }
 
 /// Phân tích XML như `ET.fromstring`: lỗi thì `None`. Cho phép DTD (Python cũng đọc được XML có `<!DOCTYPE>`); thư viện
@@ -108,7 +123,7 @@ pub fn parse_timecode_file(path: &Path) -> Option<String> {
 }
 
 /// Số đầu tiên trong chuỗi, theo mẫu `(\d+\.\d+|\d+)` của Python (chỉ chữ số ASCII).
-fn first_number(text: &str) -> Option<f64> {
+pub(super) fn first_number(text: &str) -> Option<f64> {
     let bytes = text.as_bytes();
     let start = bytes.iter().position(u8::is_ascii_digit)?;
     let mut end = start;
@@ -293,61 +308,6 @@ pub fn find_sidecar_xmls(media_path: &str) -> Vec<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// ffprobe
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Phần phân tích của `ffprobe_fps`: `avg_frame_rate` rồi `r_frame_rate` của luồng đầu tiên, dạng "25/1" hoặc "29.97".
-/// Giá trị đầu tiên lớn hơn 0.1 được dùng; chuỗi không đọc được là lỗi (`None`, không thử khoá còn lại), "0/0" bị bỏ
-/// qua và mẫu số 0 tính là 1.0, đúng như Python.
-pub fn parse_ffprobe_fps(output: &str) -> Option<f64> {
-    let data: Value = serde_json::from_str(output).ok()?;
-    let stream = data.as_object()?.get("streams")?.as_array()?.first()?.as_object()?;
-    for key in ["avg_frame_rate", "r_frame_rate"] {
-        let Some(Value::String(rate)) = stream.get(key) else {
-            continue;
-        };
-        if rate.is_empty() || rate == "0/0" {
-            continue;
-        }
-        let fps = match rate.split_once('/') {
-            Some((a, b)) => {
-                let (a, b) = (pycompat::py_float(a)?, pycompat::py_float(b)?);
-                if b != 0.0 { a / b } else { 1.0 }
-            }
-            None => pycompat::py_float(rate)?,
-        };
-        if fps > 0.1 {
-            return Some(fps);
-        }
-    }
-    None
-}
-
-/// `ffprobe_fps`: chạy `ffprobe` (phải nằm trong PATH hoặc cạnh ứng dụng). Không có `ffprobe`, mã thoát khác 0 hay đầu
-/// ra (kể cả cảnh báo ở stderr, Python gộp stderr vào stdout) không phải JSON hợp lệ thì `None`.
-pub fn ffprobe_fps(path: &str) -> Option<f64> {
-    let mut command = Command::new("ffprobe");
-    command
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate"])
-        .args(["-of", "json"])
-        .arg(path)
-        .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = command.output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let mut text = pytext::decode_ignore(&output.stdout);
-    text.push_str(&pytext::decode_ignore(&output.stderr));
-    parse_ffprobe_fps(&text)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Thông tin của một file media
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -358,9 +318,9 @@ pub struct MediaMeta {
     pub tc: String,
     /// fps đã định dạng ("25", "29.97", "0" nếu không biết).
     pub fps: String,
-    /// "sidecar", "default" hoặc "skip" (không phải video).
+    /// "sidecar", [`SRC_SONY_META`], "default" hoặc "skip" (không phải video).
     pub src_tc: &'static str,
-    /// "sidecar", "ffprobe" hoặc "unknown".
+    /// "sidecar", [`SRC_SONY_META`] hoặc "unknown".
     pub src_fps: &'static str,
 }
 
@@ -384,17 +344,31 @@ pub fn format_fps(fps: Option<f64>) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// `resolve_media_meta` với bộ hỏi fps tuỳ chọn (kiểm thử không cần `ffprobe`).
-pub fn resolve_media_meta_with(media_path: &str, probe: impl FnOnce(&str) -> Option<f64>) -> MediaMeta {
-    let sidecars = find_sidecar_xmls(media_path);
+/// Nhãn nguồn của giá trị đọc từ metadata `NonRealTimeMeta` nhúng trong file video (nhãn của `ToolsPage.tsx`).
+pub const SRC_SONY_META: &str = "sony_metadata_extractor";
 
-    let (tc, src_tc) = if media_path.is_empty() || !is_video_ext(media_path) {
+/// `resolve_media_meta(media_path)`: timecode và fps của một file media.
+///
+/// Timecode (`resolve_timecode_for_path`): file không phải video thì rỗng và nguồn "skip"; ngược lại lấy từ sidecar XML
+/// đầu tiên có timecode, rồi từ metadata nhúng trong file ([`sony_meta::read`]), rồi mặc định. fps lấy từ sidecar đầu
+/// tiên có kết quả (kể cả 0: Python chỉ coi là "không có" khi không sidecar nào trả lời), rồi từ metadata nhúng của file
+/// video. Hai giá trị được tìm riêng nên có thể đến từ hai nguồn khác nhau. File được đọc nhiều nhất một lần, và chỉ khi
+/// sidecar không trả lời đủ.
+pub fn resolve_media_meta(media_path: &str) -> MediaMeta {
+    let sidecars = find_sidecar_xmls(media_path);
+    let is_video = !media_path.is_empty() && is_video_ext(media_path);
+
+    let cell = OnceCell::new();
+    let embedded = || cell.get_or_init(|| sony_meta::read(Path::new(media_path)));
+
+    let (tc, src_tc) = if !is_video {
         (String::new(), "skip")
+    } else if let Some(tc) = sidecars.iter().find_map(|sidecar| parse_timecode_file(sidecar)) {
+        (tc, "sidecar")
+    } else if let Some(tc) = embedded().tc.clone() {
+        (tc, SRC_SONY_META)
     } else {
-        match sidecars.iter().find_map(|sidecar| parse_timecode_file(sidecar)) {
-            Some(tc) => (tc, "sidecar"),
-            None => (DEFAULT_TIMECODE.to_string(), "default"),
-        }
+        (DEFAULT_TIMECODE.to_string(), "default")
     };
 
     let mut fps = None;
@@ -405,19 +379,13 @@ pub fn resolve_media_meta_with(media_path: &str, probe: impl FnOnce(&str) -> Opt
         }
     }
     let (fps, src_fps) = match fps {
-        // Python chỉ hỏi ffprobe khi không có sidecar nào cho kết quả (`fps is None`).
-        None => {
-            let probed = probe(media_path);
-            (probed, if truthy(probed) { "ffprobe" } else { "unknown" })
-        }
         Some(_) => (fps, "sidecar"),
+        None => match is_video.then(|| embedded().fps).flatten() {
+            Some(embedded_fps) => (Some(embedded_fps), SRC_SONY_META),
+            None => (None, "unknown"),
+        },
     };
     MediaMeta { tc, fps: format_fps(fps), src_tc, src_fps }
-}
-
-/// `resolve_media_meta(media_path)`.
-pub fn resolve_media_meta(media_path: &str) -> MediaMeta {
-    resolve_media_meta_with(media_path, ffprobe_fps)
 }
 
 #[cfg(test)]
@@ -591,39 +559,6 @@ mod tests {
     }
 
     #[test]
-    fn ffprobe_output_is_parsed_like_python() {
-        let json =
-            |avg: &str, r: &str| format!(r#"{{"streams": [{{"avg_frame_rate": "{avg}", "r_frame_rate": "{r}"}}]}}"#);
-        assert_eq!(parse_ffprobe_fps(&json("25/1", "25/1")), Some(25.0));
-        assert_eq!(
-            parse_ffprobe_fps(&json("30000/1001", "30/1")).map(|f| format_fps(Some(f))).as_deref(),
-            Some("29.97")
-        );
-        // "0/0" bị bỏ qua, dùng `r_frame_rate`.
-        assert_eq!(parse_ffprobe_fps(&json("0/0", "24/1")), Some(24.0));
-        // Không lớn hơn 0.1 thì thử khoá còn lại, rồi hết.
-        assert_eq!(parse_ffprobe_fps(&json("0/1", "50/1")), Some(50.0));
-        assert_eq!(parse_ffprobe_fps(&json("0/1", "0/1")), None);
-        // Mẫu số 0 tính là 1.0 (quirk của Python).
-        assert_eq!(parse_ffprobe_fps(&json("25/0", "25/1")), Some(1.0));
-        // Không phải số: lỗi, không thử khoá còn lại.
-        assert_eq!(parse_ffprobe_fps(&json("abc/1", "25/1")), None);
-        assert_eq!(parse_ffprobe_fps(&json("1/2/3", "25/1")), None);
-        // Giá trị không có dấu "/".
-        assert_eq!(parse_ffprobe_fps(&json("25", "0/0")), Some(25.0));
-        // Không có luồng, hoặc JSON hỏng / có chữ thừa (stderr bị gộp vào).
-        assert_eq!(parse_ffprobe_fps(r#"{"streams": []}"#), None);
-        assert_eq!(parse_ffprobe_fps("{}"), None);
-        assert_eq!(parse_ffprobe_fps(r#"{"streams": [{}]}"#), None);
-        assert_eq!(parse_ffprobe_fps(r#"{"streams": [1]}"#), None);
-        assert_eq!(parse_ffprobe_fps(&format!("{}\nwarning", json("25/1", "25/1"))), None);
-        assert_eq!(parse_ffprobe_fps(""), None);
-        assert_eq!(parse_ffprobe_fps("[]"), None);
-        // Giá trị không phải chuỗi bị bỏ qua.
-        assert_eq!(parse_ffprobe_fps(r#"{"streams": [{"avg_frame_rate": 25, "r_frame_rate": "30/1"}]}"#), Some(30.0));
-    }
-
-    #[test]
     fn fnmatch_follows_python_on_windows() {
         for (pattern, name, expected) in [
             ("C0001M??.XML", "C0001M01.XML", true),
@@ -695,79 +630,133 @@ mod tests {
         assert_eq!(find_sidecar_xmls(&text_of(&media)), [plain]);
     }
 
+    /// Tài liệu `NonRealTimeMeta` như camera Sony ghi vào file MP4: timecode bắt đầu 12:30:59:24, bảng LTC ở `tc_fps`
+    /// và định dạng `format_fps`.
+    fn embedded_doc(tc_fps: &str, format_fps: &str) -> Vec<u8> {
+        format!(
+            r#"<NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.00"><LtcChangeTable tcFps="{tc_fps}"><LtcChange frameCount="0" value="24593012" status="increment"/></LtcChangeTable><VideoFormat><VideoFrame formatFps="{format_fps}"/></VideoFormat></NonRealTimeMeta>"#
+        )
+        .into_bytes()
+    }
+
+    /// File video giả: dữ liệu nhị phân rồi tài liệu nhúng ở cuối (nơi camera Sony ghi).
+    fn video_with(dir: &Path, name: &str, doc: &[u8]) -> PathBuf {
+        let mut bytes = vec![0xA7; 4000];
+        bytes.extend_from_slice(doc);
+        let path = dir.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn meta(tc: &str, fps: &str, src_tc: &'static str, src_fps: &'static str) -> MediaMeta {
+        MediaMeta { tc: tc.to_string(), fps: fps.to_string(), src_tc, src_fps }
+    }
+
     #[test]
     fn media_meta_uses_the_sidecar_for_timecode_and_fps() {
         let dir = tempfile::tempdir().unwrap();
         let media = write(dir.path(), "C0001.MP4", "x");
         write(dir.path(), "C0001M01.XML", &sony_xml("initial", "00000100", "00000200", "30"));
-        let meta = resolve_media_meta_with(&text_of(&media), |_| panic!("đã có fps từ sidecar, không hỏi ffprobe"));
-        assert_eq!(
-            meta,
-            MediaMeta { tc: "00:02:00:00".into(), fps: "25".into(), src_tc: "sidecar", src_fps: "sidecar" }
-        );
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("00:02:00:00", "25", "sidecar", "sidecar"));
     }
 
     #[test]
-    fn media_meta_without_sidecar_defaults_the_timecode_and_asks_ffprobe_for_fps() {
+    fn a_sidecar_beats_the_metadata_inside_the_video() {
         let dir = tempfile::tempdir().unwrap();
+        // Video có metadata nhúng khác hẳn (12:30:59:24, 50 fps): sidecar vẫn được ưu tiên cho cả hai giá trị.
+        let media = video_with(dir.path(), "C0001.MP4", &embedded_doc("50", "50p"));
+        write(dir.path(), "C0001M01.XML", &sony_xml("initial", "00000100", "00000200", "30"));
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("00:02:00:00", "25", "sidecar", "sidecar"));
+        // Sidecar ở dạng `{tên}.xml` cũng vậy.
+        let other = video_with(dir.path(), "B0001.MP4", &embedded_doc("50", "50p"));
+        write(dir.path(), "B0001.xml", &sony_xml("initial", "00000300", "00000400", "24"));
+        assert_eq!(resolve_media_meta(&text_of(&other)), meta("00:04:00:00", "25", "sidecar", "sidecar"));
+    }
+
+    #[test]
+    fn without_a_sidecar_the_metadata_inside_the_video_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // `tcFps` đứng trước `formatFps` (như bản web): 29.97 ghi là 30 trong bảng LTC.
+        let media = video_with(dir.path(), "C0001.MP4", &embedded_doc("30", "29.97p"));
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "30", SRC_SONY_META, SRC_SONY_META));
+        // Không có `tcFps` thì `formatFps` (làm tròn 3 chữ số, bỏ số 0 thừa).
+        let no_table = br#"<NonRealTimeMeta><LtcChangeTable><LtcChange value="24593012" status="increment"/></LtcChangeTable><VideoFrame formatFps="29.97p"/></NonRealTimeMeta>"#;
+        let media = video_with(dir.path(), "C0002.MP4", no_table);
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "29.97", SRC_SONY_META, SRC_SONY_META));
+        // Mọi đuôi video đều được đọc, không phân biệt hoa thường.
+        for name in ["a.mov", "a.MXF", "a.m4v", "a.Mkv", "a.mts"] {
+            let media = video_with(dir.path(), name, &embedded_doc("25", "25p"));
+            let expected = meta("12:30:59:24", "25", SRC_SONY_META, SRC_SONY_META);
+            assert_eq!(resolve_media_meta(&text_of(&media)), expected, "{name}");
+        }
+        assert_eq!(SRC_SONY_META, "sony_metadata_extractor");
+    }
+
+    #[test]
+    fn each_value_falls_back_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let embedded = embedded_doc("30", "29.97p");
+        // Sidecar có timecode (00:02:00:00) nhưng không có fps: fps lấy từ metadata nhúng.
+        let media = video_with(dir.path(), "A.MP4", &embedded);
+        let no_fps = r#"<R><LtcChangeTable><LtcChange value="00000200" status="increment"/></LtcChangeTable></R>"#;
+        write(dir.path(), "A.xml", no_fps);
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("00:02:00:00", "30", "sidecar", SRC_SONY_META));
+        // Sidecar có fps nhưng không có timecode: timecode lấy từ metadata nhúng.
+        let media = video_with(dir.path(), "B.MP4", &embedded);
+        write(dir.path(), "B.xml", r#"<R><VideoFrame formatFps="50p"/></R>"#);
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "50", SRC_SONY_META, "sidecar"));
+        // Sidecar hỏng hoặc rỗng không có gì: như không có sidecar.
+        let media = video_with(dir.path(), "C.MP4", &embedded);
+        write(dir.path(), "C.xml", "không phải xml");
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "30", SRC_SONY_META, SRC_SONY_META));
+        // Metadata nhúng chỉ có fps: timecode mặc định; chỉ có timecode: fps không biết.
+        let only_fps = br#"<NonRealTimeMeta><VideoFrame formatFps="25p"/></NonRealTimeMeta>"#;
+        let media = video_with(dir.path(), "D.MP4", only_fps);
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta(DEFAULT_TIMECODE, "25", "default", SRC_SONY_META));
+        let only_tc = br#"<NonRealTimeMeta><LtcChange value="24593012" status="increment"/></NonRealTimeMeta>"#;
+        let media = video_with(dir.path(), "E.MP4", only_tc);
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "0", SRC_SONY_META, "unknown"));
+    }
+
+    #[test]
+    fn without_a_sidecar_or_metadata_the_defaults_are_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let expected = meta(DEFAULT_TIMECODE, "0", "default", "unknown");
+        // File không có metadata của Sony (điện thoại, máy quay khác): không có `ffprobe` nên cũng không biết fps.
         let media = write(dir.path(), "clip.mov", "x");
-        let probed = resolve_media_meta_with(&text_of(&media), |path| {
-            assert_eq!(path, text_of(&media));
-            Some(29.97)
-        });
-        assert_eq!(
-            probed,
-            MediaMeta { tc: "01:00:00:00".into(), fps: "29.97".into(), src_tc: "default", src_fps: "ffprobe" }
-        );
-        let unknown = resolve_media_meta_with(&text_of(&media), |_| None);
-        assert_eq!(
-            unknown,
-            MediaMeta { tc: "01:00:00:00".into(), fps: "0".into(), src_tc: "default", src_fps: "unknown" }
-        );
+        assert_eq!(resolve_media_meta(&text_of(&media)), expected);
+        let media = video_with(dir.path(), "plain.mp4", b"khong co tai lieu nao");
+        assert_eq!(resolve_media_meta(&text_of(&media)), expected);
+        // File mất (đường dẫn gốc của project có thể không còn trên máy này) và file rỗng.
+        assert_eq!(resolve_media_meta(&text_of(&dir.path().join("mat.mp4"))), expected);
+        assert_eq!(resolve_media_meta(&text_of(&write(dir.path(), "empty.mp4", ""))), expected);
+        // Một thư mục mang tên `.mp4` không đọc được như file.
+        fs::create_dir(dir.path().join("folder.mp4")).unwrap();
+        assert_eq!(resolve_media_meta(&text_of(&dir.path().join("folder.mp4"))), expected);
+        // Đường dẫn rỗng.
+        assert_eq!(resolve_media_meta(""), meta("", "0", "skip", "unknown"));
     }
 
     #[test]
-    fn audio_and_other_files_get_no_timecode_but_still_get_an_fps_lookup() {
+    fn audio_and_other_files_get_no_timecode_and_are_not_searched_for_metadata() {
         let dir = tempfile::tempdir().unwrap();
-        let audio = write(dir.path(), "voice.wav", "x");
-        let meta = resolve_media_meta_with(&text_of(&audio), |_| None);
-        assert_eq!(meta, MediaMeta { tc: String::new(), fps: "0".into(), src_tc: "skip", src_fps: "unknown" });
-        // Một file không có trên đĩa vẫn cho kết quả (đường dẫn gốc của project có thể không còn trên máy này).
-        let missing = resolve_media_meta_with(&text_of(&dir.path().join("mat.mp4")), |_| None);
-        assert_eq!(missing.src_tc, "default");
-        assert_eq!(missing.tc, DEFAULT_TIMECODE);
+        // Dù tài liệu có nằm trong file, file không phải video không bao giờ được đọc để lấy timecode hay fps.
+        let audio = video_with(dir.path(), "voice.wav", &embedded_doc("25", "25p"));
+        assert_eq!(resolve_media_meta(&text_of(&audio)), meta("", "0", "skip", "unknown"));
+        let other = video_with(dir.path(), "notes.txt", &embedded_doc("25", "25p"));
+        assert_eq!(resolve_media_meta(&text_of(&other)), meta("", "0", "skip", "unknown"));
+        // fps vẫn tìm ở sidecar (như Python, việc tìm fps không phân biệt loại file).
+        write(dir.path(), "voice.xml", r#"<R><VideoFrame formatFps="48p"/></R>"#);
+        assert_eq!(resolve_media_meta(&text_of(&audio)), meta("", "48", "skip", "sidecar"));
     }
 
     #[test]
     fn a_sidecar_with_a_zero_fps_counts_as_a_sidecar_answer() {
-        // Python: `fps = 0.0` không phải None nên KHÔNG hỏi ffprobe; chuỗi fps là "0" và nguồn là "sidecar".
+        // Python: `fps = 0.0` không phải None nên fps của file không được tìm tiếp; chuỗi fps là "0", nguồn là "sidecar".
+        // Sidecar này không có timecode nên timecode vẫn lấy từ metadata nhúng.
         let dir = tempfile::tempdir().unwrap();
-        let media = write(dir.path(), "clip.mp4", "x");
+        let media = video_with(dir.path(), "clip.mp4", &embedded_doc("25", "25p"));
         write(dir.path(), "clip.xml", r#"<R><LtcChangeTable tcFps="0"/></R>"#);
-        let meta = resolve_media_meta_with(&text_of(&media), |_| panic!("không được hỏi ffprobe"));
-        assert_eq!((meta.fps.as_str(), meta.src_fps), ("0", "sidecar"));
-        assert_eq!(meta.tc, DEFAULT_TIMECODE, "sidecar này không có timecode");
-    }
-
-    #[test]
-    fn ffprobe_reads_a_real_video_when_it_is_installed() {
-        // Chỉ chạy khi máy có `ffmpeg` và `ffprobe` (bỏ qua nếu không có).
-        let dir = tempfile::tempdir().unwrap();
-        let video = dir.path().join("test.mp4");
-        let made = Command::new("ffmpeg")
-            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=25:duration=1", "-pix_fmt", "yuv420p"])
-            .arg(&video)
-            .stdin(Stdio::null())
-            .status();
-        if !made.is_ok_and(|status| status.success()) || Command::new("ffprobe").arg("-version").output().is_err() {
-            eprintln!("bỏ qua: không có ffmpeg/ffprobe");
-            return;
-        }
-        assert_eq!(ffprobe_fps(&text_of(&video)), Some(25.0));
-        assert_eq!(ffprobe_fps(&text_of(&dir.path().join("khong_co.mp4"))), None);
-        let junk = write(dir.path(), "junk.mp4", "không phải video");
-        assert_eq!(ffprobe_fps(&text_of(&junk)), None);
-        let meta = resolve_media_meta(&text_of(&video));
-        assert_eq!((meta.fps.as_str(), meta.src_fps, meta.src_tc), ("25", "ffprobe", "default"));
+        assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "0", SRC_SONY_META, "sidecar"));
     }
 }

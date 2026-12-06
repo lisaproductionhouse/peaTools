@@ -9,8 +9,11 @@
 //! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Lọc RAW chạy
 //! qua ba giai đoạn vì cần người dùng xen vào:
 //!
-//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW. Chế độ tự quét đi tiếp luôn; chế độ TXT/thư mục dừng lại để giao
-//!    diện mở hộp chọn (`Event::NeedSource`).
+//! 0. THEO TXT mở hộp chọn file .txt ngay khi bấm nút (`PeaMarkApp::click_sync`), trước cả giai đoạn 1: bản Python quét
+//!    RAW rồi mới hỏi file, nên hộp chọn đến muộn (thư mục lớn) hoặc không đến (dự án không có RAW). Huỷ hộp chọn thì dừng
+//!    im lặng, chưa tạo gì. File đã chọn đi theo `Start::Txt` vào giai đoạn 1.
+//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW. Chế độ TXT và tự quét đi tiếp luôn; chế độ thư mục dừng lại để
+//!    giao diện mở hộp chọn thư mục khách trả về (`Event::NeedFolder`).
 //! 2. `match_requests` (luồng nền): thu thập yêu cầu, chấm điểm, ghi báo cáo; có file hợp lệ thì dừng để hỏi xác nhận
 //!    (`Event::ConfirmMove`).
 //! 3. `move_files` (luồng nền): di chuyển có tiến trình.
@@ -127,9 +130,8 @@ impl FilterState {
 }
 
 pub enum Event {
-    /// Cần người dùng chọn file TXT hoặc thư mục khách trả về.
-    NeedSource {
-        mode: SyncMode,
+    /// Chế độ thư mục: đã quét xong RAW, cần người dùng chọn thư mục khách trả về.
+    NeedFolder {
         prepared: Prepared,
         exts: Vec<String>,
     },
@@ -218,16 +220,26 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
 // Lọc RAW
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Chế độ lọc kèm những gì giao diện đã có sẵn khi bắt đầu giai đoạn 1.
+pub enum Start {
+    /// THEO TXT: file TXT đã chọn ngay khi bấm nút (hộp chọn mở trước khi quét RAW), nên quét xong là đi tiếp luôn.
+    Txt(PathBuf),
+    /// THEO THƯ MỤC: quét RAW xong mới dừng để hỏi thư mục khách trả về (`Event::NeedFolder`).
+    Folder,
+    /// TỰ ĐỘNG QUÉT: đọc ảnh khách ngay trong dự án, không hỏi gì.
+    Image,
+}
+
 pub struct PrepareJob {
     pub dir: PathBuf,
-    pub mode: SyncMode,
+    pub start: Start,
     pub exts: Vec<String>,
     pub lang: Lang,
 }
 
 /// Giai đoạn 1: cấu hình dự án (tạo `Selects`), quét RAW, kiểm tra đuôi file.
 pub fn prepare(out: &ToolOut, job: PrepareJob) {
-    let PrepareJob { dir, mode, exts, lang } = job;
+    let PrepareJob { dir, start, exts, lang } = job;
     let tool = ToolId::Filter;
     let prepared = match core::prepare(&dir) {
         Ok(p) => p,
@@ -242,14 +254,16 @@ pub fn prepare(out: &ToolOut, job: PrepareJob) {
         out.idle(tool);
         return;
     }
-    if mode != SyncMode::Txt && exts.is_empty() {
+    // Chế độ TXT lấy danh sách ảnh từ file TXT nên không cần đuôi file.
+    if !matches!(start, Start::Txt(_)) && exts.is_empty() {
         out.log(tool, LogKind::Error, tr(lang, "msg_pick_ext"), true);
         out.idle(tool);
         return;
     }
-    match mode {
-        SyncMode::Image => match_requests(out, MatchJob { prepared, source: Source::Project, exts, dir, lang }),
-        SyncMode::Txt | SyncMode::Folder => out.send(ToolEvent::Filter(Event::NeedSource { mode, prepared, exts })),
+    match start {
+        Start::Txt(path) => match_requests(out, MatchJob { prepared, source: Source::Txt(path), exts, dir, lang }),
+        Start::Folder => out.send(ToolEvent::Filter(Event::NeedFolder { prepared, exts })),
+        Start::Image => match_requests(out, MatchJob { prepared, source: Source::Project, exts, dir, lang }),
     }
 }
 

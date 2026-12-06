@@ -62,9 +62,11 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
 | 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file), mỗi tab có bộ đuôi file và log riêng, và đưa NLE Convert lên đầu thanh bên | xong |
 | 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra THEO TXT nạp lại được cả 4 kiểu | xong |
+| 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
+| 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
-| 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode từ sidecar Sony, relink file media, lưu XML / xuất project CapCut | xong |
+| 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode/fps từ sidecar Sony hoặc metadata nhúng trong file video, relink file media, lưu XML / xuất project CapCut | xong |
 | 5–6 | Release/dist profile, cửa sổ tự vừa màn hình nhỏ, nhật ký chẩn đoán và hộp báo lỗi nghiêm trọng, rà khay/khởi động cùng Windows/chạy một bản | xong (phần chỉ chạy trên Windows chưa thử; còn kiểm thử thủ công cuối) |
 
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 1)
@@ -81,8 +83,9 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 Logic và luồng gọi server của ba công cụ đã có test tự động (máy chủ giả, thư mục tạm). Các phần dưới đây chỉ chạy
 được trên Windows nên cần thử bằng tay, tốt nhất trên một thư mục ảnh mẫu (đã sao lưu):
 
-- **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, mở sẵn ở
-  thư mục đang nhập, bấm Huỷ thì giữ nguyên.
+- **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, hộp chọn
+  thư mục mở sẵn ở thư mục đang nhập (hộp chọn file `.txt` của THEO TXT không đặt thư mục mở sẵn, như bản Python), bấm
+  Huỷ thì giữ nguyên.
 - **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
@@ -93,7 +96,7 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   file 1 hàng": (1) mỗi file một hàng (xuống dòng), (2) cách nhau bởi dấu phẩy (`, `), (3) cách nhau bởi dấu chấm phẩy
   (`; `), (4) một hàng, cách nhau bởi khoảng trắng (` `). Không có dấu ngăn cách thừa ở cuối; nội dung chép vào clipboard
   giống hệt nội dung file xuất ra. Hai nút này là hai nút duy nhất của hai tab file tính phí (`tools`) và ghi log sử dụng
-  ("Build List", `details` là đúng bộ đuôi của tab này): **SAO CHÉP tính phí và ghi log y hệt XUẤT .TXT**, kể cả việc tính
+  ("Build List", `details` là đúng bộ đuôi của tab này): **SAO CHÉP tính phí và ghi log y hệt XUẤT .TXT** (chủ dự án đã chốt: "sao chép vẫn tính"), kể cả việc tính
   phí ngay cả khi không có file nào khớp (như bản Python, lúc đó không chép gì và không ghi log sử dụng). Kiểu ngăn cách
   chỉ nhớ trong lúc app chạy (như các ô tick đuôi file), mở lại là về "Mỗi file 1 hàng".
 - **Tạo list → THEO TXT** (tab Lọc file): danh sách ở cả bốn kiểu ngăn cách nạp lại được và ra cùng một kết quả, không
@@ -108,6 +111,14 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
 - **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
   `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
   THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi).
+- **Lọc file → THEO TXT hỏi file trước, quét sau**: bấm nút là **hộp chọn file `.txt` hiện ngay** (sau khi kiểm tra đã
+  đăng nhập và thư mục dự án có thật), chưa quét thư mục nào. Bấm Huỷ thì không có gì xảy ra: không quét, không tạo
+  `Selects`, không báo gì, nút dùng lại được ngay. Chọn file xong mới tạo `Selects`, quét RAW rồi đối chiếu như cũ (dự án
+  không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn file). Bản Python quét RAW trước rồi mới hỏi file nên
+  hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà không hề hỏi; đây là chỗ khác bản Python
+  theo yêu cầu của chủ dự án. **THEO THƯ MỤC chưa đổi**: vẫn quét RAW trước rồi mới hỏi thư mục khách trả về; TỰ ĐỘNG QUÉT
+  không hỏi gì. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có RAW, chỉ liệt kê file `.txt`, Huỷ
+  xong thì thư mục dự án không có thêm thư mục `Selects` nào.
 - **Hai tab Tạo list và Lọc file dùng chung thư mục dự án** (nhập một lần, cả hai tab cùng hiện) **nhưng mỗi tab có bộ đuôi
   file riêng**: các ô tick và ô "KHÁC:" ở tab này không ảnh hưởng tab kia, cả hai khởi đầu giống nhau (chỉ tick `.JPG`).
   Bản Python chỉ có một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án.
@@ -168,11 +179,21 @@ và thư mục tạm. Cần thử bằng tay những phần chỉ có trên Wind
 - **Relink** (bật sẵn): với file media không còn ở đường dẫn gốc, hộp chọn file hiện tiêu đề "Không tìm thấy: <tên file> Đường
   dẫn gốc: …"; chọn một file thì các file cùng thư mục gốc được tự tìm ở thư mục mới (không hỏi lại), bấm Huỷ thì vẫn chạy
   với đường dẫn gốc. Tắt ô "Relink đường dẫn Video" thì không hỏi gì.
-- **Timecode**: lấy từ file sidecar của camera Sony (`C0001M01.XML` cạnh file video); không có sidecar thì dùng
-  `01:00:00:00`. FPS lấy từ sidecar, nếu không có thì hỏi `ffprobe` (phải nằm trong `PATH`, như bản Python; không có thì
-  fps của clip là `0` và nguồn là `unknown`). Thử với một project có clip Sony và một project không có.
-  Lưu ý: bản Python có thêm hai nhánh đọc timecode từ KLV của file MP4 Sony và từ `ffprobe`, nhưng cả hai gọi hàm
-  `_normalize_tc` không hề được định nghĩa nên chưa bao giờ chạy được; bản Rust giữ đúng kết quả thực tế đó.
+- **Timecode và fps**: mỗi giá trị được tìm riêng theo thứ tự (1) file sidecar XML của camera Sony (`C0001M01.XML` cạnh
+  file video), (2) với file video, tài liệu `NonRealTimeMeta` mà camera Sony ghi ngay **trong** file MP4 (đọc theo
+  `ToolsPage.tsx` của trang web: 2 MiB cuối file, không thấy thì duyệt các hộp MP4 tìm hộp `uuid`; không cần `ffprobe`),
+  (3) mặc định: timecode `01:00:00:00` (nguồn `default`), fps `0` (nguồn `unknown`). Nguồn gửi kèm lên server là
+  `sidecar`, `sony_metadata_extractor` (nhãn của bản web), `default`, `unknown`; file không phải video thì timecode rỗng,
+  nguồn `skip`. Thử với một project có clip Sony kèm sidecar, một clip Sony **không** kèm sidecar (timecode đầu clip trong
+  XML phải là timecode thật của clip) và một clip không phải của Sony (timecode `01:00:00:00`, fps `0`); nếu được, chạy
+  cùng project trên trang NLE Convert của web và so hai bảng `timecode_map`.
+  Lưu ý: bản Python có hai nhánh đọc timecode từ KLV của file MP4 Sony và từ `ffprobe`, nhưng cả hai gọi hàm
+  `_normalize_tc` không hề được định nghĩa nên chưa bao giờ chạy được (`ffprobe` chỉ lấy được fps). Theo yêu cầu của chủ
+  dự án bản Rust **bỏ cả hai** và thay bằng cách đọc metadata nhúng ở trên, nên: clip Sony không kèm sidecar giờ có
+  timecode thật (bản Python: `01:00:00:00`); clip không phải của Sony không còn fps từ `ffprobe` (giống bản web). Với
+  clip 29.97 fps, sidecar cho fps `29.97` còn metadata nhúng cho `30` (bảng LTC được ưu tiên như bản web). Hai điều chưa
+  kiểm chứng được: chưa có file MP4 thật của Sony để thử (bộ đọc mới chỉ thử với file dựng theo cấu trúc hộp MP4), và
+  chưa biết server dùng nhãn nguồn mới ra sao.
 - **FCP7 → CapCut**: chọn file `.xml` (hộp chọn lọc `*.xml`, có thêm "Tất cả file"), rồi chọn thư mục xuất; trong đó có
   thư mục mới đặt theo tên timeline (bỏ ký tự lạ, thêm `_v2`… nếu trùng) chứa `draft_content.json` và
   `draft_meta_info.json`. Chép thư mục đó vào thư mục draft của CapCut và mở thử trong CapCut.

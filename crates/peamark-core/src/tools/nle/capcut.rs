@@ -198,18 +198,6 @@ pub fn prepare(
     ask: Ask<'_>,
     settings: Settings<'_>,
 ) -> Result<Prepared, String> {
-    prepare_with(folder, relink, memory, ask, settings, &timecode::ffprobe_fps)
-}
-
-/// [`prepare`] với bộ hỏi fps của file media tuỳ chọn (kiểm thử không cần `ffprobe`).
-pub fn prepare_with(
-    folder: &str,
-    relink: bool,
-    memory: &mut Relink,
-    ask: Ask<'_>,
-    settings: Settings<'_>,
-    probe: &dyn Fn(&str) -> Option<f64>,
-) -> Result<Prepared, String> {
     let meta = load_json(folder, META_FILE)?;
     let content = load_json(folder, CONTENT_FILE)?;
 
@@ -235,7 +223,7 @@ pub fn prepare_with(
         if !Path::new(&resolved).is_file() {
             resolved = original;
         }
-        let info = timecode::resolve_media_meta_with(&resolved, probe);
+        let info = timecode::resolve_media_meta(&resolved);
         timecode_map.insert(
             map_key(&id)?,
             json!({
@@ -273,10 +261,6 @@ mod tests {
     }
 
     const SETTINGS: Settings<'static> = Settings { fps: "25", df_ndf: "NDF" };
-
-    fn no_probe(_: &str) -> Option<f64> {
-        None
-    }
 
     fn never_ask(_: &str, _: &str) -> Option<String> {
         panic!("không được hỏi relink");
@@ -473,7 +457,7 @@ mod tests {
         write_project(project.path(), &meta, &content);
 
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
         assert_eq!(prepared.project_name, "Phim Đầu");
 
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
@@ -501,7 +485,7 @@ mod tests {
         let (project, folder) = project_dir();
         write_project(project.path(), &json!({"draft_name": "Đầu"}), &json!({"materials": {"videos": []}}));
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
         // `json.dumps`: dấu ", " và ": ", ký tự ngoài ASCII được thoát.
         assert_eq!(
             prepared.payload,
@@ -515,7 +499,7 @@ mod tests {
         write_project(project.path(), &json!({}), &json!({}));
         let mut memory = Relink::new();
         let settings = Settings { fps: " 29.97 ", df_ndf: "DF" };
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, settings, &no_probe).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, settings).unwrap();
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
         assert_eq!(payload["settings"], json!({"fps": " 29.97 ", "df_ndf": "DF"}));
         assert_eq!(prepared.project_name, "CapCut_Converted");
@@ -537,7 +521,7 @@ mod tests {
         ]}});
         write_project(project.path(), &json!({}), &content);
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
         let keys: Vec<_> = payload["timecode_map"].as_object().unwrap().keys().cloned().collect();
         // 5 -> "5"; "" rồi "m2"; 0 và 0 -> "0"; thiếu cả hai -> "null"; true -> "true"; trùng khoá gộp lại một mục.
@@ -550,12 +534,12 @@ mod tests {
         let content = json!({"materials": {"videos": [{"id": ["a"], "path": "/khong/co.mp4"}]}});
         write_project(project.path(), &json!({}), &content);
         let mut memory = Relink::new();
-        let err = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).unwrap_err();
+        let err = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap_err();
         assert_eq!(err, "unhashable type: 'list'");
         // Không có đường dẫn thì không có mục nào để gắn khoá: không lỗi.
         let content = json!({"materials": {"videos": [{"id": ["a"]}]}});
         write_project(project.path(), &json!({}), &content);
-        assert!(prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).is_ok());
+        assert!(prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).is_ok());
     }
 
     #[test]
@@ -574,7 +558,7 @@ mod tests {
             Some(found.clone())
         };
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, true, &mut memory, &mut ask, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, true, &mut memory, &mut ask, SETTINGS).unwrap();
         assert_eq!(*asked.borrow(), [("C0001.MP4".to_string(), "C:/Gone/C0001.MP4".to_string())], "chỉ hỏi một lần");
 
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
@@ -592,12 +576,35 @@ mod tests {
         let content = json!({"materials": {"videos": [{"id": "v1", "path": "C:/Gone/clip.mov"}]}});
         write_project(project.path(), &json!({}), &content);
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &|_| Some(29.97)).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
+        let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
+        // File không có trên máy này: timecode mặc định, fps không biết.
+        assert_eq!(
+            payload["timecode_map"]["v1"],
+            json!({"tc": "01:00:00:00", "fps": "0", "resolved_path": "C:/Gone/clip.mov",
+                   "src_tc": "default", "src_fps": "unknown"})
+        );
+    }
+
+    #[test]
+    fn a_timecode_found_inside_the_video_is_sent_with_its_source() {
+        // Không có sidecar: timecode và fps lấy từ tài liệu `NonRealTimeMeta` nằm cuối file MP4, nhãn nguồn của bản web.
+        let media_dir = tempfile::tempdir().unwrap();
+        let media = media_dir.path().join("C0007.MP4");
+        let doc = r#"<NonRealTimeMeta><LtcChangeTable tcFps="25"><LtcChange value="12302512" status="increment"/></LtcChangeTable></NonRealTimeMeta>"#;
+        fs::write(&media, [b"\0\0\0\x08free".as_slice(), doc.as_bytes()].concat()).unwrap();
+        let media = folder_text(&media);
+
+        let (project, folder) = project_dir();
+        let content = json!({"materials": {"videos": [{"id": "v1", "path": media}]}});
+        write_project(project.path(), &json!({}), &content);
+        let mut memory = Relink::new();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
         assert_eq!(
             payload["timecode_map"]["v1"],
-            json!({"tc": "01:00:00:00", "fps": "29.97", "resolved_path": "C:/Gone/clip.mov",
-                   "src_tc": "default", "src_fps": "ffprobe"})
+            json!({"tc": "12:25:30:12", "fps": "25", "resolved_path": media,
+                   "src_tc": "sony_metadata_extractor", "src_fps": "sony_metadata_extractor"})
         );
     }
 
@@ -608,7 +615,7 @@ mod tests {
         write_project(project.path(), &json!({}), &content);
         let mut memory = Relink::new();
         let mut decline = |_: &str, _: &str| None;
-        let prepared = prepare_with(&folder, true, &mut memory, &mut decline, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, true, &mut memory, &mut decline, SETTINGS).unwrap();
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
         assert_eq!(payload["timecode_map"]["v1"]["resolved_path"], "C:/Gone/clip.mov");
     }
@@ -623,7 +630,7 @@ mod tests {
         ]}});
         write_project(project.path(), &json!({}), &content);
         let mut memory = Relink::new();
-        let prepared = prepare_with(&folder, false, &mut memory, &mut never_ask, SETTINGS, &no_probe).unwrap();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
         let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
         assert_eq!(payload["timecode_map"]["v1"]["resolved_path"], json!(media));
     }
@@ -632,7 +639,7 @@ mod tests {
     fn malformed_projects_fail_with_python_style_messages_before_anything_is_sent() {
         let (project, folder) = project_dir();
         let mut memory = Relink::new();
-        let run = |memory: &mut Relink| prepare_with(&folder, false, memory, &mut never_ask, SETTINGS, &no_probe);
+        let run = |memory: &mut Relink| prepare(&folder, false, memory, &mut never_ask, SETTINGS);
 
         let err = run(&mut memory).unwrap_err();
         assert!(err.starts_with("[Errno 2] No such file or directory: "), "{err}");

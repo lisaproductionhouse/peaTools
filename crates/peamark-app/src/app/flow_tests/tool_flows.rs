@@ -717,19 +717,148 @@ fn filter_by_txt_uses_the_file_dialog_with_the_text_filter() {
 
     h.app.click_sync(SyncMode::Txt);
     h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
-    assert_eq!(
-        h.picks.lock().unwrap().file_calls[0],
-        FileCall {
-            title: Some(text("title_pick_txt").to_string()),
-            file_name: None,
-            types: vec![(text("lbl_text_files").to_string(), vec!["txt".to_string()])],
-        }
-    );
+    {
+        let picks = h.picks.lock().unwrap();
+        assert_eq!(
+            picks.file_calls,
+            [FileCall {
+                title: Some(text("title_pick_txt").to_string()),
+                file_name: None,
+                types: vec![(text("lbl_text_files").to_string(), vec!["txt".to_string()])],
+            }],
+            "đúng một hộp chọn file .txt"
+        );
+        assert!(picks.folder_calls.is_empty(), "THEO TXT không hỏi thư mục khách trả về");
+    }
     assert_eq!(h.app.dialog, Some(confirm_move_dialog(2)));
     h.app.dialog = None;
     h.app.answer_confirm(ConfirmAction::FilterMove, true);
     h.pump_until("dời xong", |a| !a.tools.filter.busy);
     assert!(shoot.selects().join("IMG_0001.ARW").exists() && shoot.selects().join("IMG_0003.ARW").exists());
+}
+
+/// THEO TXT hỏi file .txt trước tiên, ngay khi bấm nút, trước cả việc tạo `Selects` và quét RAW. Dự án không có RAW nào
+/// vẫn hiện hộp chọn (bản Python quét trước nên báo "không có RAW" khi người dùng chưa kịp chọn gì); huỷ hộp chọn thì im
+/// lặng, và lỗi chỉ báo sau khi đã chọn file.
+#[test]
+fn filter_by_txt_asks_for_the_file_before_scanning_even_in_a_project_without_raw() {
+    let mut h = logged_in("filter_txt_first", json!({}));
+    let (root, no_raw) = lone_project(&["IMG_0001.JPG"]);
+    h.app.tools.filter.dir = dir_text(&no_raw);
+    let list = root.path().join("khach_chon.txt");
+    write(&list, "IMG_0001\n");
+
+    // Huỷ: hộp đã mở đúng một lần, nhưng chưa quét nên chưa có lỗi nào và chưa tạo gì.
+    h.app.click_sync(SyncMode::Txt);
+    assert!(!h.app.tools.filter.busy, "huỷ hộp chọn thì không có việc nào chạy");
+    h.settle(300);
+    assert_eq!(h.picks.lock().unwrap().file_calls.len(), 1);
+    assert!(
+        a_log_is_empty(&h),
+        "chưa chọn file thì chưa quét RAW nên chưa có lỗi: {:?}",
+        h.app.tools.filter.log.text()
+    );
+    assert!(!root.path().join("Selects").exists() && !no_raw.join("Selects").exists(), "chưa tạo Selects");
+
+    // Chọn file: giờ mới quét, và dự án không có RAW nên báo lỗi.
+    h.picks.lock().unwrap().files.push_back(Some(list));
+    h.app.click_sync(SyncMode::Txt);
+    h.pump_until("rảnh", |a| !a.tools.filter.busy);
+    assert_eq!(h.picks.lock().unwrap().file_calls.len(), 2);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
+    assert!(h.app.dialog.is_none() && h.picks.lock().unwrap().folder_calls.is_empty());
+}
+
+/// Huỷ hộp chọn file của THEO TXT thì không có gì xảy ra: không quét, không tạo `Selects`, không log, không dời file; nút
+/// không bị kẹt và dùng lại được ngay.
+#[test]
+fn filter_by_txt_cancelling_the_file_dialog_leaves_everything_untouched() {
+    let mut h = logged_in("filter_txt_cancel", json!({}));
+    let shoot = shoot(&mut h);
+
+    h.app.click_sync(SyncMode::Txt);
+    assert!(!h.app.tools.filter.busy && h.app.tools.filter.progress.is_none());
+    h.settle(300);
+    assert_eq!(h.picks.lock().unwrap().file_calls.len(), 1);
+    assert!(a_log_is_empty(&h) && h.app.dialog.is_none() && h.app.tools.filter.pending.is_none());
+    assert!(!shoot.selects().exists() && !shoot.proj().join("Selects").exists(), "huỷ thì chưa tạo Selects");
+    assert!(!shoot.proj().join("Danh_sach_kiem_tra_lai.txt").exists(), "huỷ thì chưa ghi báo cáo");
+    for name in ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"] {
+        assert!(shoot.proj().join(name).exists(), "{name} phải ở nguyên chỗ");
+    }
+
+    // Không bị kẹt: lần sau chọn file thì chạy bình thường.
+    let list = shoot.root.path().join("khach_chon.txt");
+    write(&list, "IMG_0003\n");
+    h.picks.lock().unwrap().files.push_back(Some(list));
+    h.app.click_sync(SyncMode::Txt);
+    h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
+    assert_eq!(h.app.dialog, Some(confirm_move_dialog(1)));
+    assert_eq!(h.picks.lock().unwrap().file_calls.len(), 2);
+}
+
+/// Hộp chọn file chỉ mở khi việc lọc bắt đầu được: chưa đăng nhập, thư mục dự án không có thật, hay đang có việc khác chạy
+/// thì bấm THEO TXT không hiện hộp chọn.
+#[test]
+fn filter_by_txt_does_not_open_the_file_dialog_when_it_cannot_run() {
+    // Chưa đăng nhập.
+    let mut guest = Harness::new("filter_txt_guest", Setup::default(), Script::default());
+    guest.pump_sync_done();
+    let _guest_shoot = shoot(&mut guest);
+    guest.app.click_sync(SyncMode::Txt);
+    assert!(guest.picks.lock().unwrap().file_calls.is_empty(), "khách chưa đăng nhập không được mở hộp chọn");
+    assert!(!guest.app.tools.filter.busy && a_log_is_empty(&guest));
+
+    let mut h = logged_in("filter_txt_cannot_run", json!({}));
+    let shoot = shoot(&mut h);
+
+    // Thư mục dự án không có thật: báo lỗi như các nút khác, không hỏi gì.
+    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.click_sync(SyncMode::Txt);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"));
+    assert!(h.picks.lock().unwrap().file_calls.is_empty() && !h.app.tools.filter.busy);
+
+    // Đang có việc khác chạy: bấm nút bị bỏ qua.
+    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.busy = true;
+    h.app.click_sync(SyncMode::Txt);
+    assert!(h.picks.lock().unwrap().file_calls.is_empty());
+}
+
+/// THEO TXT lấy danh sách ảnh từ file .txt nên không cần tick đuôi file nào (hai chế độ kia thì cần).
+#[test]
+fn filter_by_txt_needs_no_extension_ticked() {
+    let mut h = logged_in("filter_txt_no_ext", json!({}));
+    let shoot = shoot(&mut h);
+    h.app.tools.filter.filter_exts.ticks = [false; 5];
+    h.app.tools.filter.filter_exts.custom.clear();
+    let list = shoot.root.path().join("khach_chon.txt");
+    write(&list, "IMG_0001\n");
+    h.picks.lock().unwrap().files.push_back(Some(list));
+
+    h.app.click_sync(SyncMode::Txt);
+    h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
+    assert_eq!(h.app.dialog, Some(confirm_move_dialog(1)));
+    assert!(a_log_is_empty(&h), "không có lỗi thiếu đuôi file: {:?}", h.app.tools.filter.log.text());
+}
+
+/// Chỉ THEO TXT đổi thứ tự. THEO THƯ MỤC vẫn quét RAW trước rồi mới hỏi thư mục khách trả về (dự án không có RAW thì báo
+/// lỗi mà không hỏi gì), và TỰ ĐỘNG QUÉT không hỏi gì cả.
+#[test]
+fn filter_by_folder_and_automatic_scan_keep_scanning_first() {
+    let mut h = logged_in("filter_other_modes_order", json!({}));
+    let (root, no_raw) = lone_project(&["IMG_0001.JPG"]);
+    h.app.tools.filter.dir = dir_text(&no_raw);
+    // Dù người dùng sẵn sàng chọn, hộp chọn thư mục cũng không được mở vì lỗi đến trước.
+    h.picks.lock().unwrap().folders.push_back(Some(root.path().to_path_buf()));
+
+    for mode in [SyncMode::Folder, SyncMode::Image] {
+        h.app.click_sync(mode);
+        h.pump_until("rảnh", |a| !a.tools.filter.busy);
+        assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"), "{mode:?}");
+    }
+    let picks = h.picks.lock().unwrap();
+    assert!(picks.folder_calls.is_empty() && picks.file_calls.is_empty(), "báo lỗi trước khi hỏi bất cứ thứ gì");
 }
 
 #[test]
@@ -753,11 +882,17 @@ fn filter_reports_problems_before_asking_anything() {
     let mut h = logged_in("filter_problems", json!({}));
     let shoot = shoot(&mut h);
 
-    // Không tick đuôi nào ở tab Lọc file (chế độ cần đuôi).
+    // Không tick đuôi nào ở tab Lọc file: hai chế độ cần đuôi (tự động quét, theo thư mục) đều báo lỗi mà chưa hỏi gì.
     h.app.tools.filter.filter_exts.ticks = [false; 5];
-    h.app.click_sync(SyncMode::Image);
-    h.pump_until("rảnh", |a| !a.tools.filter.busy);
-    assert_eq!(h.app.tools.filter.log.text(), text("msg_pick_ext"));
+    h.picks.lock().unwrap().folders.push_back(Some(shoot.client()));
+    for mode in [SyncMode::Image, SyncMode::Folder] {
+        h.app.tools.filter.log.clear();
+        h.app.click_sync(mode);
+        h.pump_until("rảnh", |a| !a.tools.filter.busy);
+        assert_eq!(h.app.tools.filter.log.text(), text("msg_pick_ext"), "{mode:?}");
+    }
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "thiếu đuôi file thì chưa mở hộp chọn thư mục");
+    h.picks.lock().unwrap().folders.clear();
     h.app.tools.filter.filter_exts.ticks[2] = true;
 
     // Có ảnh khách nhưng thư mục không có RAW nào.
@@ -2185,10 +2320,16 @@ fn c1x_nothing_readable_means_nothing_is_sent_or_charged() {
 
 // ----- NLE Convert -----------------------------------------------------------------------------------------------
 
-/// File sidecar kiểu Sony cạnh `C0001.MP4`: timecode bắt đầu 00:01:00:00 ở 25 fps (đọc được mà không cần `ffprobe`).
+/// File sidecar kiểu Sony cạnh `C0001.MP4`: timecode bắt đầu 00:01:00:00 ở 25 fps.
 const SIDECAR: &str = r#"<?xml version="1.0"?><NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.00">
   <LtcChangeTable tcFps="25"><LtcChange frameCount="0" value="00000100" status="increment"/></LtcChangeTable>
   <VideoFormat><VideoFrame formatFps="25p"/></VideoFormat></NonRealTimeMeta>"#;
+
+/// Tài liệu `NonRealTimeMeta` nằm ngay cuối một file MP4 không có sidecar: timecode bắt đầu 12:25:30:12 ở 24 fps trong
+/// bảng LTC (và `formatFps` 23.98p: bảng LTC được ưu tiên, như bản web).
+const EMBEDDED: &str = r#"<NonRealTimeMeta xmlns="urn:schemas-professionalDisc:nonRealTimeMeta:ver.2.00">
+  <LtcChangeTable tcFps="24"><LtcChange frameCount="0" value="12302512" status="increment"/></LtcChangeTable>
+  <VideoFormat><VideoFrame formatFps="23.98p"/></VideoFormat></NonRealTimeMeta>"#;
 
 /// File XML FCP7 mà server giả trả về cho chiều CapCut → FCP7: nhiều dòng, có tiếng Việt.
 const FCP7_RESULT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xmeml version=\"4\">\n  <sequence><name>Đầu</name></sequence>\n</xmeml>\n";
@@ -2281,6 +2422,47 @@ fn queue_save(h: &Harness, path: PathBuf) {
 fn timecode_map(req: &Recorded) -> Value {
     let payload: Value = serde_json::from_str(&field(req, "file_data")).unwrap();
     payload["timecode_map"].clone()
+}
+
+#[test]
+fn nle_capcut_to_fcp7_reads_the_metadata_inside_clips_without_a_sidecar() {
+    let mut h = logged_in("nle_cc_meta", json!({"nle": 5}));
+    let b = capcut_box(&mut h, |_| json!([]));
+    // `C0003.MP4`: dữ liệu video rồi tài liệu `NonRealTimeMeta` nhúng ở cuối, không có sidecar.
+    let embedded = b.media("C0003.MP4");
+    fs::write(&embedded, [vec![0xA7; 3000], EMBEDDED.as_bytes().to_vec()].concat()).unwrap();
+    let (sidecar_clip, plain_clip) = (b.media("C0001.MP4"), b.media("C0002.MP4"));
+    set_videos(
+        &b,
+        json!([
+            {"id": "v1", "path": dir_text(&sidecar_clip)},
+            {"id": "v2", "path": dir_text(&plain_clip)},
+            {"id": "v3", "path": dir_text(&embedded)},
+        ]),
+    );
+    h.set_script(|s| s.capcut_to_fcp7 = ok_nle(FCP7_RESULT, 7, 5));
+    let st = &mut h.app.tools.nle;
+    (st.fps, st.df_ndf, st.relink) = ("24".to_string(), nle_core::NDF, false);
+    queue_save(&h, b.root.path().join("Out"));
+
+    h.app.click_nle_convert();
+    finish_nle(&mut h, 1);
+
+    let sent = h.server.requests_to("/capcut_to_fcp7.php");
+    assert_eq!(sent.len(), 1);
+    let map = timecode_map(&sent[0]);
+    // Sidecar vẫn là nguồn ưu tiên.
+    let first = json!({"tc": "00:01:00:00", "fps": "25", "resolved_path": dir_text(&sidecar_clip),
+                       "src_tc": "sidecar", "src_fps": "sidecar"});
+    assert_eq!(map["v1"], first);
+    // Không sidecar, không metadata của Sony: timecode mặc định, fps không biết (không còn `ffprobe` để hỏi).
+    let second = json!({"tc": "01:00:00:00", "fps": "0", "resolved_path": dir_text(&plain_clip),
+                        "src_tc": "default", "src_fps": "unknown"});
+    assert_eq!(map["v2"], second);
+    // Metadata nhúng trong file video, kèm nhãn nguồn của bản web.
+    let third = json!({"tc": "12:25:30:12", "fps": "24", "resolved_path": dir_text(&embedded),
+                       "src_tc": "sony_metadata_extractor", "src_fps": "sony_metadata_extractor"});
+    assert_eq!(map["v3"], third);
 }
 
 #[test]

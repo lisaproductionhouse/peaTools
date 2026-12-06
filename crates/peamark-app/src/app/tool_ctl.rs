@@ -27,7 +27,7 @@ use crate::{
         Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, existing_dir, fill,
         filter::{
             self as filter_tool, BuildJob, ListTarget, MatchJob, MoveJob, PendingMove, PrepareJob, Progress, Source,
-            SyncMode,
+            Start, SyncMode,
         },
         lrc1 as lrc1_tool,
         nle::{self as nle_tool, Unsaved as NleUnsaved},
@@ -278,6 +278,10 @@ impl PeaMarkApp {
     }
 
     /// Ba nút lọc RAW (`_execute_smart_sync`), ở tab Lọc file: miễn phí và không ghi log sử dụng.
+    ///
+    /// THEO TXT mở hộp chọn file .txt ngay đây, sau khi kiểm tra đăng nhập và thư mục dự án nhưng trước khi tạo `Selects`
+    /// và quét RAW: quét thư mục lớn mất lâu, và dự án không có RAW sẽ kết thúc bằng lỗi trước khi người dùng kịp chọn
+    /// file. (Bản Python quét trước rồi mới hỏi.) Huỷ hộp chọn thì dừng im lặng: chưa quét, chưa tạo gì, không ghi log.
     pub(crate) fn click_sync(&mut self, mode: SyncMode) {
         if self.tools.filter.busy || !self.guard_tool_run() {
             return;
@@ -287,30 +291,35 @@ impl PeaMarkApp {
             self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
+        let start = match mode {
+            SyncMode::Txt => {
+                let types = [(tr(lang, "lbl_text_files"), &["txt"][..])];
+                let Some(txt) = (self.hooks.pick_file)(Some(tr(lang, "title_pick_txt")), None, &types) else {
+                    return;
+                };
+                Start::Txt(txt)
+            }
+            SyncMode::Folder => Start::Folder,
+            SyncMode::Image => Start::Image,
+        };
         // Chỉ đọc bộ đuôi file của tab Lọc file (chế độ TXT không dùng, nhưng vẫn truyền đi như Python).
         let exts = self.tools.filter.filter_exts.selected();
         self.tools.filter.busy = true;
         self.tools.filter.progress = None;
-        let job = PrepareJob { dir, mode, exts, lang };
+        let job = PrepareJob { dir, start, exts, lang };
         self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::prepare(out, job));
     }
 
-    /// Giai đoạn 1 xong ở chế độ TXT/thư mục: mở hộp chọn nguồn, huỷ thì dừng (như Python, im lặng).
-    fn ask_sync_source(&mut self, mode: SyncMode, prepared: peamark_core::tools::filter::Prepared, exts: Vec<String>) {
+    /// Giai đoạn 1 xong ở chế độ thư mục: mở hộp chọn thư mục khách trả về, huỷ thì dừng (như Python, im lặng).
+    fn ask_sync_folder(&mut self, prepared: peamark_core::tools::filter::Prepared, exts: Vec<String>) {
         let lang = self.lang();
         let project_dir = PathBuf::from(&self.tools.filter.dir);
-        let source = if mode == SyncMode::Txt {
-            let types = [(tr(lang, "lbl_text_files"), &["txt"][..])];
-            (self.hooks.pick_file)(Some(tr(lang, "title_pick_txt")), None, &types).map(Source::Txt)
-        } else {
-            (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), &self.tools.filter.dir).map(Source::Folder)
-        };
-        let Some(source) = source else {
+        let Some(folder) = (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), &self.tools.filter.dir) else {
             self.tools.filter.busy = false;
             return;
         };
         let dir = existing_dir(&self.tools.filter.dir).unwrap_or(project_dir);
-        let job = MatchJob { prepared, source, exts, dir, lang };
+        let job = MatchJob { prepared, source: Source::Folder(folder), exts, dir, lang };
         self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::match_requests(out, job));
     }
 
@@ -704,7 +713,7 @@ impl PeaMarkApp {
         use filter_tool::Event;
         let lang = self.lang();
         match event {
-            Event::NeedSource { mode, prepared, exts } => self.ask_sync_source(mode, prepared, exts),
+            Event::NeedFolder { prepared, exts } => self.ask_sync_folder(prepared, exts),
             Event::ConfirmMove { project, candidates } => {
                 let text = fill(tr(lang, "msg_confirm_move"), &[("n", &candidates.len().to_string())]);
                 self.tools.filter.pending = Some(PendingMove { project, candidates });

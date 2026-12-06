@@ -4,7 +4,8 @@
 //! trên máy) và `fcp7_to_capcut` (gửi file XML). Mọi hàm ở đây chạy đồng bộ trên hệ thống file thật và KHÔNG gọi
 //! server: lời gọi `{mode}.php` nằm ở `service`, việc nền và hộp thoại nằm ở ứng dụng.
 //!
-//! * [`timecode`]: timecode và fps của file media (sidecar XML của camera Sony, `ffprobe`).
+//! * [`timecode`]: timecode và fps của file media (sidecar XML của camera Sony, rồi metadata nhúng trong file video).
+//! * [`sony_meta`]: đọc metadata `NonRealTimeMeta` của Sony nằm trong chính file video (theo `ToolsPage.tsx`).
 //! * [`relink`]: tìm lại file media bị mất (bộ nhớ "relink" sống suốt phiên chạy).
 //! * [`capcut`]: đọc project CapCut, tự điền FPS/DF, dựng nội dung gửi lên server.
 //! * [`save`]: đặt tên và ghi kết quả (file XML hoặc thư mục project CapCut).
@@ -12,6 +13,7 @@
 pub mod capcut;
 pub mod relink;
 pub mod save;
+pub mod sony_meta;
 pub mod timecode;
 
 use serde_json::Value;
