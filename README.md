@@ -64,6 +64,8 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra THEO TXT nạp lại được cả 4 kiểu | xong |
 | 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
 | 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
+| 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
+| 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục dự án riêng (trước đó dùng chung một ô) | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode/fps từ sidecar Sony hoặc metadata nhúng trong file video, relink file media, lưu XML / xuất project CapCut | xong |
@@ -84,14 +86,14 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
 được trên Windows nên cần thử bằng tay, tốt nhất trên một thư mục ảnh mẫu (đã sao lưu):
 
 - **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, hộp chọn
-  thư mục mở sẵn ở thư mục đang nhập (hộp chọn file `.txt` của THEO TXT không đặt thư mục mở sẵn, như bản Python), bấm
-  Huỷ thì giữ nguyên.
+  thư mục mở sẵn ở thư mục đang nhập (ở tab Tạo list và Lọc file là thư mục của chính tab đó; hộp chọn file `.txt` của THEO
+  TXT không đặt thư mục mở sẵn, như bản Python), bấm Huỷ thì giữ nguyên.
 - **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án theo các đuôi file đã tick ở tab Tạo
-  list, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
+- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án của tab Tạo list theo các đuôi file đã tick
+  ở tab đó, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
   file). Hai nút dùng chung một **kiểu ngăn cách** giữa các tên file, chọn ở danh sách ngay trên hai nút, mặc định "Mỗi
   file 1 hàng": (1) mỗi file một hàng (xuống dòng), (2) cách nhau bởi dấu phẩy (`, `), (3) cách nhau bởi dấu chấm phẩy
   (`; `), (4) một hàng, cách nhau bởi khoảng trắng (` `). Không có dấu ngăn cách thừa ở cuối; nội dung chép vào clipboard
@@ -110,20 +112,27 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
 - **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
   `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
-  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi).
-- **Lọc file → THEO TXT hỏi file trước, quét sau**: bấm nút là **hộp chọn file `.txt` hiện ngay** (sau khi kiểm tra đã
-  đăng nhập và thư mục dự án có thật), chưa quét thư mục nào. Bấm Huỷ thì không có gì xảy ra: không quét, không tạo
-  `Selects`, không báo gì, nút dùng lại được ngay. Chọn file xong mới tạo `Selects`, quét RAW rồi đối chiếu như cũ (dự án
-  không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn file). Bản Python quét RAW trước rồi mới hỏi file nên
-  hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà không hề hỏi; đây là chỗ khác bản Python
-  theo yêu cầu của chủ dự án. **THEO THƯ MỤC chưa đổi**: vẫn quét RAW trước rồi mới hỏi thư mục khách trả về; TỰ ĐỘNG QUÉT
-  không hỏi gì. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có RAW, chỉ liệt kê file `.txt`, Huỷ
-  xong thì thư mục dự án không có thêm thư mục `Selects` nào.
-- **Hai tab Tạo list và Lọc file dùng chung thư mục dự án** (nhập một lần, cả hai tab cùng hiện) **nhưng mỗi tab có bộ đuôi
-  file riêng**: các ô tick và ô "KHÁC:" ở tab này không ảnh hưởng tab kia, cả hai khởi đầu giống nhau (chỉ tick `.JPG`).
-  Bản Python chỉ có một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án.
-  Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi đuôi
-  file ở một tab rồi chuyển sang tab kia, bộ đuôi của tab kia phải giữ nguyên.
+  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi). Cả ba nút
+  chỉ làm việc ở thư mục dự án của tab Lọc file.
+- **Lọc file → THEO TXT và THEO THƯ MỤC hỏi trước, quét sau**: bấm THEO TXT là **hộp chọn file `.txt` hiện ngay**, bấm
+  THEO THƯ MỤC là **hộp chọn thư mục ảnh khách trả về hiện ngay** (sau khi kiểm tra đã đăng nhập và thư mục dự án có thật;
+  THEO THƯ MỤC còn kiểm tra đã tick ít nhất một đuôi file, thiếu thì báo ngay mà không hỏi), chưa quét thư mục nào. Bấm
+  Huỷ thì không có gì xảy ra: không quét, không tạo `Selects`, không báo gì, nút dùng lại được ngay. Chọn xong mới tạo
+  `Selects`, quét RAW rồi đối chiếu như cũ (dự án không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn).
+  Bản Python quét RAW trước rồi mới hỏi nên hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà
+  không hề hỏi; đây là chỗ khác bản Python theo yêu cầu của chủ dự án (THEO TXT từ 2026-12-05, THEO THƯ MỤC từ
+  2026-12-06). Một khác biệt nhỏ đi kèm ở THEO THƯ MỤC: kiểm tra đuôi file nay đến trước bước quét RAW (Python: sau), nên
+  dự án vừa không có RAW vừa chưa tick đuôi file nào báo "chọn ít nhất 1 định dạng file" thay vì "không có RAW". TỰ ĐỘNG
+  QUÉT không hỏi gì nên vẫn quét trước như Python. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có
+  RAW (THEO TXT chỉ liệt kê file `.txt`; THEO THƯ MỤC mở sẵn ở thư mục dự án của tab Lọc file), Huỷ xong thì thư mục dự án
+  không có thêm thư mục `Selects` nào.
+- **Hai tab Tạo list và Lọc file mỗi tab có thư mục dự án riêng và bộ đuôi file riêng**: ô thư mục, nút 📁, các ô tick và ô
+  "KHÁC:" ở tab này không ảnh hưởng tab kia. Lúc mở app cả hai khởi đầu giống nhau (cùng thư mục làm việc hiện tại, chỉ
+  tick `.JPG`) rồi mỗi tab đổi riêng; XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, ba nút lọc RAW chỉ đọc thư mục
+  của tab Lọc file. Bản Python chỉ có một ô thư mục và một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách
+  riêng là theo yêu cầu của chủ dự án (đuôi file 2026-12-03, thư mục 2026-12-06). Log cũng riêng từng tab, còn việc đang
+  chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi thư mục hay đuôi file ở một tab rồi chuyển
+  sang tab kia, thư mục và bộ đuôi của tab kia phải giữ nguyên.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
   (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô

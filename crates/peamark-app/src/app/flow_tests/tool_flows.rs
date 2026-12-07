@@ -22,7 +22,7 @@ use peamark_core::{
 use super::*;
 use crate::tools::{
     LogBox, LogKind, fill,
-    filter::{ExtPick, SyncMode},
+    filter::{ExtPick, FilterState, SyncMode},
     lrc1::Unsaved,
     nle::Unsaved as NleUnsaved,
 };
@@ -615,7 +615,7 @@ fn shoot(h: &mut Harness) -> Shoot {
     for name in ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"] {
         write(&shoot.client().join(name), name);
     }
-    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
     shoot
 }
 
@@ -744,7 +744,7 @@ fn filter_by_txt_uses_the_file_dialog_with_the_text_filter() {
 fn filter_by_txt_asks_for_the_file_before_scanning_even_in_a_project_without_raw() {
     let mut h = logged_in("filter_txt_first", json!({}));
     let (root, no_raw) = lone_project(&["IMG_0001.JPG"]);
-    h.app.tools.filter.dir = dir_text(&no_raw);
+    h.app.tools.filter.filter_dir = dir_text(&no_raw);
     let list = root.path().join("khach_chon.txt");
     write(&list, "IMG_0001\n");
 
@@ -813,13 +813,13 @@ fn filter_by_txt_does_not_open_the_file_dialog_when_it_cannot_run() {
     let shoot = shoot(&mut h);
 
     // Thư mục dự án không có thật: báo lỗi như các nút khác, không hỏi gì.
-    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.tools.filter.filter_dir = dir_text(&shoot.root.path().join("khong_co"));
     h.app.click_sync(SyncMode::Txt);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"));
     assert!(h.picks.lock().unwrap().file_calls.is_empty() && !h.app.tools.filter.busy);
 
     // Đang có việc khác chạy: bấm nút bị bỏ qua.
-    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
     h.app.tools.filter.busy = true;
     h.app.click_sync(SyncMode::Txt);
     assert!(h.picks.lock().unwrap().file_calls.is_empty());
@@ -842,23 +842,118 @@ fn filter_by_txt_needs_no_extension_ticked() {
     assert!(a_log_is_empty(&h), "không có lỗi thiếu đuôi file: {:?}", h.app.tools.filter.log.text());
 }
 
-/// Chỉ THEO TXT đổi thứ tự. THEO THƯ MỤC vẫn quét RAW trước rồi mới hỏi thư mục khách trả về (dự án không có RAW thì báo
-/// lỗi mà không hỏi gì), và TỰ ĐỘNG QUÉT không hỏi gì cả.
+/// THEO THƯ MỤC hỏi thư mục khách trả về trước tiên, ngay khi bấm nút, như THEO TXT: trước cả việc tạo `Selects` và quét
+/// RAW. Dự án không có RAW nào vẫn hiện hộp chọn (bản Python quét trước nên báo "không có RAW" khi người dùng chưa kịp
+/// chọn gì); huỷ hộp chọn thì im lặng, và lỗi chỉ báo sau khi đã chọn thư mục.
 #[test]
-fn filter_by_folder_and_automatic_scan_keep_scanning_first() {
-    let mut h = logged_in("filter_other_modes_order", json!({}));
+fn filter_by_folder_asks_for_the_folder_before_scanning_even_in_a_project_without_raw() {
+    let mut h = logged_in("filter_folder_first", json!({}));
     let (root, no_raw) = lone_project(&["IMG_0001.JPG"]);
-    h.app.tools.filter.dir = dir_text(&no_raw);
-    // Dù người dùng sẵn sàng chọn, hộp chọn thư mục cũng không được mở vì lỗi đến trước.
-    h.picks.lock().unwrap().folders.push_back(Some(root.path().to_path_buf()));
+    h.app.tools.filter.filter_dir = dir_text(&no_raw);
+    let client = root.path().join("client");
+    fs::create_dir_all(&client).unwrap();
+    write(&client.join("IMG_0001.JPG"), "x");
 
-    for mode in [SyncMode::Folder, SyncMode::Image] {
-        h.app.click_sync(mode);
-        h.pump_until("rảnh", |a| !a.tools.filter.busy);
-        assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"), "{mode:?}");
+    // Huỷ: hộp đã mở đúng một lần, nhưng chưa quét nên chưa có lỗi nào và chưa tạo gì.
+    h.app.click_sync(SyncMode::Folder);
+    assert!(!h.app.tools.filter.busy, "huỷ hộp chọn thì không có việc nào chạy");
+    h.settle(300);
+    assert_eq!(h.picks.lock().unwrap().folder_calls.len(), 1);
+    assert!(
+        a_log_is_empty(&h),
+        "chưa chọn thư mục thì chưa quét RAW nên chưa có lỗi: {:?}",
+        h.app.tools.filter.log.text()
+    );
+    assert!(!root.path().join("Selects").exists() && !no_raw.join("Selects").exists(), "chưa tạo Selects");
+
+    // Chọn thư mục: giờ mới quét, và dự án không có RAW nên báo lỗi.
+    h.picks.lock().unwrap().folders.push_back(Some(client));
+    h.app.click_sync(SyncMode::Folder);
+    h.pump_until("rảnh", |a| !a.tools.filter.busy);
+    assert_eq!(h.picks.lock().unwrap().folder_calls.len(), 2);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
+    assert!(h.app.dialog.is_none() && h.picks.lock().unwrap().file_calls.is_empty());
+}
+
+/// Huỷ hộp chọn thư mục của THEO THƯ MỤC thì không có gì xảy ra: không quét, không tạo `Selects`, không log, không dời
+/// file; nút không bị kẹt và dùng lại được ngay. Hộp chọn mở đúng tiêu đề, ở thư mục dự án.
+#[test]
+fn filter_by_folder_cancelling_the_folder_dialog_leaves_everything_untouched() {
+    let mut h = logged_in("filter_folder_cancel", json!({}));
+    let shoot = shoot(&mut h);
+
+    h.app.click_sync(SyncMode::Folder);
+    assert!(!h.app.tools.filter.busy && h.app.tools.filter.progress.is_none());
+    h.settle(300);
+    assert_eq!(
+        h.picks.lock().unwrap().folder_calls,
+        [(text("title_pick_client_dir").to_string(), dir_text(&shoot.proj()))],
+        "đúng một hộp chọn thư mục, mở ở thư mục dự án"
+    );
+    assert!(a_log_is_empty(&h) && h.app.dialog.is_none() && h.app.tools.filter.pending.is_none());
+    assert!(!shoot.selects().exists() && !shoot.proj().join("Selects").exists(), "huỷ thì chưa tạo Selects");
+    assert!(!shoot.proj().join("Danh_sach_kiem_tra_lai.txt").exists(), "huỷ thì chưa ghi báo cáo");
+    for name in ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"] {
+        assert!(shoot.proj().join(name).exists(), "{name} phải ở nguyên chỗ");
     }
+
+    // Không bị kẹt: lần sau chọn thư mục thì chạy bình thường.
+    h.picks.lock().unwrap().folders.push_back(Some(shoot.client()));
+    h.app.click_sync(SyncMode::Folder);
+    h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
+    assert_eq!(h.app.dialog, Some(confirm_move_dialog(2)));
+    assert_eq!(h.picks.lock().unwrap().folder_calls.len(), 2);
+}
+
+/// Hộp chọn thư mục chỉ mở khi việc lọc bắt đầu được: chưa đăng nhập, thư mục dự án không có thật, chưa tick đuôi file nào
+/// hay đang có việc khác chạy thì bấm THEO THƯ MỤC không hiện hộp chọn (đuôi file được kiểm tra trước khi hỏi, như Python).
+#[test]
+fn filter_by_folder_does_not_open_the_folder_dialog_when_it_cannot_run() {
+    // Chưa đăng nhập.
+    let mut guest = Harness::new("filter_folder_guest", Setup::default(), Script::default());
+    guest.pump_sync_done();
+    let _guest_shoot = shoot(&mut guest);
+    guest.app.click_sync(SyncMode::Folder);
+    assert!(guest.picks.lock().unwrap().folder_calls.is_empty(), "khách chưa đăng nhập không được mở hộp chọn");
+    assert!(!guest.app.tools.filter.busy && a_log_is_empty(&guest));
+
+    let mut h = logged_in("filter_folder_cannot_run", json!({}));
+    let shoot = shoot(&mut h);
+
+    // Thư mục dự án không có thật: báo lỗi như các nút khác, không hỏi gì.
+    h.app.tools.filter.filter_dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.click_sync(SyncMode::Folder);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"));
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty() && !h.app.tools.filter.busy);
+
+    // Chưa tick đuôi file nào: báo ngay, không bắt người dùng chọn thư mục rồi mới báo.
+    h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
+    h.app.tools.filter.filter_exts.ticks = [false; 5];
+    h.app.tools.filter.filter_exts.custom.clear();
+    h.app.click_sync(SyncMode::Folder);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_pick_ext"));
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty() && !h.app.tools.filter.busy);
+    assert!(!shoot.selects().exists() && !shoot.proj().join("Selects").exists(), "chưa tạo Selects");
+    h.app.tools.filter.filter_exts = ExtPick::default();
+
+    // Đang có việc khác chạy: bấm nút bị bỏ qua.
+    h.app.tools.filter.busy = true;
+    h.app.click_sync(SyncMode::Folder);
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty());
+}
+
+/// TỰ ĐỘNG QUÉT không hỏi gì nên vẫn quét RAW trước như Python: dự án không có RAW thì báo lỗi ngay, không hộp chọn nào mở.
+#[test]
+fn automatic_scan_asks_nothing_and_reports_a_project_without_raw() {
+    let mut h = logged_in("filter_auto_order", json!({}));
+    let (_root, no_raw) = lone_project(&["IMG_0001.JPG"]);
+    h.app.tools.filter.filter_dir = dir_text(&no_raw);
+
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("rảnh", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
     let picks = h.picks.lock().unwrap();
-    assert!(picks.folder_calls.is_empty() && picks.file_calls.is_empty(), "báo lỗi trước khi hỏi bất cứ thứ gì");
+    assert!(picks.folder_calls.is_empty() && picks.file_calls.is_empty(), "TỰ ĐỘNG QUÉT không hỏi gì");
 }
 
 #[test]
@@ -897,26 +992,26 @@ fn filter_reports_problems_before_asking_anything() {
 
     // Có ảnh khách nhưng thư mục không có RAW nào.
     let (_root_a, no_raw) = lone_project(&["IMG_0001.JPG"]);
-    h.app.tools.filter.dir = dir_text(&no_raw);
+    h.app.tools.filter.filter_dir = dir_text(&no_raw);
     h.app.click_sync(SyncMode::Image);
     h.pump_until("rảnh", |a| !a.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
 
     // Dự án có RAW nhưng không có ảnh khách nào: hết yêu cầu.
     let (_root_b, only_raw) = lone_project(&["IMG_0001.ARW"]);
-    h.app.tools.filter.dir = dir_text(&only_raw);
+    h.app.tools.filter.filter_dir = dir_text(&only_raw);
     h.app.click_sync(SyncMode::Image);
     h.pump_until("rảnh", |a| !a.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_no_requests"));
 
     // Thư mục không tồn tại.
-    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.tools.filter.filter_dir = dir_text(&shoot.root.path().join("khong_co"));
     h.app.click_sync(SyncMode::Image);
     assert!(!h.app.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"));
 
     // Không có ảnh khách nào trong dự án.
-    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
     h.app.click_sync(SyncMode::Image);
     h.pump_until("rảnh", |a| !a.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_no_requests"));
@@ -928,7 +1023,7 @@ fn build_list_writes_the_txt_charges_and_logs_the_extensions() {
     let mut h = logged_in("build_list", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     h.app.click_build_list();
     h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
@@ -951,7 +1046,7 @@ fn build_list_writes_the_txt_charges_and_logs_the_extensions() {
 fn build_list_without_matches_still_charges_but_logs_no_usage() {
     let mut h = logged_in("build_empty", json!({"tools": 1}));
     let shoot = shoot(&mut h);
-    h.app.tools.filter.dir = dir_text(&shoot.proj()); // chỉ có .ARW/.XMP, không có .JPG
+    h.app.tools.filter.list_dir = dir_text(&shoot.proj()); // chỉ có .ARW/.XMP, không có .JPG
 
     h.app.click_build_list();
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
@@ -973,7 +1068,7 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
 
-    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.tools.filter.list_dir = dir_text(&shoot.root.path().join("khong_co"));
     h.app.click_build_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_invalid_dir"));
     h.settle(100);
@@ -1001,12 +1096,12 @@ fn both_file_tabs_tick_only_jpg_by_default() {
 
 // ----- Tách tab Tạo list khỏi Lọc file ---------------------------------------------------------------------------
 
-/// Hai tab có log riêng: việc ở tab này không để dấu ở tab kia, dù chung thư mục dự án và cờ "đang chạy".
+/// Hai tab có log riêng: việc ở tab này không để dấu ở tab kia, dù chung cờ "đang chạy".
 #[test]
 fn create_list_and_filter_tabs_keep_separate_logs() {
     let mut h = logged_in("list_filter_logs", json!({"tools": 1}));
     let shoot = shoot(&mut h);
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     h.app.click_build_list();
     h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
@@ -1018,7 +1113,7 @@ fn create_list_and_filter_tabs_keep_separate_logs() {
     // Lọc RAW (theo bộ đuôi file của tab Lọc file, mặc định cũng chỉ tick .JPG) ghi vào log của tab Lọc file, log của
     // Tạo list vẫn nguyên.
     let (_root, no_raw) = lone_project(&["IMG_0001.JPG"]);
-    h.app.tools.filter.dir = dir_text(&no_raw);
+    h.app.tools.filter.filter_dir = dir_text(&no_raw);
     h.app.click_sync(SyncMode::Image);
     h.pump_until("lọc xong", |a| !a.tools.filter.busy);
     assert_eq!(h.app.tools.filter.log.text(), text("msg_no_raw_found"));
@@ -1031,7 +1126,8 @@ fn create_list_and_filter_tabs_keep_separate_logs() {
 fn a_running_job_of_one_file_tab_blocks_the_other_tab() {
     let mut h = logged_in("list_filter_lock", json!({"tools": 1}));
     let (_root, proj) = lone_project(&["IMG_0001.ARW"]); // có RAW, không có ảnh .JPG nào
-    h.app.tools.filter.dir = dir_text(&proj);
+    h.app.tools.filter.list_dir = dir_text(&proj);
+    h.app.tools.filter.filter_dir = dir_text(&proj);
 
     // Lọc RAW đang chạy (cờ bật ngay khi bấm): TẠO LIST bị bỏ qua, không trừ phí.
     h.app.click_sync(SyncMode::Image);
@@ -1076,19 +1172,25 @@ fn only_the_create_list_tab_shows_the_tools_price() {
     assert_lacks(&filter, &price, "giá ở tab Lọc file");
 }
 
-/// Thư mục dự án là một (trang nào cũng hiện đúng giá trị đang đặt), còn đuôi nhập tay thì mỗi trang một ô riêng: trang
-/// nào hiện đuôi của trang đó. Dùng `.CR3` và `.NEF` chứ không dùng `.RAF`, vì `.RAF` cũng là chữ gợi ý của ô nhập khi
-/// để trống nên không phân biệt được "đang có giá trị" với "đang trống".
+/// Mỗi trang có thư mục dự án và bộ đuôi file riêng: trang nào hiện thư mục và đuôi nhập tay của chính trang đó, không
+/// hiện của trang kia. Dùng `.CR3` và `.NEF` chứ không dùng `.RAF`, vì `.RAF` cũng là chữ gợi ý của ô nhập khi để trống
+/// nên không phân biệt được "đang có giá trị" với "đang trống".
 #[test]
-fn both_file_tabs_share_the_project_folder_but_keep_their_own_extensions() {
-    let mut h = logged_in("shared_dir_own_exts", json!({}));
-    h.app.tools.filter.dir = "D:/Khach/Dam_cuoi_Lan".into();
+fn each_file_tab_shows_its_own_project_folder_and_extensions() {
+    let mut h = logged_in("own_dir_own_exts", json!({}));
+    h.app.tools.filter.list_dir = "D:/Khach/Dam_cuoi_Lan".into();
+    h.app.tools.filter.filter_dir = "E:/Luu_tru/Chup_san_pham".into();
     h.app.tools.filter.list_exts.custom = ".CR3".into();
     h.app.tools.filter.filter_exts.custom = ".NEF".into();
-    for (page, own, other) in [(Page::BuildList, ".CR3", ".NEF"), (Page::Filter, ".NEF", ".CR3")] {
+    let pages = [
+        (Page::BuildList, "D:/Khach/Dam_cuoi_Lan", "E:/Luu_tru/Chup_san_pham", ".CR3", ".NEF"),
+        (Page::Filter, "E:/Luu_tru/Chup_san_pham", "D:/Khach/Dam_cuoi_Lan", ".NEF", ".CR3"),
+    ];
+    for (page, dir, other_dir, own, other) in pages {
         h.app.page = page;
         let shown = h.render(3);
-        assert_has(&shown, "D:/Khach/Dam_cuoi_Lan", &format!("thư mục dự án ({page:?})"));
+        assert_has(&shown, dir, &format!("thư mục dự án của chính trang ({page:?})"));
+        assert_lacks(&shown, other_dir, &format!("thư mục dự án của trang kia ({page:?})"));
         assert_has(&shown, own, &format!("đuôi nhập tay của chính trang ({page:?})"));
         assert_lacks(&shown, other, &format!("đuôi nhập tay của trang kia ({page:?})"));
         for ext in peamark_core::tools::filter::BUILD_EXTS {
@@ -1105,6 +1207,126 @@ fn both_file_tabs_share_the_project_folder_but_keep_their_own_extensions() {
     }
 }
 
+/// Hai tab khởi đầu cùng một thư mục (thư mục làm việc hiện tại, như `tools_dir_var` của bản Python) rồi mỗi tab đổi thư
+/// mục của riêng mình mà không đụng tới tab kia.
+#[test]
+fn both_file_tabs_start_in_the_same_folder_and_then_diverge() {
+    let mut st = FilterState::new("D:/Bat_dau");
+    assert_eq!((st.list_dir.as_str(), st.filter_dir.as_str()), ("D:/Bat_dau", "D:/Bat_dau"));
+    st.list_dir = "D:/Tao_list".into();
+    assert_eq!((st.list_dir.as_str(), st.filter_dir.as_str()), ("D:/Tao_list", "D:/Bat_dau"));
+    st.filter_dir = "D:/Loc_file".into();
+    assert_eq!((st.list_dir.as_str(), st.filter_dir.as_str()), ("D:/Tao_list", "D:/Loc_file"));
+}
+
+/// Mỗi tab một thư mục dự án riêng: TẠO LIST chỉ đọc thư mục của tab Tạo list, ba nút lọc RAW chỉ đọc thư mục của tab Lọc
+/// file, bất kể thư mục của tab kia đang là gì (kể cả một thư mục không tồn tại): không tab nào "mượn" thư mục của tab kia.
+#[test]
+fn each_file_tab_reads_only_its_own_project_folder() {
+    let mut h = logged_in("own_dirs", json!({"tools": 1}));
+    let shoot = shoot(&mut h); // thư mục của tab Lọc file là `proj` (toàn RAW, không có .JPG nào)
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    let missing = dir_text(&shoot.root.path().join("khong_co"));
+    let created = fill(text("msg_list_created"), &[("path", &shoot.client().join("client.txt").to_string_lossy())]);
+
+    // Tạo list liệt kê thư mục của chính nó (`client`), không phải `proj` của tab Lọc file.
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
+    h.app.click_build_list();
+    wait_for_list_job(&mut h, 1);
+    let mut lines: Vec<String> =
+        fs::read_to_string(shoot.client().join("client.txt")).unwrap().lines().map(str::to_string).collect();
+    lines.sort();
+    assert_eq!(lines, CLIENT_JPGS);
+    assert!(!shoot.proj().join("proj.txt").exists(), "không được liệt kê thư mục của tab Lọc file");
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+
+    // Thư mục của tab Lọc file hỏng không làm hỏng Tạo list, và không để dấu gì ở log của tab Lọc file.
+    h.app.tools.filter.filter_dir = missing.clone();
+    h.app.click_build_list();
+    wait_for_list_job(&mut h, 2);
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+    assert!(a_log_is_empty(&h));
+
+    // Ngược lại: thư mục của tab Tạo list hỏng thì chỉ tab Tạo list báo lỗi (trước khi trừ phí).
+    h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
+    h.app.tools.filter.list_dir = missing.clone();
+    h.app.click_build_list();
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_invalid_dir"));
+    assert!(!h.app.tools.filter.busy && a_log_is_empty(&h));
+    h.settle(100);
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 2, "lần lỗi thư mục không bị trừ phí");
+
+    // Lọc RAW chạy với thư mục của chính nó dù thư mục của tab Tạo list không có thật.
+    h.app.click_sync(SyncMode::Image);
+    h.pump_until("lọc xong", |a| !a.tools.filter.busy);
+    assert_eq!(h.app.tools.filter.log.text(), text("msg_no_requests"), "dự án `proj` có RAW nhưng không có ảnh khách");
+
+    // Thư mục của tab Lọc file hỏng thì cả ba nút lọc báo lỗi và không hỏi gì, dù thư mục của tab Tạo list vẫn dùng được.
+    h.app.tools.filter.filter_dir = missing;
+    h.app.tools.filter.list_dir = dir_text(&shoot.proj());
+    for mode in [SyncMode::Folder, SyncMode::Txt, SyncMode::Image] {
+        h.app.tools.filter.log.clear();
+        h.app.click_sync(mode);
+        assert_eq!(h.app.tools.filter.log.text(), text("msg_invalid_dir"), "{mode:?}");
+        assert!(!h.app.tools.filter.busy, "{mode:?}");
+    }
+    let picks = h.picks.lock().unwrap();
+    assert!(picks.folder_calls.is_empty() && picks.file_calls.is_empty(), "thư mục sai thì chưa hỏi gì");
+}
+
+/// Nút 📁 của mỗi trang chỉ điền thư mục của chính trang đó (đã chuẩn hoá), hộp chọn mở sẵn ở thư mục đang có của trang
+/// đó; huỷ hộp chọn thì giữ nguyên.
+#[test]
+fn each_browse_button_fills_only_its_own_tabs_folder() {
+    let mut h = logged_in("own_dirs_browse", json!({}));
+    let for_list = tempfile::tempdir().unwrap();
+    let for_filter = tempfile::tempdir().unwrap();
+    h.app.tools.filter.list_dir = "D:/Khach/Tao_list".into();
+    h.app.tools.filter.filter_dir = "E:/Khach/Loc_file".into();
+
+    h.app.page = Page::BuildList;
+    h.render(3);
+    h.picks.lock().unwrap().folders.push_back(Some(for_list.path().to_path_buf()));
+    h.click_label("📁");
+    assert_eq!(h.app.tools.filter.list_dir, dir_text(for_list.path()));
+    assert_eq!(
+        h.app.tools.filter.filter_dir, "E:/Khach/Loc_file",
+        "nút của tab Tạo list không đổi thư mục tab Lọc file"
+    );
+
+    h.app.page = Page::Filter;
+    h.render(3);
+    h.picks.lock().unwrap().folders.push_back(Some(for_filter.path().to_path_buf()));
+    h.click_label("📁");
+    assert_eq!(h.app.tools.filter.filter_dir, dir_text(for_filter.path()));
+    assert_eq!(
+        h.app.tools.filter.list_dir,
+        dir_text(for_list.path()),
+        "nút của tab Lọc file không đổi thư mục tab Tạo list"
+    );
+
+    // Huỷ hộp chọn: giữ nguyên, ở cả hai tab.
+    h.click_label("📁");
+    assert_eq!(h.app.tools.filter.filter_dir, dir_text(for_filter.path()));
+    h.app.page = Page::BuildList;
+    h.render(3);
+    h.click_label("📁");
+    assert_eq!(h.app.tools.filter.list_dir, dir_text(for_list.path()));
+
+    let title = text("title_pick_dir").to_string();
+    let calls = h.picks.lock().unwrap().folder_calls.clone();
+    assert_eq!(
+        calls,
+        [
+            (title.clone(), "D:/Khach/Tao_list".to_string()),
+            (title.clone(), "E:/Khach/Loc_file".to_string()),
+            (title.clone(), dir_text(for_filter.path())),
+            (title, dir_text(for_list.path())),
+        ],
+        "mỗi hộp chọn mở ở thư mục đang có của đúng tab bấm nút"
+    );
+}
+
 /// Mỗi tab một bộ đuôi file riêng: TẠO LIST chỉ đọc bộ của tab Tạo list, bất kể bộ của tab Lọc file đang chọn gì, và
 /// ghi đúng bộ đó vào log sử dụng.
 #[test]
@@ -1114,7 +1336,7 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
 
     // Tab Lọc file đổi sang `.PNG` + `.MP4` + `.RAF` tay: TẠO LIST vẫn liệt kê `.JPG` của chính nó.
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
     h.app.tools.filter.filter_exts.ticks = [false, false, false, true, true];
     h.app.tools.filter.filter_exts.custom = "raf".into();
     h.app.click_build_list();
@@ -1128,7 +1350,7 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
 
     // Đổi bộ của chính tab Tạo list (`.ARW` + `.XMP` tay) thì danh sách đổi theo, còn bộ của tab Lọc file không bị đụng.
     let filter_before = h.app.tools.filter.filter_exts.clone();
-    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.list_dir = dir_text(&shoot.proj());
     h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
     h.app.tools.filter.list_exts.custom = "xmp".into();
     h.app.click_build_list();
@@ -1197,7 +1419,7 @@ fn only_the_tab_with_an_empty_extension_set_complains() {
 
     // Cùng lúc đó TẠO LIST (bộ đuôi của nó vẫn đủ) chạy được, không bị ảnh hưởng bởi bộ trống của tab Lọc file.
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
     h.app.click_build_list();
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
     assert_eq!(
@@ -1244,7 +1466,7 @@ fn export_txt_writes_the_list_with_the_chosen_separator() {
     let mut h = logged_in("list_format_export", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
     assert_eq!(h.app.tools.filter.list_format, ListFormat::Lines, "mặc định là mỗi file một hàng");
 
     let out = shoot.client().join("client.txt");
@@ -1267,7 +1489,7 @@ fn copy_puts_the_list_on_the_clipboard_in_the_chosen_format_without_writing_a_fi
     let mut h = logged_in("list_format_copy", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     for (i, format) in ListFormat::ALL.into_iter().enumerate() {
         h.app.tools.filter.list_format = format;
@@ -1290,7 +1512,7 @@ fn copy_puts_the_list_on_the_clipboard_in_the_chosen_format_without_writing_a_fi
 fn copy_is_charged_and_logged_exactly_like_export_txt() {
     let mut h = logged_in("list_copy_billing", json!({"tools": 1}));
     let shoot = shoot(&mut h);
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
     export_list_and_wait(&mut h, 1);
@@ -1324,7 +1546,7 @@ fn copy_is_charged_and_logged_exactly_like_export_txt() {
 fn copy_without_matches_still_charges_but_leaves_the_clipboard_alone() {
     let mut h = logged_in("list_copy_empty", json!({"tools": 1}));
     let shoot = shoot(&mut h);
-    h.app.tools.filter.dir = dir_text(&shoot.proj()); // chỉ có .ARW/.XMP, không có .JPG
+    h.app.tools.filter.list_dir = dir_text(&shoot.proj()); // chỉ có .ARW/.XMP, không có .JPG
 
     h.app.click_copy_list();
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
@@ -1348,7 +1570,7 @@ fn copy_needs_an_extension_and_a_real_folder_before_charging() {
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
 
-    h.app.tools.filter.dir = dir_text(&shoot.root.path().join("khong_co"));
+    h.app.tools.filter.list_dir = dir_text(&shoot.root.path().join("khong_co"));
     h.app.click_copy_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_invalid_dir"));
     h.settle(100);
@@ -1364,7 +1586,7 @@ fn guests_can_neither_export_nor_copy_the_list() {
     let mut h = Harness::new("list_guest", Setup::default(), Script::default());
     h.pump_sync_done();
     let shoot = shoot(&mut h);
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     h.app.click_copy_list();
     h.app.click_build_list();
@@ -1382,7 +1604,7 @@ fn rejected_payment_exports_and_copies_nothing() {
     let mut h = logged_in("list_rejected", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     for click in [PeaMarkApp::click_copy_list, PeaMarkApp::click_build_list] {
         h.app.dialog = None;
@@ -1406,7 +1628,7 @@ fn copy_and_export_cannot_start_while_another_job_runs() {
     let mut h = logged_in("list_copy_busy", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
     // SAO CHÉP đang chạy (cờ bật ngay khi bấm): XUẤT .TXT và nút lọc RAW bị bỏ qua.
     h.app.click_copy_list();
@@ -1422,7 +1644,7 @@ fn copy_and_export_cannot_start_while_another_job_runs() {
 
     // Lọc RAW đang chạy: SAO CHÉP bị bỏ qua, không trừ phí, không chép.
     let (_root, proj) = lone_project(&["IMG_0001.ARW"]);
-    h.app.tools.filter.dir = dir_text(&proj);
+    h.app.tools.filter.filter_dir = dir_text(&proj);
     h.app.click_sync(SyncMode::Image);
     assert!(h.app.tools.filter.busy);
     h.app.click_copy_list();
@@ -1439,7 +1661,7 @@ fn copy_reads_only_the_create_list_tabs_extensions() {
     let mut h = logged_in("list_copy_own_exts", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.proj());
+    h.app.tools.filter.list_dir = dir_text(&shoot.proj());
 
     // Tab Lọc file chọn `.JPG` + `.PNG` thì SAO CHÉP vẫn chỉ lấy `.ARW` + `.XMP` của chính tab Tạo list.
     h.app.tools.filter.filter_exts.ticks = [false, false, true, true, false];
@@ -1471,7 +1693,7 @@ fn every_list_format_loads_back_through_theo_txt() {
     let mut usages = 0;
     for format in ListFormat::ALL {
         h.app.tools.filter.list_format = format;
-        h.app.tools.filter.dir = dir_text(&shoot.client());
+        h.app.tools.filter.list_dir = dir_text(&shoot.client());
         usages += 1;
         export_list_and_wait(&mut h, usages);
         usages += 1;
@@ -1480,7 +1702,7 @@ fn every_list_format_loads_back_through_theo_txt() {
 
         for (how, list) in [("XUẤT .TXT", &exported), ("SAO CHÉP rồi dán", &pasted)] {
             let _ = fs::remove_file(&report);
-            h.app.tools.filter.dir = dir_text(&shoot.proj());
+            h.app.tools.filter.filter_dir = dir_text(&shoot.proj());
             h.picks.lock().unwrap().files.push_back(Some(list.clone()));
             h.app.click_sync(SyncMode::Txt);
             h.pump_until("hộp xác nhận", |a| a.dialog.is_some());
@@ -1503,7 +1725,7 @@ fn the_create_list_page_wires_radios_and_buttons_to_their_actions() {
     let mut h = logged_in("list_page_wiring", json!({"tools": 1}));
     let shoot = shoot(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
-    h.app.tools.filter.dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
     h.app.page = Page::BuildList;
     h.render(3);
 
