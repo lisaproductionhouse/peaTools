@@ -1,0 +1,169 @@
+//! `AppState` — nguồn dữ liệu duy nhất mà giao diện đọc (ngôn ngữ, giao diện,
+//! phiên đăng nhập, bảng giá, thông báo). Dữ liệu đến từ `Backend`.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use gpui_kit::*;
+
+use crate::domain::{Appearance, Cost, Lang, Notice, Pricing, Screen, Session};
+use crate::services::{Backend, Snapshot};
+
+/// Sự kiện `AppState` phát ra để giao diện hiện toast.
+pub enum StateEvent {
+    Synced,
+    SyncFailed,
+}
+
+pub struct AppState {
+    backend: Arc<dyn Backend>,
+    lang: Lang,
+    appearance: Appearance,
+    session: Session,
+    pricing: Pricing,
+    notices: Vec<Notice>,
+    dismissed: HashSet<u64>,
+    syncing: bool,
+}
+
+impl EventEmitter<StateEvent> for AppState {}
+
+impl AppState {
+    pub fn new(backend: Arc<dyn Backend>) -> Self {
+        let mut state = Self {
+            backend,
+            lang: Lang::default(),
+            appearance: Appearance::default(),
+            session: Session::SignedOut,
+            pricing: Pricing::default(),
+            notices: Vec::new(),
+            dismissed: HashSet::new(),
+            syncing: false,
+        };
+        // Lần tải đầu chạy đồng bộ (mock trả về ngay).
+        // TODO(phần sau): chuyển sang bất đồng bộ khi nối server thật.
+        if let Ok(snapshot) = state.backend.fetch_snapshot() {
+            state.apply_snapshot(snapshot, true);
+        }
+        state
+    }
+
+    // ── Đọc ──────────────────────────────────────────────────────────────
+
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    pub fn appearance(&self) -> Appearance {
+        self.appearance
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn cost_of(&self, screen: Screen) -> Cost {
+        self.pricing.cost_of(screen)
+    }
+
+    pub fn is_syncing(&self) -> bool {
+        self.syncing
+    }
+
+    /// Thông báo chưa bị người dùng ẩn, mới nhất trước.
+    pub fn visible_notices(&self) -> Vec<Notice> {
+        self.notices
+            .iter()
+            .filter(|notice| !self.dismissed.contains(&notice.id))
+            .cloned()
+            .collect()
+    }
+
+    pub fn unread_count(&self) -> usize {
+        self.notices
+            .iter()
+            .filter(|notice| !self.dismissed.contains(&notice.id))
+            .count()
+    }
+
+    // ── Ghi ──────────────────────────────────────────────────────────────
+
+    pub fn set_lang(&mut self, lang: Lang, cx: &mut Context<Self>) {
+        if self.lang != lang {
+            self.lang = lang;
+            cx.notify();
+        }
+    }
+
+    pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            cx.notify();
+        }
+    }
+
+    pub fn dismiss_notice(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.dismissed.insert(id) {
+            cx.notify();
+        }
+    }
+
+    pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.session = Session::SignedOut;
+        cx.notify();
+    }
+
+    /// Đăng nhập (mock): lấy lại snapshot và vào phiên đăng nhập.
+    pub fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.fetch(true, cx);
+    }
+
+    /// Làm mới bảng giá + thông báo từ server.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.fetch(false, cx);
+    }
+
+    // ── Nội bộ ───────────────────────────────────────────────────────────
+
+    fn fetch(&mut self, sign_in: bool, cx: &mut Context<Self>) {
+        if self.syncing {
+            return;
+        }
+        self.syncing = true;
+        cx.notify();
+
+        let backend = self.backend.clone();
+        cx.spawn(async move |this, cx| {
+            // Việc nặng chạy trên luồng nền, kết quả quay về luồng giao diện.
+            let result = cx
+                .background_spawn(async move { backend.fetch_snapshot() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.syncing = false;
+                match result {
+                    Ok(snapshot) => {
+                        this.apply_snapshot(snapshot, sign_in);
+                        cx.emit(StateEvent::Synced);
+                    }
+                    Err(_) => cx.emit(StateEvent::SyncFailed),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn apply_snapshot(&mut self, snapshot: Snapshot, sign_in: bool) {
+        self.pricing = snapshot.pricing;
+
+        let mut notices = snapshot.notices;
+        notices.sort_by_key(|notice| std::cmp::Reverse(notice.published_at));
+        self.notices = notices;
+
+        // Đang đăng xuất thì chỉ đăng nhập lại khi người dùng chủ động yêu cầu.
+        if sign_in || self.session.is_signed_in() {
+            self.session = Session::SignedIn(snapshot.account);
+        }
+    }
+}

@@ -1,0 +1,73 @@
+//! PeaTools v0.0.1 — điểm vào của ứng dụng.
+//!
+//! Kiến trúc (tách biệt giao diện / dữ liệu):
+//! - `domain`   : kiểu dữ liệu thuần, không phụ thuộc GPUI
+//! - `i18n`     : chuỗi giao diện VI / EN / 中文
+//! - `services` : trait `Backend` + `MockBackend` (chỗ nối logic xử lý thật)
+//! - `state`    : `AppState` — nguồn dữ liệu duy nhất mà giao diện đọc
+//! - `ui`       : toàn bộ giao diện GPUI
+
+// Ẩn cửa sổ console ở bản release trên Windows.
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
+
+mod domain;
+mod i18n;
+mod services;
+mod state;
+mod ui;
+
+use std::sync::Arc;
+
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+
+use crate::domain::{Appearance, Lang};
+use crate::services::{Backend, MockBackend};
+use crate::state::AppState;
+use crate::ui::AppShell;
+
+fn main() {
+    gpui_kit::application()
+        // `AllAssets` = toàn bộ bộ icon Lucide, dùng được mọi `gpui_kit::assets::IconName`.
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+
+            // Đóng cửa sổ cuối cùng thì thoát hẳn tiến trình.
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+
+            // Giao diện & ngôn ngữ mặc định.
+            ui::theme::apply_appearance(Appearance::default(), None, cx);
+            ui::theme::apply_language(Lang::default());
+
+            // Nguồn dữ liệu: hiện là mock, sau này thay bằng backend thật.
+            let backend: Arc<dyn Backend> = Arc::new(MockBackend::new());
+
+            let mut options = TitleBar::window_options();
+            if let Some(titlebar) = options.titlebar.as_mut() {
+                titlebar.title = Some(i18n::APP_NAME.into());
+            }
+            options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1280.), px(800.)),
+                cx,
+            )));
+            options.window_min_size = Some(size(px(1000.), px(640.)));
+
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let state = cx.new(|_| AppState::new(backend));
+                cx.new(|cx| AppShell::new(state, window, cx))
+            })
+            .expect("Không mở được cửa sổ chính");
+
+            cx.activate(true);
+        });
+}

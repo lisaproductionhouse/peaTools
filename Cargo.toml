@@ -1,24 +1,18 @@
-[workspace]
-resolver = "3"
-members = ["crates/peamark-core", "crates/peamark-app"]
-
-[workspace.package]
+[package]
+name = "peatools"
 version = "0.0.1"
 edition = "2024"
+rust-version = "1.100"
+description = "PeaTools - bộ công cụ desktop viết bằng Rust + GPUI"
 publish = false
 
-[workspace.dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+[dependencies]
+gpui-kit = "0.12"
 
-# Bản phát hành (`cargo build --release` -> target\release\PeaTools.exe): LTO mỏng, build nhanh vừa phải.
-# Không đặt `panic = "abort"`: `worker.rs` bắt panic của việc nền bằng `catch_unwind` để công cụ không kẹt ở "đang chạy".
+# GPUI chạy mượt hơn hẳn khi bật tối ưu nhẹ ngay cả ở chế độ debug.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
-codegen-units = 1
-strip = "symbols"
-
-# Bản gửi đi (`cargo build --profile dist` -> target\dist\PeaTools.exe): LTO đầy đủ, file nhỏ và nhanh nhất, build lâu hơn.
-[profile.dist]
-inherits = "release"
-lto = "fat"
+strip = true
