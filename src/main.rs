@@ -5,6 +5,7 @@
 //! - `i18n`     : chuỗi giao diện VI / EN / 中文
 //! - `services` : trait `Backend` + `MockBackend` (chỗ nối logic xử lý thật)
 //! - `state`    : `AppState` — nguồn dữ liệu duy nhất mà giao diện đọc
+//! - `jobs`     : `JobController` — chạy tác vụ xử lý file ở luồng nền, báo tiến độ
 //! - `ui`       : toàn bộ giao diện GPUI
 
 // Ẩn cửa sổ console ở bản release trên Windows.
@@ -15,17 +16,16 @@
 
 mod domain;
 mod i18n;
+mod jobs;
 mod services;
 mod state;
 mod ui;
-
-use std::sync::Arc;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 use crate::domain::{Appearance, Lang};
-use crate::services::{Backend, MockBackend};
+use crate::services::Services;
 use crate::state::AppState;
 use crate::ui::AppShell;
 
@@ -48,8 +48,8 @@ fn main() {
             ui::theme::apply_appearance(Appearance::default(), None, cx);
             ui::theme::apply_language(Lang::default());
 
-            // Nguồn dữ liệu: hiện là mock, sau này thay bằng backend thật.
-            let backend: Arc<dyn Backend> = Arc::new(MockBackend::new());
+            // Dịch vụ dữ liệu / xử lý file: hiện là mock, sau này thay bằng bản thật.
+            let services = Services::mock();
 
             let mut options = TitleBar::window_options();
             if let Some(titlebar) = options.titlebar.as_mut() {
@@ -63,8 +63,8 @@ fn main() {
             options.window_min_size = Some(size(px(1000.), px(640.)));
 
             gpui_kit::open_window(options, cx, move |window, cx| {
-                let state = cx.new(|_| AppState::new(backend));
-                cx.new(|cx| AppShell::new(state, window, cx))
+                let state = cx.new(|_| AppState::new(services.backend.clone()));
+                cx.new(|cx| AppShell::new(state, services.processor.clone(), window, cx))
             })
             .expect("Không mở được cửa sổ chính");
 

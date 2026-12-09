@@ -21,6 +21,15 @@ impl Lang {
         }
     }
 
+    /// Tên ngôn ngữ viết bằng chính ngôn ngữ đó (dùng ở màn hình Cài đặt).
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Vi => "Tiếng Việt",
+            Lang::Zh => "中文",
+        }
+    }
+
     /// Mã locale cho các thành phần dựng sẵn của gpui-component
     /// (bộ đó chưa có tiếng Việt nên VI dùng tạm "en").
     pub const fn component_locale(self) -> &'static str {

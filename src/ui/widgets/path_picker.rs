@@ -1,0 +1,172 @@
+//! Ô chọn thư mục / tệp: hiển thị đường dẫn đã chọn + nút mở hộp thoại của hệ điều hành.
+
+use std::path::PathBuf;
+
+use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::ClickHandler;
+
+#[derive(IntoElement)]
+pub struct PathPicker {
+    id: ElementId,
+    icon: Lucide,
+    path: Option<PathBuf>,
+    placeholder: SharedString,
+    browse_label: SharedString,
+    clear_tooltip: SharedString,
+    disabled: bool,
+    on_pick: Option<ClickHandler>,
+    on_clear: Option<ClickHandler>,
+}
+
+impl PathPicker {
+    pub fn new(id: impl Into<ElementId>, icon: Lucide, path: Option<PathBuf>) -> Self {
+        Self {
+            id: id.into(),
+            icon,
+            path,
+            placeholder: SharedString::default(),
+            browse_label: SharedString::default(),
+            clear_tooltip: SharedString::default(),
+            disabled: false,
+            on_pick: None,
+            on_clear: None,
+        }
+    }
+
+    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    pub fn browse_label(mut self, text: impl Into<SharedString>) -> Self {
+        self.browse_label = text.into();
+        self
+    }
+
+    pub fn clear_tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.clear_tooltip = text.into();
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn on_pick(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_pick = Some(Box::new(handler));
+        self
+    }
+
+    pub fn on_clear(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_clear = Some(Box::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for PathPicker {
+    fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let disabled = self.disabled;
+        let on_pick = self.on_pick.take();
+        let on_clear = self.on_clear.take();
+        let can_clear = self.path.is_some() && !disabled;
+
+        let text = match &self.path {
+            Some(path) => div().child(path.display().to_string()),
+            None => div()
+                .text_color(theme.muted_foreground)
+                .child(self.placeholder.clone()),
+        };
+
+        h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(34.))
+                    .gap_2()
+                    .items_center()
+                    .px_3()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(theme.input)
+                    .bg(theme.background)
+                    .child(
+                        Icon::new(self.icon)
+                            .small()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(text.flex_1().min_w_0().truncate().text_sm())
+                    .when(can_clear, |this| {
+                        this.child(
+                            Button::new((self.id.clone(), "clear"))
+                                .ghost()
+                                .xsmall()
+                                .icon(Lucide::X)
+                                .tooltip(self.clear_tooltip.clone())
+                                .on_click(move |event, window, cx| {
+                                    if let Some(handler) = &on_clear {
+                                        handler(event, window, cx);
+                                    }
+                                }),
+                        )
+                    }),
+            )
+            .child(
+                Button::new((self.id.clone(), "pick"))
+                    .outline()
+                    .icon(Lucide::FolderOpen)
+                    .label(self.browse_label.clone())
+                    .disabled(disabled)
+                    .on_click(move |event, window, cx| {
+                        if let Some(handler) = &on_pick {
+                            handler(event, window, cx);
+                        }
+                    }),
+            )
+    }
+}
+
+/// Mở hộp thoại chọn thư mục (`directories = true`) hoặc tệp của hệ điều hành,
+/// rồi gọi `on_picked` với đường dẫn đã chọn. Huỷ hộp thoại thì không làm gì.
+pub fn pick_path<V: 'static>(
+    directories: bool,
+    prompt: &str,
+    cx: &mut Context<V>,
+    on_picked: impl FnOnce(&mut V, PathBuf, &mut Context<V>) + 'static,
+) {
+    let receiver = cx.prompt_for_paths(PathPromptOptions {
+        files: !directories,
+        directories,
+        multiple: false,
+        prompt: Some(prompt.to_owned().into()),
+    });
+
+    cx.spawn(async move |this, cx| {
+        let picked = receiver
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .and_then(|paths| paths.into_iter().next());
+        if let Some(path) = picked {
+            this.update(cx, |this, cx| on_picked(this, path, cx)).ok();
+        }
+    })
+    .detach();
+}

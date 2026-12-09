@@ -10,7 +10,7 @@ mod zh;
 
 use crate::domain::{Lang, Screen};
 
-pub use format::{format_amount, time_ago};
+pub use format::{format_amount, format_duration, time_ago};
 
 pub const APP_NAME: &str = "PeaTools";
 
@@ -25,7 +25,7 @@ pub struct Strings {
     pub nav_cleanup: &'static str,
     pub nav_storage: &'static str,
     pub nav_settings: &'static str,
-    // — Mô tả ngắn từng màn hình (nội dung mock, chỉnh thoải mái) —
+    // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     pub desc_nle_convert: &'static str,
     pub desc_preset: &'static str,
     pub desc_c1_xmp_mix: &'static str,
@@ -63,9 +63,99 @@ pub struct Strings {
     // — Chi phí —
     pub cost_free: &'static str,
     pub cost_unit: &'static str,
-    // — Vùng làm việc (placeholder) —
+    // — Màn hình chưa làm (placeholder) —
     pub workspace_title: &'static str,
     pub workspace_body: &'static str,
+    // — Thành phần form dùng chung —
+    pub btn_browse: &'static str,
+    pub path_clear: &'static str,
+    pub pick_folder_prompt: &'static str,
+    pub pick_file_prompt: &'static str,
+    pub param_col_name: &'static str,
+    pub param_col_value: &'static str,
+    pub param_locked: &'static str,
+    pub param_shift_hint: &'static str,
+    pub stepper_dec: &'static str,
+    pub stepper_inc: &'static str,
+    // — Khối chạy tác vụ —
+    pub run_cost: &'static str,
+    pub run_ready: &'static str,
+    pub run_running: &'static str,
+    pub run_dismiss: &'static str,
+    pub run_open_folder: &'static str,
+    pub run_failed: &'static str,
+    pub run_cancelled: &'static str,
+    pub done_nle: &'static str,
+    pub done_preset_convert: &'static str,
+    pub done_preset_adjust: &'static str,
+    pub done_mix: &'static str,
+    pub report_processed: &'static str,
+    pub report_skipped: &'static str,
+    pub report_output: &'static str,
+    pub report_backup: &'static str,
+    pub report_elapsed: &'static str,
+    pub report_items: &'static str,
+    // — NLE Convert —
+    pub nle_card_formats: &'static str,
+    pub nle_card_formats_desc: &'static str,
+    pub nle_source: &'static str,
+    pub nle_target: &'static str,
+    pub nle_swap: &'static str,
+    pub nle_card_project: &'static str,
+    pub nle_project_placeholder: &'static str,
+    pub nle_hint_capcut: &'static str,
+    pub nle_hint_xml: &'static str,
+    pub nle_card_config: &'static str,
+    pub nle_fps: &'static str,
+    pub nle_fps_hint: &'static str,
+    pub nle_fps_invalid: &'static str,
+    pub nle_frame_format: &'static str,
+    pub nle_frame_hint: &'static str,
+    pub nle_relink: &'static str,
+    pub nle_relink_hint: &'static str,
+    pub nle_run: &'static str,
+    pub hint_pick_project: &'static str,
+    pub hint_same_format: &'static str,
+    // — Preset —
+    pub preset_card_mode: &'static str,
+    pub preset_card_mode_desc: &'static str,
+    pub preset_card_source: &'static str,
+    pub preset_source_placeholder: &'static str,
+    pub preset_note_lr_c1: &'static str,
+    pub preset_note_c1_c1: &'static str,
+    pub preset_note_lr_lr: &'static str,
+    pub preset_card_offsets: &'static str,
+    pub preset_offsets_hint: &'static str,
+    pub preset_run: &'static str,
+    pub hint_pick_source: &'static str,
+    pub hint_enable_param: &'static str,
+    // — C1 → XMP Mix —
+    pub mix_card_sources: &'static str,
+    pub mix_cos_folder: &'static str,
+    pub mix_cos_placeholder: &'static str,
+    pub mix_template: &'static str,
+    pub mix_template_placeholder: &'static str,
+    pub mix_template_invalid: &'static str,
+    pub mix_card_params: &'static str,
+    pub mix_params_hint: &'static str,
+    pub mix_run: &'static str,
+    pub hint_pick_cos: &'static str,
+    pub hint_pick_template: &'static str,
+    pub hint_pick_param: &'static str,
+    // — Cài đặt —
+    pub settings_card_account: &'static str,
+    pub settings_email: &'static str,
+    pub settings_xu_expiry: &'static str,
+    pub xu_never: &'static str,
+    pub settings_logout: &'static str,
+    pub settings_card_system: &'static str,
+    pub settings_language: &'static str,
+    pub settings_appearance: &'static str,
+    pub settings_autostart: &'static str,
+    pub settings_autostart_hint: &'static str,
+    pub settings_tray: &'static str,
+    pub settings_tray_hint: &'static str,
+    pub settings_mock_note: &'static str,
 }
 
 impl Strings {
@@ -118,6 +208,16 @@ mod tests {
                     !t.screen_desc(screen).is_empty(),
                     "{lang:?} {screen:?} desc"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn placeholders_survive_translation() {
+        for lang in Lang::ALL {
+            let t = strings(lang);
+            for pattern in [t.ago_minutes, t.ago_hours, t.ago_days, t.report_items] {
+                assert!(pattern.contains("{n}"), "{lang:?}: {pattern}");
             }
         }
     }

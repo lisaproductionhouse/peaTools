@@ -24,6 +24,8 @@ pub struct AppState {
     notices: Vec<Notice>,
     dismissed: HashSet<u64>,
     syncing: bool,
+    autostart: bool,
+    minimize_to_tray: bool,
 }
 
 impl EventEmitter<StateEvent> for AppState {}
@@ -39,6 +41,8 @@ impl AppState {
             notices: Vec::new(),
             dismissed: HashSet::new(),
             syncing: false,
+            autostart: false,
+            minimize_to_tray: false,
         };
         // Lần tải đầu chạy đồng bộ (mock trả về ngay).
         // TODO(phần sau): chuyển sang bất đồng bộ khi nối server thật.
@@ -70,6 +74,16 @@ impl AppState {
         self.syncing
     }
 
+    /// Tuỳ chọn "Khởi động cùng Windows" (mới lưu trong ứng dụng).
+    pub fn autostart(&self) -> bool {
+        self.autostart
+    }
+
+    /// Tuỳ chọn "Thu nhỏ xuống Traybar khi bấm tắt" (mới lưu trong ứng dụng).
+    pub fn minimize_to_tray(&self) -> bool {
+        self.minimize_to_tray
+    }
+
     /// Thông báo chưa bị người dùng ẩn, mới nhất trước.
     pub fn visible_notices(&self) -> Vec<Notice> {
         self.notices
@@ -98,6 +112,22 @@ impl AppState {
     pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         if self.appearance != appearance {
             self.appearance = appearance;
+            cx.notify();
+        }
+    }
+
+    // TODO(nối logic thật): ghi khoá Run trong registry Windows.
+    pub fn set_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.autostart != enabled {
+            self.autostart = enabled;
+            cx.notify();
+        }
+    }
+
+    // TODO(nối logic thật): cần tray icon + chặn sự kiện đóng cửa sổ.
+    pub fn set_minimize_to_tray(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.minimize_to_tray != enabled {
+            self.minimize_to_tray = enabled;
             cx.notify();
         }
     }

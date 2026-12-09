@@ -1,14 +1,19 @@
 //! Lớp dữ liệu / xử lý. Giao diện KHÔNG gọi thẳng server hay file —
-//! mọi thứ đi qua trait `Backend`. Hiện dùng `MockBackend`; khi nối logic thật
-//! chỉ cần viết thêm một `impl Backend` rồi đổi một dòng trong `main.rs`.
+//! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo) và `Processor` (xử lý file).
+//! Hiện dùng bản mock; khi nối logic thật chỉ cần viết thêm `impl` rồi đổi `Services::mock()`.
 
 mod mock;
+mod processor;
+mod progress;
 
 use std::fmt;
+use std::sync::Arc;
 
 use crate::domain::{Account, Notice, Pricing};
 
 pub use mock::MockBackend;
+pub use processor::{MockProcessor, Processor};
+pub use progress::ProgressHandle;
 
 /// Ảnh chụp trạng thái từ server: tài khoản + số dư, bảng giá, thông báo.
 #[derive(Clone, Debug)]
@@ -41,4 +46,20 @@ pub trait Backend: Send + Sync + 'static {
     /// Lấy trạng thái mới nhất từ server.
     /// Được gọi trên luồng nền nên được phép chặn (I/O, mạng...).
     fn fetch_snapshot(&self) -> Result<Snapshot, BackendError>;
+}
+
+/// Toàn bộ dịch vụ mà giao diện cần. Tạo một lần ở `main.rs`.
+#[derive(Clone)]
+pub struct Services {
+    pub backend: Arc<dyn Backend>,
+    pub processor: Arc<dyn Processor>,
+}
+
+impl Services {
+    pub fn mock() -> Self {
+        Self {
+            backend: Arc::new(MockBackend::new()),
+            processor: Arc::new(MockProcessor::new()),
+        }
+    }
 }

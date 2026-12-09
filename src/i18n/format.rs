@@ -31,6 +31,16 @@ pub fn time_ago(lang: Lang, age: Duration) -> String {
     pattern.replace("{n}", &n.to_string())
 }
 
+/// Thời lượng xử lý: `2.3 s` hoặc `1:05`.
+pub fn format_duration(elapsed: Duration) -> String {
+    if elapsed < Duration::from_secs(60) {
+        format!("{:.1} s", elapsed.as_secs_f64())
+    } else {
+        let total = elapsed.as_secs();
+        format!("{}:{:02}", total / 60, total % 60)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +70,11 @@ mod tests {
             time_ago(Lang::En, Duration::from_secs(2 * 86_400)),
             "2 d ago"
         );
+    }
+
+    #[test]
+    fn durations_switch_to_minutes_after_one_minute() {
+        assert_eq!(format_duration(Duration::from_millis(2_340)), "2.3 s");
+        assert_eq!(format_duration(Duration::from_secs(65)), "1:05");
     }
 }

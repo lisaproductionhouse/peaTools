@@ -6,10 +6,24 @@ pub struct Wallet {
     pub xu: u64,
 }
 
+/// Thời điểm Xu hết hạn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum XuExpiry {
+    Never,
+    /// Server thật sẽ trả ngày hết hạn; mock luôn là `Never`.
+    #[allow(dead_code)]
+    On {
+        year: u16,
+        month: u8,
+        day: u8,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     pub email: String,
     pub wallet: Wallet,
+    pub xu_expiry: XuExpiry,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

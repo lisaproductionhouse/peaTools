@@ -6,7 +6,9 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use super::{Backend, BackendError, Snapshot};
-use crate::domain::{Account, Cost, LocalizedText, Notice, NoticeLevel, Pricing, Screen, Wallet};
+use crate::domain::{
+    Account, Cost, LocalizedText, Notice, NoticeLevel, Pricing, Screen, Wallet, XuExpiry,
+};
 
 pub struct MockBackend {
     revision: AtomicU32,
@@ -42,6 +44,7 @@ fn account() -> Account {
             gold: 1_250,
             xu: 48_600,
         },
+        xu_expiry: XuExpiry::Never,
     }
 }
 

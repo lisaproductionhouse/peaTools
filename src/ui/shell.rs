@@ -1,26 +1,39 @@
 //! Khung ứng dụng (App Shell): thanh tiêu đề + thanh điều hướng + vùng nội dung.
 
-use gpui_kit::component::button::ButtonVariant;
+use std::sync::Arc;
+
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, WindowExt, v_flex};
 use gpui_kit::*;
 
 use crate::domain::{Appearance, Lang, Screen};
 use crate::i18n;
+use crate::services::Processor;
 use crate::state::{AppState, StateEvent};
 
-use super::theme;
+use super::actions;
+use super::views::{C1XmpMixView, NleConvertView, PresetView, SettingsView};
 
 pub struct AppShell {
     pub(super) state: Entity<AppState>,
     pub(super) current: Screen,
     pub(super) sidebar_collapsed: bool,
     pub(super) notices_open: bool,
+    // Các màn hình chức năng — mỗi màn hình tự giữ state của nó.
+    pub(super) nle_view: Entity<NleConvertView>,
+    pub(super) preset_view: Entity<PresetView>,
+    pub(super) mix_view: Entity<C1XmpMixView>,
+    pub(super) settings_view: Entity<SettingsView>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AppShell {
-    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        state: Entity<AppState>,
+        processor: Arc<dyn Processor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // Vẽ lại khi dữ liệu đổi.
         let observe_state = cx.observe(&state, |_, _, cx| cx.notify());
 
@@ -38,11 +51,21 @@ impl AppShell {
             },
         );
 
+        let nle_view =
+            cx.new(|cx| NleConvertView::new(state.clone(), processor.clone(), window, cx));
+        let preset_view = cx.new(|cx| PresetView::new(state.clone(), processor.clone(), cx));
+        let mix_view = cx.new(|cx| C1XmpMixView::new(state.clone(), processor, cx));
+        let settings_view = cx.new(|cx| SettingsView::new(state.clone(), cx));
+
         Self {
             state,
             current: Screen::default(),
             sidebar_collapsed: false,
             notices_open: true,
+            nle_view,
+            preset_view,
+            mix_view,
+            settings_view,
             _subscriptions: vec![observe_state, toast_on_sync],
         }
     }
@@ -50,8 +73,7 @@ impl AppShell {
     // ── Hành động từ giao diện ───────────────────────────────────────────
 
     pub(super) fn set_lang(&mut self, lang: Lang, cx: &mut Context<Self>) {
-        theme::apply_language(lang);
-        self.state.update(cx, |state, cx| state.set_lang(lang, cx));
+        actions::change_lang(&self.state, lang, cx);
     }
 
     pub(super) fn set_appearance(
@@ -60,9 +82,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        theme::apply_appearance(appearance, Some(window), cx);
-        self.state
-            .update(cx, |state, cx| state.set_appearance(appearance, cx));
+        actions::change_appearance(&self.state, appearance, window, cx);
     }
 
     pub(super) fn select_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
@@ -95,23 +115,7 @@ impl AppShell {
 
     /// Hộp thoại xác nhận trước khi đăng xuất.
     pub(super) fn confirm_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = self.state.clone();
-        let t = i18n::strings(state.read(cx).lang());
-
-        window.open_alert_dialog(cx, move |alert, _window, _cx| {
-            let state = state.clone();
-            alert
-                .title(t.logout_title)
-                .description(t.logout_body)
-                .confirm()
-                .ok_text(t.logout)
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(t.cancel)
-                .on_ok(move |_, _window, cx| {
-                    state.update(cx, |state, cx| state.sign_out(cx));
-                    true
-                })
-        });
+        actions::confirm_sign_out(&self.state, window, cx);
     }
 }
 

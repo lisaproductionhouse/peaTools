@@ -54,7 +54,17 @@ impl AppShell {
         if self.notices_open {
             page = page.child(self.render_notice_center(cx));
         }
-        page = page.child(workspace_placeholder(screen, lang, cx));
+        // Màn hình đã làm thì hiện view thật; còn lại là placeholder (Phần 3).
+        let body = match screen {
+            Screen::NleConvert => self.nle_view.clone().into_any_element(),
+            Screen::Preset => self.preset_view.clone().into_any_element(),
+            Screen::C1XmpMix => self.mix_view.clone().into_any_element(),
+            Screen::Settings => self.settings_view.clone().into_any_element(),
+            Screen::List | Screen::Files | Screen::Cleanup | Screen::Storage => {
+                workspace_placeholder(screen, lang, cx)
+            }
+        };
+        page = page.child(body);
 
         div()
             .flex_1()
