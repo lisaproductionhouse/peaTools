@@ -94,7 +94,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
-    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này mỗi tab riêng thư mục và bộ đuôi file) ----
+    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này chung thư mục, riêng bộ đuôi file) ----
     t!("f1_title", "Tạo danh sách file", "Create file list", "创建文件列表"),
     t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
     // Hai nút của tab Tạo list: XUẤT .TXT (nút TẠO LIST của bản Python) và SAO CHÉP (chép vào clipboard).
@@ -170,6 +170,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("chk_c1x_wb", "WB", "WB", "白平衡"),
     t!("chk_c1x_shadows", "Shadows", "Shadows", "阴影"),
     t!("chk_c1x_saturation", "Sat", "Sat", "饱和度"),
+    t!("chk_c1x_rotation", "Rotation", "Rotation", "旋转"),
     t!("lbl_c1x_offset", "Bù trừ:", "Offset:", "补偿:"),
     t!("lbl_c1x_temp", "Temp:", "Temp:", "色温:"),
     t!("lbl_c1x_tint", "Tint:", "Tint:", "色调:"),
@@ -451,9 +452,9 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "msg_c1x_nothing_readable",
-        "Không đọc được file nào hợp lệ để gửi lên máy chủ.",
-        "None of the files could be read, so nothing was sent to the server.",
-        "没有可读取的有效文件，未发送到服务器。"
+        "Không đọc được file nguồn nào hợp lệ nên chưa xử lý gì và chưa tính phí.",
+        "None of the source files could be read, so nothing was processed or charged.",
+        "没有可读取的有效源文件，未进行处理，也未扣费。"
     ),
     t!(
         "msg_c1x_sending",
@@ -478,6 +479,36 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "❌ {name}: Lỗi ghi file - {e}",
         "❌ {name}: Could not write the file - {e}",
         "❌ {name}: 写入文件失败 - {e}"
+    ),
+    t!(
+        "msg_c1x_item_converted_backup",
+        "✅ {src}  ->  {dst}  (đã sao lưu file .xmp cũ)",
+        "✅ {src}  ->  {dst}  (the previous .xmp was backed up)",
+        "✅ {src}  ->  {dst}  （已备份旧的 .xmp）"
+    ),
+    t!(
+        "msg_c1x_no_server_wb",
+        "Máy chủ không trả về White Balance",
+        "The server returned no White Balance",
+        "服务器未返回白平衡"
+    ),
+    t!(
+        "msg_c1x_err_xml",
+        "File không phải XML hợp lệ - {e}",
+        "Not a valid XML file - {e}",
+        "不是有效的 XML 文件 - {e}"
+    ),
+    t!(
+        "msg_c1x_err_element",
+        "Thiếu phần tử <{what}> trong file",
+        "The file has no <{what}> element",
+        "文件中缺少 <{what}> 元素"
+    ),
+    t!(
+        "msg_c1x_err_attr",
+        "Thiếu thuộc tính bắt buộc \"{what}\" trong file",
+        "Missing the required attribute \"{what}\"",
+        "缺少必需的属性 \"{what}\""
     ),
     t!(
         "msg_c1x_bad_number",
@@ -524,9 +555,9 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("lbl_c1x_params", "Thông số đồng bộ & bù trừ (+/-)", "Sync parameters & offsets (+/-)", "同步参数与补偿 (+/-)"),
     t!(
         "lbl_c1x_mode_c1lr",
-        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn.",
-        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose.",
-        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。"
+        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn. File .xmp trùng tên có sẵn được sao lưu vào thư mục backup_... trong đó.",
+        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose. Existing .xmp files with the same name are backed up to a backup_... subfolder first.",
+        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。已存在的同名 .xmp 文件会先备份到其中的 backup_... 子文件夹。"
     ),
     t!(
         "lbl_c1x_mode_c1c1",
@@ -653,11 +684,17 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "tt_btn_c1x_convert",
-        "Gửi từng file .cos lên máy chủ để đồng bộ thông số vào file XMP mẫu",
-        "Send each .cos file to the server to sync settings into your XMP template",
-        "将每个 .cos 文件发送到服务器，以将参数同步到您的 XMP 模板中"
+        "Xử lý từng file trong thư mục và đồng bộ thông số vào file XMP (White Balance của C1 → LR do máy chủ tính)",
+        "Process each file in the folder and sync the settings into the XMP (White Balance in C1 → LR is computed by the server)",
+        "处理文件夹中的每个文件并将参数同步到 XMP（C1 → LR 的白平衡由服务器计算）"
     ),
     t!("tt_chk_c1x_saturation", "Saturation — độ bão hoà màu", "Saturation — color intensity", "饱和度 — 颜色浓度"),
+    t!(
+        "tt_chk_c1x_rotation",
+        "Chép góc xoay ảnh trong .cos sang tiff:Orientation của XMP mẫu (chỉ chế độ C1 → LR, XMP mẫu phải có thuộc tính này)",
+        "Copy the image rotation in the .cos into tiff:Orientation of the XMP template (C1 → LR only, the template must have that attribute)",
+        "将 .cos 中的图像旋转角度复制到 XMP 模板的 tiff:Orientation（仅 C1 → LR，模板必须包含该属性）"
+    ),
     // ---- Gợi ý của từng tab (trước đây là `bind_notebook_tooltips`) ----
     t!(
         "tt_tab_opt",

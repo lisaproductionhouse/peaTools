@@ -1274,6 +1274,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
                 "lbl_c1x_tint",
                 "chk_c1x_shadows",
                 "chk_c1x_saturation",
+                "chk_c1x_rotation",
                 "btn_c1x_convert",
             ],
             &[],

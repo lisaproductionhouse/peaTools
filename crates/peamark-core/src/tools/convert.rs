@@ -1,10 +1,16 @@
 //! Tab LR → C1 và C1 → XMP (`_build_tab_lr_c1`, `_build_tab_c1_xmp`), tách khỏi giao diện.
 //!
-//! Hai tab không tự tính gì: app chỉ đọc file, gói gửi server (`lr_xmp_to_c1.php`, `c1_to_xmp.php`) rồi ghi kết quả ra
-//! đĩa. Server trừ phí NGAY trong request chuyển đổi (không gọi `deduct_balance.php`) và trả số dư mới trong phản hồi,
-//! nên ở đây chỉ có việc đóng gói dữ liệu, đọc phản hồi và ghi file; việc gọi mạng nằm ở `service`.
+//! LR → C1 không tự tính gì: app đọc file, gói gửi server (`lr_xmp_to_c1.php`) rồi ghi kết quả ra đĩa. Server trừ phí
+//! NGAY trong request chuyển đổi (không gọi `deduct_balance.php`) và trả số dư mới trong phản hồi.
+//!
+//! C1 → XMP tính ngay trên máy: lõi đọc/sửa `.xmp`/`.cos` ở `preset`, cách áp ô tick và bù trừ ở `c1sync`. Ở đây là các
+//! kiểu dùng chung (chế độ, ô tick, ô bù trừ), đóng gói lô gửi `c1_to_xmp.php`, đọc phản hồi và ghi kết quả ra đĩa. Server
+//! chỉ còn được hỏi White Balance của chế độ C1 → LR (quy đổi vector → Temperature/Tint nằm ở server), và khi đó vẫn trừ
+//! phí NGAY trong request đó; mọi trường hợp khác trừ phí qua `deduct_balance.php` như các công cụ chạy trên máy. Việc gọi
+//! mạng nằm ở `service`.
 
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -12,7 +18,7 @@ use std::{
 use chrono::NaiveDateTime;
 use serde_json::{Map, Value};
 
-use super::{pathutil, pytext};
+use super::{pathutil, preset::PresetError, pytext};
 use crate::{pycompat, session::Deduction};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -77,9 +83,15 @@ impl C1Mode {
     pub fn brightness_locked(self) -> bool {
         self == C1Mode::LrToLr
     }
+
+    /// Góc xoay chỉ có nghĩa khi chép từ `.cos` sang `.xmp` (không có "bù trừ" cho góc xoay), nên hai chế độ sửa tại
+    /// chỗ khoá ô Rotation (và bỏ tick).
+    pub fn rotation_locked(self) -> bool {
+        self != C1Mode::C1ToLr
+    }
 }
 
-/// Năm ô tick chọn thông số cần đồng bộ (mặc định bật cả năm).
+/// Sáu ô tick chọn thông số cần đồng bộ: năm ô đầu mặc định bật, `rotation` mặc định tắt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct C1Checks {
     pub exposure: bool,
@@ -87,11 +99,14 @@ pub struct C1Checks {
     pub wb: bool,
     pub shadows: bool,
     pub saturation: bool,
+    /// Chép góc xoay của `.cos` sang `tiff:Orientation` của XMP mẫu (chỉ C1 → LR). Không có ô bù trừ và không gửi lên
+    /// server (`batch_payload` không có khoá này).
+    pub rotation: bool,
 }
 
 impl Default for C1Checks {
     fn default() -> Self {
-        C1Checks { exposure: true, brightness: true, wb: true, shadows: true, saturation: true }
+        C1Checks { exposure: true, brightness: true, wb: true, shadows: true, saturation: true, rotation: false }
     }
 }
 
@@ -104,6 +119,9 @@ impl C1Checks {
         }
         if mode.brightness_locked() {
             self.brightness = false;
+        }
+        if mode.rotation_locked() {
+            self.rotation = false;
         }
     }
 }
@@ -279,13 +297,38 @@ pub fn read_items(folder: &Path, names: &[String], mut on_error: impl FnMut(&str
     items
 }
 
+/// Như `read_items` nhưng đọc NGUYÊN VĂN (UTF-8 nghiêm ngặt, giữ nguyên `\r\n`) cho hai chế độ sửa tại chỗ: file sẽ bị ghi
+/// đè nên không được lặng lẽ bỏ byte lạ hay đổi dấu xuống dòng. File không đọc được hoặc không phải UTF-8 được báo qua
+/// `on_error(tên, lỗi)` và bị bỏ qua, file gốc không bị đụng tới.
+pub fn read_items_exact(folder: &Path, names: &[String], mut on_error: impl FnMut(&str, &io::Error)) -> Vec<BatchItem> {
+    let mut items = Vec::with_capacity(names.len());
+    for name in names {
+        match fs::read_to_string(folder.join(name)) {
+            Ok(cos_data) => items.push(BatchItem { filename: name.clone(), cos_data }),
+            Err(e) => on_error(name, &e),
+        }
+    }
+    items
+}
+
+/// Đọc file nguồn theo chế độ: chế độ tạo file mới chỉ đọc (như bản Python, bỏ byte lạ), hai chế độ sửa tại chỗ đọc
+/// nguyên văn.
+pub fn read_sources(
+    mode: C1Mode,
+    folder: &Path,
+    names: &[String],
+    on_error: impl FnMut(&str, &io::Error),
+) -> Vec<BatchItem> {
+    if mode.in_place() { read_items_exact(folder, names, on_error) } else { read_items(folder, names, on_error) }
+}
+
 /// `payload_obj` của `_c1x_send_batch`, đúng thứ tự khoá của Python.
 pub fn batch_payload(
     mode: C1Mode,
     checks: &C1Checks,
     offsets: &C1Offsets,
-    items: Vec<BatchItem>,
-    template: Option<String>,
+    items: &[BatchItem],
+    template: Option<&str>,
 ) -> Value {
     let mut obj = Map::new();
     obj.insert("mode".into(), Value::from(mode.code()));
@@ -301,11 +344,11 @@ pub fn batch_payload(
     obj.insert("sha_offset".into(), Value::from(offsets.shadows));
     obj.insert("sat_offset".into(), Value::from(offsets.saturation));
     let items = items
-        .into_iter()
+        .iter()
         .map(|item| {
             let mut entry = Map::new();
-            entry.insert("filename".into(), Value::from(item.filename));
-            entry.insert("cos_data".into(), Value::from(item.cos_data));
+            entry.insert("filename".into(), Value::from(item.filename.as_str()));
+            entry.insert("cos_data".into(), Value::from(item.cos_data.as_str()));
             Value::Object(entry)
         })
         .collect();
@@ -321,8 +364,8 @@ pub fn batch_json(
     mode: C1Mode,
     checks: &C1Checks,
     offsets: &C1Offsets,
-    items: Vec<BatchItem>,
-    template: Option<String>,
+    items: &[BatchItem],
+    template: Option<&str>,
 ) -> String {
     pycompat::json_dumps(&batch_payload(mode, checks, offsets, items, template))
 }
@@ -419,31 +462,71 @@ pub fn backup_folder_name(now: NaiveDateTime) -> String {
     format!("backup_{}", now.format("%Y%m%d_%H%M%S"))
 }
 
-/// Tên file xuất của chế độ `C1ToLr`: `fname.replace('.cos', '').replace('.ARW', '') + ".xmp"` (thay MỌI chỗ khớp, phân
-/// biệt hoa thường).
+/// Đuôi file RAW mà Capture One đánh dấu trong tên `.cos` (so không phân biệt hoa thường): hợp của `tools::RAW_EXTS` và
+/// vài hãng nữa (Pentax, Samsung). Chỉ dùng để đặt tên `.xmp`.
+pub const SIDECAR_RAW_EXTS: &[&str] = &["arw", "cr2", "cr3", "nef", "raf", "dng", "orf", "rw2", "pef", "srw"];
+
+/// Tên file `.xmp` đi kèm RAW của một file `.cos` (chế độ `C1ToLr`).
+///
+/// Capture One đặt tên sidecar theo một trong hai kiểu: `TenAnh_ARW.cos` (gạch dưới thay dấu chấm trước đuôi RAW) hoặc
+/// `TenAnh.ARW.cos`. Dù kiểu nào, sidecar đúng của `TenAnh.ARW` luôn là `TenAnh.xmp` (thay hẳn đuôi RAW, không nối thêm).
+/// Chỉ cắt khi phần sau dấu `_` hoặc `.` cuối cùng thật sự là một đuôi RAW đã biết, nên `Chuyen_Di_2024.cos` giữ nguyên.
+/// Đuôi `.cos` và đuôi RAW đều không phân biệt hoa thường.
+///
+/// Bản cũ (giống Python) chỉ thay chuỗi `.cos` và `.ARW` đúng hoa thường, nên `IMG_0001_ARW.cos` ra `IMG_0001_ARW.xmp`,
+/// `IMG.COS` ra `IMG.COS.xmp` và `IMG.arw.cos` ra `IMG.arw.xmp`: Lightroom không nhận các file sidecar đó.
 pub fn xmp_output_name(filename: &str) -> String {
-    format!("{}.xmp", filename.replace(".cos", "").replace(".ARW", ""))
+    format!("{}.xmp", strip_raw_marker(strip_cos_extension(filename)))
 }
 
-/// Tên file server trả về có an toàn để ghép vào thư mục không? Tên do server quyết định và bị ghép vào đường dẫn (ghi đè
-/// tại chỗ!), nên từ chối tên có dấu phân cách thư mục, ổ đĩa hay `..`: bản Python nối thẳng và sẽ ghi ra ngoài thư mục.
+/// Bỏ đuôi `.cos` ở cuối tên (không phân biệt hoa thường); không có đuôi đó thì giữ nguyên.
+fn strip_cos_extension(name: &str) -> &str {
+    match name.len().checked_sub(4).and_then(|at| name.get(at..).map(|tail| (at, tail))) {
+        Some((at, tail)) if tail.eq_ignore_ascii_case(".cos") => &name[..at],
+        _ => name,
+    }
+}
+
+/// Bỏ hậu tố đánh dấu đuôi RAW (`_ARW` hoặc `.ARW`) khi phần sau dấu `_` / `.` cuối cùng khớp một đuôi RAW đã biết và
+/// phần còn lại không rỗng.
+fn strip_raw_marker(stem: &str) -> &str {
+    for separator in ['_', '.'] {
+        if let Some(at) = stem.rfind(separator) {
+            let (head, marker) = (&stem[..at], &stem[at + 1..]);
+            if !head.is_empty() && SIDECAR_RAW_EXTS.iter().any(|ext| ext.eq_ignore_ascii_case(marker)) {
+                return head;
+            }
+        }
+    }
+    stem
+}
+
+/// Tên file có an toàn để ghép vào thư mục không? Tên bị ghép vào đường dẫn (ghi đè tại chỗ!), nên từ chối tên có dấu
+/// phân cách thư mục, ổ đĩa hay `..`: bản Python nối thẳng tên server trả về và sẽ ghi ra ngoài thư mục. Dùng cho cả tên
+/// server báo về lẫn tên file nguồn trước khi ghi.
 pub fn is_plain_file_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
 }
 
-/// Việc xảy ra với một file khi áp kết quả của server.
+/// Việc xảy ra với một file khi xử lý và ghi kết quả.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ItemOutcome {
-    /// `C1ToLr`: đã ghi `dst` (trong thư mục xuất).
-    Converted { src: String, dst: String },
+    /// `C1ToLr`: đã ghi `dst` (trong thư mục xuất). `backed_up`: đã có file `.xmp` trùng tên từ trước và bản đó được sao
+    /// lưu vào thư mục sao lưu trước khi bị ghi đè.
+    Converted { src: String, dst: String, backed_up: bool },
     /// `C1ToC1` / `LrToLr`: đã sao lưu bản gốc rồi ghi đè.
     Updated { name: String },
     /// Server báo file này lỗi (`status` khác "success").
     ServerError { name: String, message: Option<String> },
     /// Server báo thành công nhưng không kèm nội dung; không đụng tới file nào.
     EmptyContent { name: String },
-    /// Tên file server trả về không an toàn; không đụng tới file nào.
+    /// Tên file không an toàn (hoặc server trả về tên không có trong lô đã gửi); không đụng tới file nào.
     BadName { name: String },
+    /// Server báo thành công nhưng XMP trả về không có White Balance (Temperature/Tint); không đụng tới file nào.
+    NoServerWb { name: String },
+    /// Không tính được nội dung mới (file nguồn hoặc XMP mẫu không phải XML, thiếu thuộc tính bắt buộc...); không đụng
+    /// tới file nào.
+    Unprocessable { name: String, error: PresetError },
     /// Không sao lưu/ghi được file (kèm lỗi của hệ điều hành).
     WriteFailed { name: String, error: String },
 }
@@ -461,35 +544,66 @@ pub struct Output<'a> {
     pub mode: C1Mode,
     /// Thư mục chứa các file nguồn.
     pub src_folder: &'a Path,
-    /// `C1ToLr`: thư mục xuất do người dùng chọn. Hai chế độ kia: thư mục sao lưu. Phải đã tồn tại.
+    /// `C1ToLr`: thư mục xuất do người dùng chọn (phải đã tồn tại). Hai chế độ kia không ghi vào đây.
     pub out_dir: &'a Path,
+    /// Nơi đặt bản gốc trước khi bị ghi đè. Hai chế độ sửa tại chỗ: thư mục sao lưu (phải đã tồn tại). `C1ToLr`: thư mục
+    /// con của `out_dir`, chỉ được tạo khi thật sự có file `.xmp` cũ cần sao lưu.
+    pub backup_dir: &'a Path,
 }
 
-/// Ghi kết quả của một file. Với chế độ ghi đè tại chỗ, SAO CHÉP bản gốc sang thư mục sao lưu trước (bản gốc vẫn còn
-/// nguyên trong lúc đó) rồi mới ghi đè, nên nếu ghi lỗi giữa chừng thì bản sao lưu vẫn an toàn.
-pub fn apply_item(output: &Output<'_>, item: &ItemResult) -> ItemOutcome {
-    let name = item.filename.clone();
-    if !item.ok {
-        return ItemOutcome::ServerError { name, message: item.message.clone() };
+/// Ghi kết quả của từng file trong một lô.
+///
+/// Mọi chế độ đều SAO CHÉP bản cũ sang thư mục sao lưu trước (bản cũ vẫn còn nguyên trong lúc đó) rồi mới ghi đè, nên
+/// nếu không sao lưu được thì file không bị đụng tới, và nếu ghi lỗi giữa chừng thì bản sao lưu vẫn an toàn.
+#[derive(Debug)]
+pub struct Writer<'a> {
+    output: Output<'a>,
+    /// `C1ToLr`: tên `.xmp` đã ghi trong lần chạy này. Hai file `.cos` có thể ra cùng tên (`A.cos` và `A.ARW.cos`): file
+    /// đó là kết quả của lần chạy chứ không phải bản của người dùng nên không sao lưu đè lên bản gốc đã sao lưu.
+    written: HashSet<String>,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(output: Output<'a>) -> Self {
+        Writer { output, written: HashSet::new() }
     }
-    if !is_plain_file_name(&item.filename) {
-        return ItemOutcome::BadName { name };
-    }
-    let Some(content) = item.content.as_deref().filter(|content| !content.is_empty()) else {
-        return ItemOutcome::EmptyContent { name };
-    };
-    if output.mode.needs_template() {
-        let dst = xmp_output_name(&item.filename);
-        return match pytext::write_text(&output.out_dir.join(&dst), content) {
-            Ok(()) => ItemOutcome::Converted { src: name, dst },
+
+    /// Ghi `content` (nội dung đã tính cho file nguồn `name`).
+    ///
+    /// - `C1ToLr`: tạo/ghi đè `<tên>.xmp` trong thư mục xuất (file mới dùng `os.linesep` như Python); file `.xmp` có sẵn
+    ///   từ trước được sao lưu trước.
+    /// - Hai chế độ kia: sao lưu file nguồn rồi ghi đè ĐÚNG NGUYÊN VĂN `content` (không đổi dấu xuống dòng).
+    pub fn write(&mut self, name: &str, content: &str) -> ItemOutcome {
+        let name = name.to_string();
+        if !is_plain_file_name(&name) {
+            return ItemOutcome::BadName { name };
+        }
+        let output = self.output;
+        if output.mode.needs_template() {
+            let dst = xmp_output_name(&name);
+            let target = output.out_dir.join(&dst);
+            let backed_up = !self.written.contains(&dst) && target.exists();
+            if backed_up {
+                let saved = fs::create_dir_all(output.backup_dir)
+                    .and_then(|()| pathutil::copy2(&target, &output.backup_dir.join(&dst)));
+                if let Err(e) = saved {
+                    return ItemOutcome::WriteFailed { name, error: e.to_string() };
+                }
+            }
+            return match pytext::write_text(&target, content) {
+                Ok(()) => {
+                    self.written.insert(dst.clone());
+                    ItemOutcome::Converted { src: name, dst, backed_up }
+                }
+                Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
+            };
+        }
+        let original = output.src_folder.join(&name);
+        let backup = output.backup_dir.join(&name);
+        match pathutil::copy2(&original, &backup).and_then(|()| fs::write(&original, content)) {
+            Ok(()) => ItemOutcome::Updated { name },
             Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
-        };
-    }
-    let original = output.src_folder.join(&item.filename);
-    let backup = output.out_dir.join(&item.filename);
-    match pathutil::copy2(&original, &backup).and_then(|()| pytext::write_text(&original, content)) {
-        Ok(()) => ItemOutcome::Updated { name },
-        Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
+        }
     }
 }
 
@@ -533,10 +647,11 @@ mod tests {
 
     #[test]
     fn batch_json_matches_python_json_dumps_for_c1_to_lr() {
-        let checks = C1Checks { exposure: true, brightness: false, wb: true, shadows: true, saturation: false };
+        // `rotation` không có trong gói gửi server dù đang bật.
+        let checks = C1Checks { brightness: false, saturation: false, rotation: true, ..C1Checks::default() };
         let offsets = C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 };
         let items = vec![item("a.cos", "<x a=\"1\">\nTiếng Việt</x>"), item("b.cos", "é\t\\")];
-        let got = batch_json(C1Mode::C1ToLr, &checks, &offsets, items, Some("<xmpmeta>\n\"q\"</xmpmeta>".into()));
+        let got = batch_json(C1Mode::C1ToLr, &checks, &offsets, &items, Some("<xmpmeta>\n\"q\"</xmpmeta>"));
         // Chuỗi mẫu là kết quả của `json.dumps(payload_obj)` trong Python với cùng dữ liệu.
         let expected = r##"{"mode": "c1_to_lr", "opt_exposure": true, "opt_brightness": false, "opt_wb": true, "opt_shadows": true, "opt_saturation": false, "exp_offset": 0.3, "bri_offset": -4, "temp_offset": 50, "tint_offset": -2, "sha_offset": 5, "sat_offset": 0, "items": [{"filename": "a.cos", "cos_data": "<x a=\"1\">\nTi\u1ebfng Vi\u1ec7t</x>"}, {"filename": "b.cos", "cos_data": "\u00e9\t\\"}], "xmp_template": "<xmpmeta>\n\"q\"</xmpmeta>"}"##;
         assert_eq!(got, expected);
@@ -544,10 +659,10 @@ mod tests {
 
     #[test]
     fn in_place_modes_send_no_template_key() {
-        let checks = C1Checks { exposure: true, brightness: true, wb: false, shadows: true, saturation: true };
+        let checks = C1Checks { wb: false, ..C1Checks::default() };
         let offsets = C1Offsets { exposure: -1.25, brightness: 0, temp: 0, tint: 0, shadows: 0, saturation: 0 };
         for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
-            let got = batch_json(mode, &checks, &offsets, Vec::new(), Some("bị bỏ qua".into()));
+            let got = batch_json(mode, &checks, &offsets, &[], Some("bị bỏ qua"));
             let expected = format!(
                 r##"{{"mode": "{}", "opt_exposure": true, "opt_brightness": true, "opt_wb": false, "opt_shadows": true, "opt_saturation": true, "exp_offset": -1.25, "bri_offset": 0, "temp_offset": 0, "tint_offset": 0, "sha_offset": 0, "sat_offset": 0, "items": []}}"##,
                 mode.code()
@@ -561,7 +676,7 @@ mod tests {
         let checks = C1Checks::default();
         for (value, text) in [(0.0, "0.0"), (-0.1, "-0.1"), (5.0, "5.0"), (100.0, "100.0"), (1.5, "1.5")] {
             let offsets = C1Offsets { exposure: value, brightness: 0, temp: 0, tint: 0, shadows: 0, saturation: 0 };
-            let got = batch_json(C1Mode::C1ToC1, &checks, &offsets, Vec::new(), None);
+            let got = batch_json(C1Mode::C1ToC1, &checks, &offsets, &[], None);
             assert!(got.contains(&format!("\"exp_offset\": {text},")), "{value} -> {got}");
         }
     }
@@ -569,7 +684,7 @@ mod tests {
     #[test]
     fn a_missing_template_is_sent_as_null_in_c1_to_lr() {
         let offsets = C1OffsetText::default().parse().unwrap();
-        let got = batch_json(C1Mode::C1ToLr, &C1Checks::default(), &offsets, Vec::new(), None);
+        let got = batch_json(C1Mode::C1ToLr, &C1Checks::default(), &offsets, &[], None);
         assert!(got.ends_with(r#""items": [], "xmp_template": null}"#), "{got}");
     }
 
@@ -586,6 +701,25 @@ mod tests {
         assert!(!checks.brightness && !checks.wb && checks.exposure && checks.shadows && checks.saturation);
         assert!(C1Mode::C1ToC1.wb_locked() && !C1Mode::C1ToLr.wb_locked() && !C1Mode::LrToLr.wb_locked());
         assert!(C1Mode::LrToLr.brightness_locked() && !C1Mode::C1ToC1.brightness_locked());
+    }
+
+    #[test]
+    fn rotation_is_off_by_default_and_only_available_in_c1_to_lr() {
+        let mut checks = C1Checks::default();
+        assert!(!checks.rotation, "mặc định tắt để kết quả mặc định không đổi so với trước");
+        assert!(
+            !C1Mode::C1ToLr.rotation_locked() && C1Mode::C1ToC1.rotation_locked() && C1Mode::LrToLr.rotation_locked()
+        );
+        checks.rotation = true;
+        checks.on_mode_selected(C1Mode::C1ToLr);
+        assert!(checks.rotation, "C1 → LR giữ nguyên ô Rotation");
+        checks.on_mode_selected(C1Mode::C1ToC1);
+        assert!(!checks.rotation, "chế độ sửa tại chỗ khoá và bỏ tick");
+        checks.on_mode_selected(C1Mode::C1ToLr);
+        assert!(!checks.rotation, "mở khoá nhưng không tự tick lại");
+        checks.rotation = true;
+        checks.on_mode_selected(C1Mode::LrToLr);
+        assert!(!checks.rotation);
     }
 
     #[test]
@@ -766,25 +900,78 @@ mod tests {
         }
     }
 
+    // ----- đọc nguyên văn -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn exact_reads_keep_every_byte_and_refuse_invalid_utf8() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("crlf.cos"), b"<a>\r\nx\r</a>\n").unwrap();
+        fs::write(dir.path().join("bom.xmp"), "\u{feff}<a/>".as_bytes()).unwrap();
+        fs::write(dir.path().join("bad.cos"), b"<a>\xff</a>").unwrap();
+        let names: Vec<String> = ["bad.cos", "bom.xmp", "crlf.cos", "missing.cos"].map(String::from).to_vec();
+        let mut errors = Vec::new();
+        let items = read_items_exact(dir.path(), &names, |name, _| errors.push(name.to_string()));
+        assert_eq!(errors, ["bad.cos", "missing.cos"], "file sai mã hoá bị báo lỗi thay vì bị bỏ byte lạ rồi ghi đè");
+        assert_eq!(items, [item("bom.xmp", "\u{feff}<a/>"), item("crlf.cos", "<a>\r\nx\r</a>\n")]);
+    }
+
+    #[test]
+    fn the_reader_depends_on_the_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.cos"), b"<a>\r\n\xff</a>").unwrap();
+        let names = vec!["a.cos".to_string()];
+        let lossy = read_sources(C1Mode::C1ToLr, dir.path(), &names, |_, _| panic!("đọc được"));
+        assert_eq!(lossy, [item("a.cos", "<a>\n</a>")], "tạo file mới: như Python (bỏ byte lạ, \\n)");
+        for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
+            let mut errors = 0;
+            let exact = read_sources(mode, dir.path(), &names, |_, _| errors += 1);
+            assert!(exact.is_empty() && errors == 1, "{mode:?}: sửa tại chỗ không đọc file sai mã hoá");
+        }
+    }
+
     // ----- ghi kết quả ra đĩa -------------------------------------------------------------------------------------
 
-    fn ok_result(name: &str, content: &str) -> ItemResult {
-        ItemResult { filename: name.into(), ok: true, message: None, content: Some(content.into()) }
+    #[test]
+    fn output_names_drop_the_cos_and_raw_markers() {
+        for (cos, xmp) in [
+            ("IMG_001.cos", "IMG_001.xmp"),
+            ("IMG_001.ARW.cos", "IMG_001.xmp"),
+            ("IMG_001_ARW.cos", "IMG_001.xmp"),
+            ("IMG_001.arw.cos", "IMG_001.xmp"),
+            ("IMG_001_cr3.cos", "IMG_001.xmp"),
+            ("A.DNG.COS", "A.xmp"),
+            ("C.COS", "C.xmp"),
+            ("a.pef.cos", "a.xmp"),
+            ("a_SRW.cos", "a.xmp"),
+            ("Chuyen_Di_2024.cos", "Chuyen_Di_2024.xmp"),
+            ("my.photo.v2.cos", "my.photo.v2.xmp"),
+            ("ảnh_01_ARW.cos", "ảnh_01.xmp"),
+            ("IMG.xyz.cos", "IMG.xyz.xmp"),
+            ("ARW.cos", "ARW.xmp"),
+            ("_ARW.cos", "_ARW.xmp"),
+            (".cos", ".xmp"),
+        ] {
+            assert_eq!(xmp_output_name(cos), xmp, "{cos}");
+        }
+        // Chỉ cắt MỘT đuôi `.cos` và MỘT dấu RAW.
+        assert_eq!(xmp_output_name("A.cos.cos"), "A.cos.xmp");
+        assert_eq!(xmp_output_name("x.ARW.ARW.cos"), "x.ARW.xmp");
     }
 
     #[test]
-    fn output_names_replace_every_marker_like_python() {
-        assert_eq!(xmp_output_name("IMG_001.cos"), "IMG_001.xmp");
-        assert_eq!(xmp_output_name("IMG_001.ARW.cos"), "IMG_001.xmp");
-        assert_eq!(xmp_output_name("A.cos.cos"), "A.xmp");
-        assert_eq!(xmp_output_name("x.ARW.ARW.cos"), "x.xmp");
-        assert_eq!(xmp_output_name("a.COS"), "a.COS.xmp", "phân biệt hoa thường");
-        assert_eq!(xmp_output_name("a.arw.cos"), "a.arw.xmp");
-        assert_eq!(xmp_output_name(".cos"), ".xmp");
+    fn the_old_python_naming_got_these_wrong() {
+        // Ghi lại các tên mà `replace('.cos','').replace('.ARW','')` đặt sai và Lightroom không nhận.
+        let old = |name: &str| format!("{}.xmp", name.replace(".cos", "").replace(".ARW", ""));
+        for (cos, wrong) in
+            [("IMG_0001_ARW.cos", "IMG_0001_ARW.xmp"), ("IMG.COS", "IMG.COS.xmp"), ("IMG.arw.cos", "IMG.arw.xmp")]
+        {
+            assert_eq!(old(cos), wrong);
+            assert_ne!(xmp_output_name(cos), wrong, "{cos}");
+        }
     }
 
     #[test]
-    fn only_plain_file_names_are_accepted_from_the_server() {
+    fn only_plain_file_names_are_accepted() {
         for name in ["a.cos", "IMG 1.cos", "ảnh.cos", "a..cos", "...cos"] {
             assert!(is_plain_file_name(name), "{name}");
         }
@@ -793,26 +980,87 @@ mod tests {
         }
     }
 
-    #[test]
-    fn c1_to_lr_writes_new_xmp_files_into_the_output_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let (src, out) = (dir.path().join("src"), dir.path().join("out"));
+    /// Thư mục nguồn, thư mục xuất và thư mục sao lưu (con của thư mục xuất, chưa được tạo) của một lần chạy C1 → LR.
+    fn c1_to_lr_dirs(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let (src, out) = (root.join("src"), root.join("out"));
         fs::create_dir_all(&src).unwrap();
         make_dirs(&out).unwrap();
         make_dirs(&out).unwrap(); // đã có thì không lỗi (`exist_ok=True`)
-        let output = Output { mode: C1Mode::C1ToLr, src_folder: &src, out_dir: &out };
+        let backup = out.join("backup_20261128_120000");
+        (src, out, backup)
+    }
 
-        let outcome = apply_item(&output, &ok_result("IMG_001.ARW.cos", "<xmp>\nTiếng Việt</xmp>"));
-        assert_eq!(outcome, ItemOutcome::Converted { src: "IMG_001.ARW.cos".into(), dst: "IMG_001.xmp".into() });
-        assert!(outcome.is_ok());
-        let written = fs::read(out.join("IMG_001.xmp")).unwrap();
-        let expected = format!("<xmp>{nl}Tiếng Việt</xmp>", nl = pytext::OS_NEWLINE);
-        assert_eq!(written, expected.as_bytes());
-        assert!(fs::read_dir(&src).unwrap().next().is_none(), "không đụng tới thư mục nguồn");
+    fn c1_to_lr_writer<'a>(src: &'a Path, out: &'a Path, backup: &'a Path) -> Writer<'a> {
+        Writer::new(Output { mode: C1Mode::C1ToLr, src_folder: src, out_dir: out, backup_dir: backup })
     }
 
     #[test]
-    fn in_place_modes_back_up_the_original_then_overwrite_it() {
+    fn c1_to_lr_writes_new_xmp_files_into_the_output_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, out, backup) = c1_to_lr_dirs(dir.path());
+        let mut writer = c1_to_lr_writer(&src, &out, &backup);
+
+        let outcome = writer.write("IMG_001.ARW.cos", "<xmp>\nTiếng Việt</xmp>");
+        let expected =
+            ItemOutcome::Converted { src: "IMG_001.ARW.cos".into(), dst: "IMG_001.xmp".into(), backed_up: false };
+        assert_eq!(outcome, expected);
+        assert!(outcome.is_ok());
+        let written = fs::read(out.join("IMG_001.xmp")).unwrap();
+        assert_eq!(written, format!("<xmp>{nl}Tiếng Việt</xmp>", nl = pytext::OS_NEWLINE).as_bytes());
+        assert!(fs::read_dir(&src).unwrap().next().is_none(), "không đụng tới thư mục nguồn");
+        assert!(!backup.exists(), "không có file cũ nào bị ghi đè thì không tạo thư mục sao lưu");
+    }
+
+    #[test]
+    fn c1_to_lr_backs_up_an_existing_xmp_before_overwriting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, out, backup) = c1_to_lr_dirs(dir.path());
+        fs::write(out.join("IMG_001.xmp"), b"ban cu cua nguoi dung").unwrap();
+        fs::write(out.join("khac.xmp"), b"khong lien quan").unwrap();
+        let mut writer = c1_to_lr_writer(&src, &out, &backup);
+
+        let outcome = writer.write("IMG_001_ARW.cos", "moi");
+        assert_eq!(
+            outcome,
+            ItemOutcome::Converted { src: "IMG_001_ARW.cos".into(), dst: "IMG_001.xmp".into(), backed_up: true }
+        );
+        assert_eq!(fs::read(backup.join("IMG_001.xmp")).unwrap(), b"ban cu cua nguoi dung");
+        assert_eq!(fs::read(out.join("IMG_001.xmp")).unwrap(), b"moi");
+        assert_eq!(fs::read(out.join("khac.xmp")).unwrap(), b"khong lien quan");
+        assert!(!backup.join("khac.xmp").exists());
+    }
+
+    #[test]
+    fn two_sources_with_the_same_xmp_name_keep_the_users_original_in_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, out, backup) = c1_to_lr_dirs(dir.path());
+        fs::write(out.join("A.xmp"), b"goc").unwrap();
+        let mut writer = c1_to_lr_writer(&src, &out, &backup);
+
+        assert!(matches!(writer.write("A.cos", "lan 1"), ItemOutcome::Converted { backed_up: true, .. }));
+        // `A.ARW.cos` cũng ra `A.xmp`: file đang có là kết quả lần 1, không sao lưu đè lên bản gốc.
+        assert!(matches!(writer.write("A.ARW.cos", "lan 2"), ItemOutcome::Converted { backed_up: false, .. }));
+        assert_eq!(fs::read(backup.join("A.xmp")).unwrap(), b"goc");
+        assert_eq!(fs::read(out.join("A.xmp")).unwrap(), b"lan 2");
+    }
+
+    #[test]
+    fn c1_to_lr_never_overwrites_an_existing_xmp_it_could_not_back_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, out, _) = c1_to_lr_dirs(dir.path());
+        fs::write(out.join("A.xmp"), b"goc").unwrap();
+        // Thư mục sao lưu nằm dưới một FILE nên không tạo được.
+        fs::write(out.join("la_file"), b"x").unwrap();
+        let blocked = out.join("la_file").join("backup");
+        let mut writer = c1_to_lr_writer(&src, &out, &blocked);
+        let outcome = writer.write("A.cos", "moi");
+        assert!(matches!(outcome, ItemOutcome::WriteFailed { ref name, .. } if name == "A.cos"), "{outcome:?}");
+        assert_eq!(fs::read(out.join("A.xmp")).unwrap(), b"goc", "bản của người dùng còn nguyên");
+        assert!(!outcome.is_ok());
+    }
+
+    #[test]
+    fn in_place_modes_back_up_the_original_then_overwrite_it_exactly() {
         use std::time::{Duration, SystemTime};
 
         let dir = tempfile::tempdir().unwrap();
@@ -828,13 +1076,13 @@ mod tests {
             .set_times(fs::FileTimes::new().set_modified(old))
             .unwrap();
 
-        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup };
-        let outcome = apply_item(&output, &ok_result("a.cos", "moi\n"));
+        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup, backup_dir: &backup };
+        let mut writer = Writer::new(output);
+        let outcome = writer.write("a.cos", "moi\r\ndong 2\n");
         assert_eq!(outcome, ItemOutcome::Updated { name: "a.cos".into() });
         assert_eq!(fs::read(backup.join("a.cos")).unwrap(), b"goc", "bản sao lưu là nội dung cũ");
         assert_eq!(fs::metadata(backup.join("a.cos")).unwrap().modified().unwrap(), old, "giữ thời gian sửa đổi");
-        let expected = format!("moi{}", pytext::OS_NEWLINE);
-        assert_eq!(fs::read(&original).unwrap(), expected.as_bytes(), "file gốc được ghi đè tại chỗ");
+        assert_eq!(fs::read(&original).unwrap(), b"moi\r\ndong 2\n", "ghi đúng nguyên văn, không đổi dấu xuống dòng");
     }
 
     #[test]
@@ -844,15 +1092,16 @@ mod tests {
         fs::write(&original, b"goc").unwrap();
         // Thư mục sao lưu chưa được tạo nên không sao chép được: tuyệt đối không được ghi đè bản gốc.
         let missing = dir.path().join("khong_co");
-        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: &missing };
-        let outcome = apply_item(&output, &ok_result("a.xmp", "moi"));
+        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: &missing, backup_dir: &missing };
+        let outcome = Writer::new(output).write("a.xmp", "moi");
         assert!(matches!(outcome, ItemOutcome::WriteFailed { ref name, .. } if name == "a.xmp"), "{outcome:?}");
         assert!(!outcome.is_ok());
         assert_eq!(fs::read(&original).unwrap(), b"goc");
 
         // File gốc không còn trong thư mục: lỗi, không tạo file mới.
-        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: dir.path() };
-        let outcome = apply_item(&output, &ok_result("vanished.xmp", "moi"));
+        let output =
+            Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: dir.path(), backup_dir: dir.path() };
+        let outcome = Writer::new(output).write("vanished.xmp", "moi");
         assert!(matches!(outcome, ItemOutcome::WriteFailed { .. }), "{outcome:?}");
         assert!(!dir.path().join("vanished.xmp").exists());
     }
@@ -861,8 +1110,8 @@ mod tests {
     fn c1_to_lr_reports_a_write_failure_per_file() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("khong_co");
-        let output = Output { mode: C1Mode::C1ToLr, src_folder: dir.path(), out_dir: &missing };
-        match apply_item(&output, &ok_result("a.cos", "x")) {
+        let backup = missing.join("backup");
+        match c1_to_lr_writer(dir.path(), &missing, &backup).write("a.cos", "x") {
             ItemOutcome::WriteFailed { name, error } => {
                 assert_eq!(name, "a.cos");
                 assert!(!error.is_empty());
@@ -872,25 +1121,18 @@ mod tests {
     }
 
     #[test]
-    fn server_errors_empty_content_and_unsafe_names_never_touch_the_disk() {
+    fn unsafe_names_never_touch_the_disk() {
         let dir = tempfile::tempdir().unwrap();
         let victim = dir.path().join("a.cos");
         fs::write(&victim, b"goc").unwrap();
         let backup = dir.path().join("backup");
         make_dirs(&backup).unwrap();
-        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup };
-
-        let failed = ItemResult { filename: "a.cos".into(), ok: false, message: Some("hỏng".into()), content: None };
-        assert_eq!(
-            apply_item(&output, &failed),
-            ItemOutcome::ServerError { name: "a.cos".into(), message: Some("hỏng".into()) }
-        );
-        for content in [None, Some(String::new())] {
-            let empty = ItemResult { filename: "a.cos".into(), ok: true, message: None, content };
-            assert_eq!(apply_item(&output, &empty), ItemOutcome::EmptyContent { name: "a.cos".into() });
-        }
-        for name in ["../a.cos", "sub\\a.cos", "C:\\Windows\\x.cos", ""] {
-            assert_eq!(apply_item(&output, &ok_result(name, "moi")), ItemOutcome::BadName { name: name.into() });
+        for mode in C1Mode::ALL {
+            let output = Output { mode, src_folder: dir.path(), out_dir: &backup, backup_dir: &backup };
+            let mut writer = Writer::new(output);
+            for name in ["../a.cos", "sub\\a.cos", "C:\\Windows\\x.cos", ""] {
+                assert_eq!(writer.write(name, "moi"), ItemOutcome::BadName { name: name.into() }, "{mode:?} {name:?}");
+            }
         }
         assert_eq!(fs::read(&victim).unwrap(), b"goc");
         assert!(fs::read_dir(&backup).unwrap().next().is_none(), "không có gì được sao lưu");

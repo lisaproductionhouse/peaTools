@@ -4,11 +4,13 @@
 //! (giao diện gọi từ luồng nền). Thứ tự duyệt thư mục giữ đúng như Python (`os.scandir`/`os.walk`/`os.listdir` đều
 //! trả theo thứ tự của hệ thống file, nên ở đây cũng không tự sắp xếp, trừ chỗ Python có `sorted`).
 
+pub mod c1sync;
 pub mod clean;
 pub mod convert;
 pub mod filter;
 pub mod nle;
 pub mod pathutil;
+pub mod preset;
 pub mod pytext;
 pub mod space;
 pub mod text;

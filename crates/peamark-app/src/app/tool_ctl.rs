@@ -26,7 +26,8 @@ use crate::{
     tools::{
         Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, existing_dir, fill,
         filter::{
-            self as filter_tool, BuildJob, ListTarget, MoveJob, PendingMove, PrepareJob, Progress, Start, SyncMode,
+            self as filter_tool, BuildJob, ListTarget, MatchJob, MoveJob, PendingMove, PrepareJob, Progress, Source,
+            Start, SyncMode,
         },
         lrc1 as lrc1_tool,
         nle::{self as nle_tool, Unsaved as NleUnsaved},
@@ -42,9 +43,6 @@ const PROGRESS_LINGER_SECS: f64 = 0.3;
 pub enum BrowseTarget {
     Space(usize),
     Clean,
-    /// Thư mục dự án của tab Tạo list (`FilterState::list_dir`).
-    BuildList,
-    /// Thư mục dự án của tab Lọc file (`FilterState::filter_dir`).
     Filter,
     /// Thư mục chứa file `.cos`/`.xmp` của tab C1 → XMP.
     C1xFolder,
@@ -71,8 +69,7 @@ impl PeaMarkApp {
         let start = match target {
             BrowseTarget::Space(i) => self.tools.space.dirs.get(i).cloned().unwrap_or_default(),
             BrowseTarget::Clean => self.tools.clean.dir.clone(),
-            BrowseTarget::BuildList => self.tools.filter.list_dir.clone(),
-            BrowseTarget::Filter => self.tools.filter.filter_dir.clone(),
+            BrowseTarget::Filter => self.tools.filter.dir.clone(),
             BrowseTarget::C1xFolder => self.tools.c1x.folder.clone(),
             BrowseTarget::LrFile | BrowseTarget::C1xTemplate => return,
         };
@@ -87,8 +84,7 @@ impl PeaMarkApp {
                 }
             }
             BrowseTarget::Clean => self.tools.clean.dir = text,
-            BrowseTarget::BuildList => self.tools.filter.list_dir = text,
-            BrowseTarget::Filter => self.tools.filter.filter_dir = text,
+            BrowseTarget::Filter => self.tools.filter.dir = text,
             BrowseTarget::C1xFolder => self.tools.c1x.folder = text,
             BrowseTarget::LrFile | BrowseTarget::C1xTemplate => {}
         }
@@ -265,11 +261,11 @@ impl PeaMarkApp {
             return;
         }
         let lang = self.lang();
-        // Chỉ đọc thư mục và bộ đuôi file của tab Tạo list.
-        let Some(dir) = existing_dir(&self.tools.filter.list_dir) else {
+        let Some(dir) = existing_dir(&self.tools.filter.dir) else {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
+        // Chỉ đọc bộ đuôi file của tab Tạo list.
         let exts = self.tools.filter.list_exts.selected();
         if exts.is_empty() {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
@@ -283,23 +279,18 @@ impl PeaMarkApp {
 
     /// Ba nút lọc RAW (`_execute_smart_sync`), ở tab Lọc file: miễn phí và không ghi log sử dụng.
     ///
-    /// THEO TXT mở hộp chọn file .txt và THEO THƯ MỤC mở hộp chọn thư mục khách trả về ngay đây, sau khi kiểm tra đăng
-    /// nhập, thư mục dự án (và, với THEO THƯ MỤC, đuôi file) nhưng trước khi tạo `Selects` và quét RAW: quét thư mục lớn
-    /// mất lâu, và dự án không có RAW sẽ kết thúc bằng lỗi trước khi người dùng kịp chọn. (Bản Python quét trước rồi mới
-    /// hỏi.) Huỷ hộp chọn thì dừng im lặng: chưa quét, chưa tạo gì, không ghi log. TỰ ĐỘNG QUÉT không hỏi gì nên vẫn quét
-    /// trước như Python.
+    /// THEO TXT mở hộp chọn file .txt ngay đây, sau khi kiểm tra đăng nhập và thư mục dự án nhưng trước khi tạo `Selects`
+    /// và quét RAW: quét thư mục lớn mất lâu, và dự án không có RAW sẽ kết thúc bằng lỗi trước khi người dùng kịp chọn
+    /// file. (Bản Python quét trước rồi mới hỏi.) Huỷ hộp chọn thì dừng im lặng: chưa quét, chưa tạo gì, không ghi log.
     pub(crate) fn click_sync(&mut self, mode: SyncMode) {
         if self.tools.filter.busy || !self.guard_tool_run() {
             return;
         }
         let lang = self.lang();
-        // Chỉ đọc thư mục và bộ đuôi file của tab Lọc file (chế độ TXT không dùng đuôi file, nhưng vẫn truyền đi như
-        // Python).
-        let Some(dir) = existing_dir(&self.tools.filter.filter_dir) else {
+        let Some(dir) = existing_dir(&self.tools.filter.dir) else {
             self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
-        let exts = self.tools.filter.filter_exts.selected();
         let start = match mode {
             SyncMode::Txt => {
                 let types = [(tr(lang, "lbl_text_files"), &["txt"][..])];
@@ -308,25 +299,28 @@ impl PeaMarkApp {
                 };
                 Start::Txt(txt)
             }
-            SyncMode::Folder => {
-                // Thiếu đuôi file thì báo ngay, đừng bắt người dùng chọn thư mục rồi mới báo (Python kiểm tra bước này
-                // trước khi hỏi thư mục).
-                if exts.is_empty() {
-                    self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_pick_ext"), true);
-                    return;
-                }
-                let start_dir = &self.tools.filter.filter_dir;
-                let Some(folder) = (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), start_dir) else {
-                    return;
-                };
-                Start::Folder(folder)
-            }
+            SyncMode::Folder => Start::Folder,
             SyncMode::Image => Start::Image,
         };
+        // Chỉ đọc bộ đuôi file của tab Lọc file (chế độ TXT không dùng, nhưng vẫn truyền đi như Python).
+        let exts = self.tools.filter.filter_exts.selected();
         self.tools.filter.busy = true;
         self.tools.filter.progress = None;
         let job = PrepareJob { dir, start, exts, lang };
         self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::prepare(out, job));
+    }
+
+    /// Giai đoạn 1 xong ở chế độ thư mục: mở hộp chọn thư mục khách trả về, huỷ thì dừng (như Python, im lặng).
+    fn ask_sync_folder(&mut self, prepared: peamark_core::tools::filter::Prepared, exts: Vec<String>) {
+        let lang = self.lang();
+        let project_dir = PathBuf::from(&self.tools.filter.dir);
+        let Some(folder) = (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), &self.tools.filter.dir) else {
+            self.tools.filter.busy = false;
+            return;
+        };
+        let dir = existing_dir(&self.tools.filter.dir).unwrap_or(project_dir);
+        let job = MatchJob { prepared, source: Source::Folder(folder), exts, dir, lang };
+        self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::match_requests(out, job));
     }
 
     /// Trả lời hộp thoại xác nhận.
@@ -453,13 +447,18 @@ impl PeaMarkApp {
             }
         };
 
-        let (template, out_dir) = if mode.needs_template() {
+        let (template, out_dir, backup_dir) = if mode.needs_template() {
             // `askdirectory` rồi mới đọc file mẫu; huỷ thì thôi (im lặng).
             let Some(chosen) = (self.hooks.pick_folder)(tr(lang, "msg_c1x_choose_output"), "") else {
                 return;
             };
             match pytext::read_text_strict(Path::new(&template_text)) {
-                Ok(template) => (Some(template), chosen),
+                Ok(template) => {
+                    // File `.xmp` trùng tên có sẵn trong thư mục xuất được sao lưu vào thư mục con kèm thời gian; thư
+                    // mục đó chỉ được tạo khi thật sự có file bị ghi đè.
+                    let backup = chosen.join(convert_core::backup_folder_name(Local::now().naive_local()));
+                    (Some(template), chosen, backup)
+                }
                 Err(e) => {
                     self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
                     return;
@@ -467,8 +466,8 @@ impl PeaMarkApp {
             }
         } else {
             // Hai chế độ ghi đè tại chỗ: tự tạo thư mục sao lưu kèm thời gian ngay trong thư mục nguồn.
-            let backup = convert_core::backup_folder_name(Local::now().naive_local());
-            (None, folder.join(backup))
+            let backup = folder.join(convert_core::backup_folder_name(Local::now().naive_local()));
+            (None, backup.clone(), backup)
         };
 
         let job = c1xmp_tool::Job {
@@ -479,6 +478,7 @@ impl PeaMarkApp {
             offsets,
             template,
             out_dir,
+            backup_dir,
             bill: self.billing("c1_xmp"),
             lang,
         };
@@ -719,6 +719,7 @@ impl PeaMarkApp {
         use filter_tool::Event;
         let lang = self.lang();
         match event {
+            Event::NeedFolder { prepared, exts } => self.ask_sync_folder(prepared, exts),
             Event::ConfirmMove { project, candidates } => {
                 let text = fill(tr(lang, "msg_confirm_move"), &[("n", &candidates.len().to_string())]);
                 self.tools.filter.pending = Some(PendingMove { project, candidates });

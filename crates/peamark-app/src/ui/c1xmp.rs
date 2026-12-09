@@ -1,5 +1,5 @@
-//! Trang C1 → XMP: đồng bộ Exposure, Brightness, White Balance, Shadows, Saturation từ file `.cos` (hoặc `.xmp`) vào file
-//! XMP, cả lô trong một lần gửi lên server.
+//! Trang C1 → XMP: đồng bộ Exposure, Brightness, White Balance, Shadows, Saturation (và góc xoay Rotation ở C1 → LR) từ
+//! file `.cos` (hoặc `.xmp`) vào file XMP, cả lô trong một lần chạy.
 
 use eframe::egui::{Align2, Checkbox, Grid, Label, Margin, RichText, TextEdit, Ui, Vec2, vec2};
 use peamark_core::{
@@ -236,6 +236,11 @@ impl PeaMarkApp {
                     }
                 }
             });
+            // Góc xoay không có bù trừ nên chỉ có ô tick; bị khoá (và bỏ tick) ở hai chế độ ghi đè tại chỗ.
+            ui.add_space(10.0);
+            let rotation = Checkbox::new(&mut checks.rotation, tr(lang, "chk_c1x_rotation"));
+            let response = ui.add_enabled(!busy && !mode.rotation_locked(), rotation);
+            with_tip(response, tooltip(lang, "tt_chk_c1x_rotation"));
         });
 
         ui.add_space(12.0);
@@ -248,7 +253,7 @@ impl PeaMarkApp {
             }
         });
         if busy {
-            // Cả lô chỉ có một request nên không biết trước phần trăm: dùng thanh chạy vô định.
+            // Cả lô xử lý trong một lượt nên không biết trước phần trăm: dùng thanh chạy vô định.
             ui.add_space(8.0);
             indeterminate_bar(ui, &pal);
         }

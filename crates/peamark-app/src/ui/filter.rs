@@ -1,9 +1,8 @@
 //! Trang Lọc file: lọc RAW theo ảnh khách đã chọn (ba nút của `_execute_smart_sync`).
 //!
-//! Trang này và trang Tạo list (`build_list.rs`) là hai nửa của một tab ở bản Python. Mỗi trang có thư mục dự án riêng
-//! (`FilterState::filter_dir` ở trang này, vẽ bằng `project_dir_card`) và bộ đuôi file riêng (`ExtPick`, vẽ bằng
-//! `ext_row`): ba nút lọc RAW chỉ đọc thư mục của trang này, và hai chế độ "theo thư mục" và "tự động quét" chỉ đọc bộ
-//! đuôi file của trang này (`FilterState::filter_exts`).
+//! Trang này và trang Tạo list (`build_list.rs`) là hai nửa của một tab ở bản Python. Hai trang dùng chung thư mục dự án
+//! (`FilterState::dir`, vẽ bằng `project_dir_card`) nhưng mỗi trang có bộ đuôi file riêng (`ExtPick`, vẽ bằng `ext_row`):
+//! hai chế độ "theo thư mục" và "tự động quét" chỉ đọc bộ của trang này (`FilterState::filter_exts`).
 
 use eframe::egui::{Checkbox, Label, Ui};
 use peamark_core::{
@@ -18,25 +17,24 @@ use super::{
 use crate::{
     app::{BrowseTarget, PeaMarkApp},
     theme::Palette,
-    tools::filter::{ExtPick, SyncMode},
+    tools::filter::{ExtPick, FilterState, SyncMode},
 };
 
-/// Thẻ "Thư mục dự án" (ô nhập và nút chọn thư mục), ghi thẳng vào thư mục `dir` của trang gọi (`FilterState::list_dir`
-/// hoặc `filter_dir`), không đụng tới thư mục của trang kia. `salt` phải khác nhau giữa hai trang để Id của ô nhập không
-/// trùng. Ô nhập bị khoá khi `enabled` là `false` (đang có việc chạy). Trả về `true` khi bấm nút chọn thư mục.
+/// Thẻ "Thư mục dự án" (ô nhập và nút chọn thư mục), ghi thẳng vào `FilterState::dir`. `salt` phải khác nhau giữa hai
+/// trang để Id của ô nhập không trùng. Trả về `true` khi bấm nút chọn thư mục.
 pub(super) fn project_dir_card(
     ui: &mut Ui,
     pal: &Palette,
     lang: Lang,
     salt: &'static str,
-    dir: &mut String,
-    enabled: bool,
+    st: &mut FilterState,
 ) -> bool {
+    let enabled = !st.busy;
     let mut browse = false;
     card(ui, pal, |ui| {
         caption(ui, pal, tr(lang, "lbl_project_dir"));
         ui.add_space(4.0);
-        browse = path_row(ui, pal, salt, dir, enabled, tr(lang, "btn_browse"), |_| {});
+        browse = path_row(ui, pal, salt, &mut st.dir, enabled, tr(lang, "btn_browse"), |_| {});
     });
     browse
 }
@@ -63,7 +61,7 @@ impl PeaMarkApp {
         let busy = st.busy;
         let mut sync: Option<SyncMode> = None;
 
-        let browse = project_dir_card(ui, &pal, lang, "filter_dir", &mut st.filter_dir, !busy);
+        let browse = project_dir_card(ui, &pal, lang, "filter_dir", st);
 
         ui.add_space(12.0);
         card(ui, &pal, |ui| {

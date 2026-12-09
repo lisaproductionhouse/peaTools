@@ -44,7 +44,7 @@ Linux của mình, trừ phần kiểm tra kiểu bằng `cargo check -p peatool
 
 | Thư mục | Nội dung |
 | --- | --- |
-| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/nle`, `tools/pytext`). |
+| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
 | `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
 | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
 
@@ -64,10 +64,9 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra THEO TXT nạp lại được cả 4 kiểu | xong |
 | 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
 | 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
-| 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
-| 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục dự án riêng (trước đó dùng chung một ô) | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
+| 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode/fps từ sidecar Sony hoặc metadata nhúng trong file video, relink file media, lưu XML / xuất project CapCut | xong |
 | 5–6 | Release/dist profile, cửa sổ tự vừa màn hình nhỏ, nhật ký chẩn đoán và hộp báo lỗi nghiêm trọng, rà khay/khởi động cùng Windows/chạy một bản | xong (phần chỉ chạy trên Windows chưa thử; còn kiểm thử thủ công cuối) |
 
@@ -86,14 +85,14 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
 được trên Windows nên cần thử bằng tay, tốt nhất trên một thư mục ảnh mẫu (đã sao lưu):
 
 - **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, hộp chọn
-  thư mục mở sẵn ở thư mục đang nhập (ở tab Tạo list và Lọc file là thư mục của chính tab đó; hộp chọn file `.txt` của THEO
-  TXT không đặt thư mục mở sẵn, như bản Python), bấm Huỷ thì giữ nguyên.
+  thư mục mở sẵn ở thư mục đang nhập (hộp chọn file `.txt` của THEO TXT không đặt thư mục mở sẵn, như bản Python), bấm
+  Huỷ thì giữ nguyên.
 - **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án của tab Tạo list theo các đuôi file đã tick
-  ở tab đó, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
+- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án theo các đuôi file đã tick ở tab Tạo
+  list, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
   file). Hai nút dùng chung một **kiểu ngăn cách** giữa các tên file, chọn ở danh sách ngay trên hai nút, mặc định "Mỗi
   file 1 hàng": (1) mỗi file một hàng (xuống dòng), (2) cách nhau bởi dấu phẩy (`, `), (3) cách nhau bởi dấu chấm phẩy
   (`; `), (4) một hàng, cách nhau bởi khoảng trắng (` `). Không có dấu ngăn cách thừa ở cuối; nội dung chép vào clipboard
@@ -112,27 +111,20 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
 - **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
   `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
-  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi). Cả ba nút
-  chỉ làm việc ở thư mục dự án của tab Lọc file.
-- **Lọc file → THEO TXT và THEO THƯ MỤC hỏi trước, quét sau**: bấm THEO TXT là **hộp chọn file `.txt` hiện ngay**, bấm
-  THEO THƯ MỤC là **hộp chọn thư mục ảnh khách trả về hiện ngay** (sau khi kiểm tra đã đăng nhập và thư mục dự án có thật;
-  THEO THƯ MỤC còn kiểm tra đã tick ít nhất một đuôi file, thiếu thì báo ngay mà không hỏi), chưa quét thư mục nào. Bấm
-  Huỷ thì không có gì xảy ra: không quét, không tạo `Selects`, không báo gì, nút dùng lại được ngay. Chọn xong mới tạo
-  `Selects`, quét RAW rồi đối chiếu như cũ (dự án không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn).
-  Bản Python quét RAW trước rồi mới hỏi nên hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà
-  không hề hỏi; đây là chỗ khác bản Python theo yêu cầu của chủ dự án (THEO TXT từ 2026-12-05, THEO THƯ MỤC từ
-  2026-12-06). Một khác biệt nhỏ đi kèm ở THEO THƯ MỤC: kiểm tra đuôi file nay đến trước bước quét RAW (Python: sau), nên
-  dự án vừa không có RAW vừa chưa tick đuôi file nào báo "chọn ít nhất 1 định dạng file" thay vì "không có RAW". TỰ ĐỘNG
-  QUÉT không hỏi gì nên vẫn quét trước như Python. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có
-  RAW (THEO TXT chỉ liệt kê file `.txt`; THEO THƯ MỤC mở sẵn ở thư mục dự án của tab Lọc file), Huỷ xong thì thư mục dự án
-  không có thêm thư mục `Selects` nào.
-- **Hai tab Tạo list và Lọc file mỗi tab có thư mục dự án riêng và bộ đuôi file riêng**: ô thư mục, nút 📁, các ô tick và ô
-  "KHÁC:" ở tab này không ảnh hưởng tab kia. Lúc mở app cả hai khởi đầu giống nhau (cùng thư mục làm việc hiện tại, chỉ
-  tick `.JPG`) rồi mỗi tab đổi riêng; XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, ba nút lọc RAW chỉ đọc thư mục
-  của tab Lọc file. Bản Python chỉ có một ô thư mục và một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách
-  riêng là theo yêu cầu của chủ dự án (đuôi file 2026-12-03, thư mục 2026-12-06). Log cũng riêng từng tab, còn việc đang
-  chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi thư mục hay đuôi file ở một tab rồi chuyển
-  sang tab kia, thư mục và bộ đuôi của tab kia phải giữ nguyên.
+  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi).
+- **Lọc file → THEO TXT hỏi file trước, quét sau**: bấm nút là **hộp chọn file `.txt` hiện ngay** (sau khi kiểm tra đã
+  đăng nhập và thư mục dự án có thật), chưa quét thư mục nào. Bấm Huỷ thì không có gì xảy ra: không quét, không tạo
+  `Selects`, không báo gì, nút dùng lại được ngay. Chọn file xong mới tạo `Selects`, quét RAW rồi đối chiếu như cũ (dự án
+  không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn file). Bản Python quét RAW trước rồi mới hỏi file nên
+  hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà không hề hỏi; đây là chỗ khác bản Python
+  theo yêu cầu của chủ dự án. **THEO THƯ MỤC chưa đổi**: vẫn quét RAW trước rồi mới hỏi thư mục khách trả về; TỰ ĐỘNG QUÉT
+  không hỏi gì. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có RAW, chỉ liệt kê file `.txt`, Huỷ
+  xong thì thư mục dự án không có thêm thư mục `Selects` nào.
+- **Hai tab Tạo list và Lọc file dùng chung thư mục dự án** (nhập một lần, cả hai tab cùng hiện) **nhưng mỗi tab có bộ đuôi
+  file riêng**: các ô tick và ô "KHÁC:" ở tab này không ảnh hưởng tab kia, cả hai khởi đầu giống nhau (chỉ tick `.JPG`).
+  Bản Python chỉ có một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án.
+  Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi đuôi
+  file ở một tab rồi chuyển sang tab kia, bộ đuôi của tab kia phải giữ nguyên.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
   (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô
@@ -154,9 +146,10 @@ thử thật:
 
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 3)
 
-Luồng gọi server của hai công cụ (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau
-đó) và việc ghi/sao lưu file đã có test tự động với máy chủ giả. Cần thử bằng tay những phần chỉ có trên Windows, trên
-một thư mục mẫu đã sao lưu:
+Luồng gọi server của LR → C1 (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau đó) và
+việc ghi/sao lưu file của cả hai công cụ đã có test tự động với máy chủ giả. C1 → XMP khác LR → C1: phần tính toán chạy
+trên máy (xem mục "Cách C1 → XMP chạy và tính phí" ngay dưới). Cần thử bằng tay những phần chỉ có trên Windows, trên một
+thư mục mẫu đã sao lưu:
 
 - **LR → C1**: nút thư mục ở ô đường dẫn lọc `*.xmp;*.lrtemplate` (kèm "Tất cả file"). Sau khi chuyển đổi, hộp "Lưu" gợi ý
   `<tên>_Converted.costyle`, chỉ lọc `.costyle`, **tự thêm đuôi `.costyle`** khi gõ tên không có đuôi và **hỏi ghi đè** khi
@@ -164,16 +157,50 @@ một thư mục mẫu đã sao lưu:
 - **LR → C1, bấm Huỷ ở hộp "Lưu"**: trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ"; bấm nút đó lưu được file mà
   không bị trừ phí thêm lần nữa (bản Python mất kết quả ở trường hợp này).
 - **C1 → XMP, chế độ C1 → LR**: chọn thư mục `.cos`, file XMP mẫu (hộp chọn lọc `*.xmp`) và thư mục xuất; kiểm tra các file
-  `.xmp` sinh ra (tên bỏ `.cos`/`.ARW`) và hộp "Hoàn tất! Đã xử lý thành công: n/tổng".
+  `.xmp` sinh ra và hộp "Hoàn tất! Đã xử lý thành công: n/tổng". Tên `.xmp` bỏ cả `.cos` lẫn dấu đuôi RAW mà Capture One
+  chèn vào: `TenAnh_ARW.cos`, `TenAnh.ARW.cos` và `TenAnh.COS` đều ra `TenAnh.xmp`, đúng sidecar của `TenAnh.ARW` mà
+  Lightroom đọc (bản cũ ra `TenAnh_ARW.xmp` nên Lightroom không nhận). Chỉ bỏ hậu tố khi nó là đuôi RAW đã biết (arw, cr2,
+  cr3, nef, raf, dng, orf, rw2, pef, srw), nên `Chuyen_Di_2024.cos` giữ nguyên tên. Mở thử một file `.xmp` kết quả trong
+  Lightroom: Exposure/Shadows/Saturation/White Balance phải đúng, các phần khác của mẫu (preset, metadata) không đổi.
+- **C1 → LR, ô Rotation** (mặc định tắt, chỉ có ở chế độ này): tick thì góc xoay của `.cos` (0/90/180/270°) được chép vào
+  `tiff:Orientation` của XMP (1/6/3/8). Thử với một ảnh dọc chụp xoay và xem Lightroom có hiện đúng chiều không.
+- **C1 → LR, file `.xmp` đã có sẵn trong thư mục xuất**: bản cũ được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY TRONG
+  thư mục xuất trước khi ghi đè (chỉ tạo thư mục này khi thật sự có file bị ghi đè); dòng log của file đó ghi "(đã sao lưu
+  file .xmp cũ)" và hộp "Hoàn tất" nêu thư mục sao lưu. Bản cũ chỉ ghi đè không sao lưu.
 - **C1 → XMP, chế độ C1 → C1 và LR → LR**: thư mục `backup_<ngày>_<giờ>` được tạo ngay trong thư mục nguồn và chứa bản gốc
-  (giữ nguyên ngày giờ sửa của file); file nguồn bị ghi đè đúng chỗ cũ. Ô WB (C1 → C1) / Brightness (LR → LR) bị khoá và
-  bỏ tick.
-- **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` mới dùng `\r\n` (như `open(..., "w")` của Python),
-  còn nội dung gửi lên server luôn dùng `\n`. Nếu Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
+  (giữ nguyên ngày giờ sửa của file); bản gốc được chép TRƯỚC khi ghi đè nên không sao lưu được thì file không bị đụng tới.
+  File nguồn bị sửa tại chỗ đúng các giá trị được chọn, mọi byte khác (kể cả dấu xuống dòng CRLF/LF, thụt dòng, tiêu đề
+  XML) giữ nguyên; giá trị mới được ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó trong `.cos`. File không đọc được hoặc
+  không phải UTF-8 bị bỏ qua nguyên vẹn (báo ở log). Ô WB (C1 → C1), Brightness (LR → LR) và Rotation (cả hai chế độ) bị
+  khoá và bỏ tick.
+- **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` MỚI dùng `\r\n` (như `open(..., "w")` của Python),
+  còn nội dung gửi lên server luôn dùng `\n`; file `.cos`/`.xmp` sửa tại chỗ giữ nguyên dấu xuống dòng gốc. Nếu
+  Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
 - **Số dư**: đặt giá cho `lr_c1` và `c1_xmp` trên server; số Gold/Xu phải giảm đúng một lần cho cả lô C1 → XMP và bảng
-  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy.
+  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy. Thử cả hai cách tính phí của C1 → XMP (bên dưới).
 - **Cửa sổ 900×620**: trang C1 → XMP cuộn được, không có phần nào bị cắt ngang (thư mục + template tự xếp cạnh nhau khi đủ
-  rộng).
+  rộng); ô Rotation nằm dưới lưới thông số.
+
+### Cách C1 → XMP chạy và tính phí
+
+- **Chạy hoàn toàn trên máy** (cả ba chế độ khi không cần White Balance từ server): đọc file → trừ phí → tạo thư mục
+  xuất/sao lưu → tính và ghi từng file → ghi log sử dụng một lần. Phí trừ MỘT lần cho cả lô qua `deduct_balance.php` với
+  khoá giá `c1_xmp` (như Dọn dẹp, Lọc file, Dung lượng), nên **server phải chấp nhận `tool_key=c1_xmp` ở
+  `deduct_balance.php`** (trước đây khoá này chỉ dùng để tra giá, còn việc trừ phí do `c1_to_xmp.php` làm). Nếu server từ
+  chối, ứng dụng báo "Thanh toán thất bại", không ghi/sao lưu file nào và không ghi log sử dụng. Không đọc được file nguồn
+  nào thì dừng trước khi trừ phí.
+- **C1 → LR có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request với đúng payload cũ
+  (kèm cả ô tick/bù trừ), server trừ phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint từ XMP
+  server trả về; mọi thông số khác (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ server cho
+  White Balance: `.cos` lưu White Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu chỉnh trên một
+  máy ảnh và chưa kiểm chứng với dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên file, phản hồi
+  lỗi, nội dung rỗng hay XMP không có White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
+- **Giả định chưa kiểm chứng với server thật** (mình không có mã `c1_to_xmp.php`): C1 → LR tính `giá trị trong .cos + bù
+  trừ` (đúng với ý nghĩa các ô bù trừ trên giao diện); `.cos` thiếu giá trị nào thì bỏ qua giá trị đó. Khoảng kẹp giá
+  trị: Exposure XMP ±5, Temperature 2000–50000, Tint ±150, Exposure `.cos` ±4, các thanh trượt khác ±100. Nếu kết quả C1 →
+  LR (không White Balance) lệch bản server cũ trên cùng một file thì báo lại để chỉnh công thức/khoảng kẹp.
+- Vì tính ở máy nên (giống ba công cụ Dọn dẹp/Lọc file/Dung lượng) server không còn kiểm soát được việc trừ phí của lần
+  chạy không có White Balance: người dùng cố ý sửa ứng dụng có thể bỏ qua bước trừ phí.
 
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 4)
 

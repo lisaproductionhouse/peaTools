@@ -2,8 +2,8 @@
 //! (nút XUẤT .TXT) hoặc chép thẳng vào clipboard (nút SAO CHÉP), cùng một kiểu ngăn cách giữa các tên.
 //!
 //! Đây là nửa "TẠO LIST" của tab Lọc File ở bản Python, giờ là một tab riêng nằm ngay trên tab Lọc file. Thư mục dự án
-//! (`FilterState::list_dir`, vẽ bằng `filter::project_dir_card`), bộ đuôi file (`FilterState::list_exts`, vẽ bằng
-//! `filter::ext_row`), kiểu ngăn cách (`FilterState::list_format`) và log đều riêng của trang này.
+//! vẫn dùng chung với tab Lọc file (`filter::project_dir_card`); bộ đuôi file (`FilterState::list_exts`, vẽ bằng
+//! `filter::ext_row`), kiểu ngăn cách (`FilterState::list_format`) và log thì riêng của trang này.
 
 use eframe::egui::{Label, Ui};
 use peamark_core::{
@@ -46,7 +46,7 @@ impl PeaMarkApp {
         let busy = st.busy;
         let mut action: Option<ListTarget> = None;
 
-        let browse = project_dir_card(ui, &pal, lang, "list_dir", &mut st.list_dir, !busy);
+        let browse = project_dir_card(ui, &pal, lang, "list_dir", st);
 
         ui.add_space(12.0);
         card(ui, &pal, |ui| {
@@ -88,7 +88,7 @@ impl PeaMarkApp {
         log_view(ui, &pal, "list_log", &st.list_log, log_fill_height(ui), false);
 
         if browse {
-            self.browse_dir(BrowseTarget::BuildList);
+            self.browse_dir(BrowseTarget::Filter);
         }
         match action {
             Some(ListTarget::File) => self.click_build_list(),
