@@ -27,8 +27,8 @@ use crate::worker::ToolOut;
 
 /// Công cụ nào (để định tuyến log và trạng thái "đang chạy").
 ///
-/// `BuildList` (tab Tạo list) và `Filter` (tab Lọc file) là hai tab của cùng một nhóm file: mỗi tab có log và bộ đuôi
-/// file riêng, nhưng chung thư mục dự án và cờ "đang chạy" (xem `filter::FilterState`).
+/// `BuildList` (tab Tạo list) và `Filter` (tab Lọc file) là hai tab của cùng một nhóm file: mỗi tab có thư mục dự án,
+/// bộ đuôi file và log riêng, nhưng chung cờ "đang chạy" (xem `filter::FilterState`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolId {
     Space,
@@ -40,7 +40,8 @@ pub enum ToolId {
     Nle,
 }
 
-/// Kiểu một dòng log, tương ứng các tag "header", "sub_title", "total", "success", "error" của bản Python.
+/// Kiểu một dòng log, tương ứng các tag "header", "sub_title", "total", "success", "error" của bản Python; `Warning` là
+/// kiểu mới của bản Rust cho điều đáng chú ý nhưng không phải lỗi (clip phải dùng timecode mặc định).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogKind {
     Plain,
@@ -48,6 +49,7 @@ pub enum LogKind {
     Hint,
     Total,
     Success,
+    Warning,
     Error,
 }
 

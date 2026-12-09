@@ -2,18 +2,20 @@
 //! Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
 //!
 //! Bản Python để cả hai trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file (hai chế độ lọc "theo thư mục"
-//! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab: thư mục dự án
-//! vẫn chung (`FilterState::dir`), còn bộ đuôi file (`ExtPick`) và ô log thì mỗi tab một bộ riêng theo yêu cầu của chủ dự
-//! án; lọc RAW chỉ đọc bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc bộ của tab Tạo list.
+//! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab, mỗi tab một thư
+//! mục dự án (`FilterState::list_dir`, `filter_dir`), một bộ đuôi file (`ExtPick`) và một ô log riêng theo yêu cầu của
+//! chủ dự án; lọc RAW chỉ đọc thư mục và bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc của tab Tạo list. Hai tab chỉ
+//! còn chung cờ "đang chạy" (`FilterState::busy`).
 //!
 //! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Lọc RAW chạy
 //! qua ba giai đoạn vì cần người dùng xen vào:
 //!
-//! 0. THEO TXT mở hộp chọn file .txt ngay khi bấm nút (`PeaMarkApp::click_sync`), trước cả giai đoạn 1: bản Python quét
-//!    RAW rồi mới hỏi file, nên hộp chọn đến muộn (thư mục lớn) hoặc không đến (dự án không có RAW). Huỷ hộp chọn thì dừng
-//!    im lặng, chưa tạo gì. File đã chọn đi theo `Start::Txt` vào giai đoạn 1.
-//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW. Chế độ TXT và tự quét đi tiếp luôn; chế độ thư mục dừng lại để
-//!    giao diện mở hộp chọn thư mục khách trả về (`Event::NeedFolder`).
+//! 0. THEO TXT mở hộp chọn file .txt và THEO THƯ MỤC mở hộp chọn thư mục khách trả về ngay khi bấm nút
+//!    (`PeaMarkApp::click_sync`), trước cả giai đoạn 1: bản Python quét RAW rồi mới hỏi, nên hộp chọn đến muộn (thư mục
+//!    lớn) hoặc không đến (dự án không có RAW). Huỷ hộp chọn thì dừng im lặng, chưa tạo gì. Điều đã chọn đi theo
+//!    `Start::Txt` / `Start::Folder` vào giai đoạn 1. TỰ ĐỘNG QUÉT không hỏi gì.
+//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW, rồi đi tiếp luôn sang giai đoạn 2 (cả ba chế độ đã có đủ thứ cần
+//!    hỏi).
 //! 2. `match_requests` (luồng nền): thu thập yêu cầu, chấm điểm, ghi báo cáo; có file hợp lệ thì dừng để hỏi xác nhận
 //!    (`Event::ConfirmMove`).
 //! 3. `move_files` (luồng nền): di chuyển có tiến trình.
@@ -93,14 +95,17 @@ impl ExtPick {
     }
 }
 
-/// Trạng thái của hai tab Tạo list và Lọc file: chung thư mục dự án và cờ "đang chạy", riêng bộ đuôi file và log.
+/// Trạng thái của hai tab Tạo list và Lọc file: chung cờ "đang chạy", riêng thư mục dự án, bộ đuôi file và log.
 pub struct FilterState {
-    /// Thư mục dự án (`tools_dir_var`): ô nhập của cả hai tab.
-    pub dir: String,
+    /// Thư mục dự án của tab Tạo list (`tools_dir_var` của bản Python): ô nhập của tab đó, thư mục mà XUẤT .TXT và SAO
+    /// CHÉP liệt kê.
+    pub list_dir: String,
     /// Đuôi file của tab Tạo list: những đuôi mà XUẤT .TXT và SAO CHÉP liệt kê.
     pub list_exts: ExtPick,
     /// Kiểu ngăn cách giữa các tên file trong danh sách của tab Tạo list (mặc định mỗi file một hàng, như Python).
     pub list_format: ListFormat,
+    /// Thư mục dự án của tab Lọc file: ô nhập của tab đó, thư mục mà ba nút lọc RAW làm việc.
+    pub filter_dir: String,
     /// Đuôi file của tab Lọc file: đuôi ảnh khách chọn mà hai chế độ "theo thư mục" và "tự động quét" tìm.
     pub filter_exts: ExtPick,
     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
@@ -114,11 +119,14 @@ pub struct FilterState {
 }
 
 impl FilterState {
+    /// Hai tab khởi đầu với cùng thư mục `dir` (thư mục làm việc hiện tại, như `tools_dir_var` của bản Python), rồi mỗi
+    /// tab đổi thư mục của riêng mình mà không ảnh hưởng tab kia.
     pub fn new(dir: &str) -> FilterState {
         FilterState {
-            dir: dir.to_string(),
+            list_dir: dir.to_string(),
             list_exts: ExtPick::default(),
             list_format: ListFormat::default(),
+            filter_dir: dir.to_string(),
             filter_exts: ExtPick::default(),
             busy: false,
             log: LogBox::default(),
@@ -130,11 +138,6 @@ impl FilterState {
 }
 
 pub enum Event {
-    /// Chế độ thư mục: đã quét xong RAW, cần người dùng chọn thư mục khách trả về.
-    NeedFolder {
-        prepared: Prepared,
-        exts: Vec<String>,
-    },
     /// Có file hợp lệ: hỏi "Di chuyển N file?".
     ConfirmMove {
         project: Project,
@@ -224,8 +227,9 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
 pub enum Start {
     /// THEO TXT: file TXT đã chọn ngay khi bấm nút (hộp chọn mở trước khi quét RAW), nên quét xong là đi tiếp luôn.
     Txt(PathBuf),
-    /// THEO THƯ MỤC: quét RAW xong mới dừng để hỏi thư mục khách trả về (`Event::NeedFolder`).
-    Folder,
+    /// THEO THƯ MỤC: thư mục khách trả về đã chọn ngay khi bấm nút (hộp chọn mở trước khi quét RAW), nên quét xong là đi
+    /// tiếp luôn.
+    Folder(PathBuf),
     /// TỰ ĐỘNG QUÉT: đọc ảnh khách ngay trong dự án, không hỏi gì.
     Image,
 }
@@ -237,7 +241,7 @@ pub struct PrepareJob {
     pub lang: Lang,
 }
 
-/// Giai đoạn 1: cấu hình dự án (tạo `Selects`), quét RAW, kiểm tra đuôi file.
+/// Giai đoạn 1: cấu hình dự án (tạo `Selects`), quét RAW, kiểm tra đuôi file (chỉ TỰ ĐỘNG QUÉT, xem bên trong).
 pub fn prepare(out: &ToolOut, job: PrepareJob) {
     let PrepareJob { dir, start, exts, lang } = job;
     let tool = ToolId::Filter;
@@ -254,15 +258,18 @@ pub fn prepare(out: &ToolOut, job: PrepareJob) {
         out.idle(tool);
         return;
     }
-    // Chế độ TXT lấy danh sách ảnh từ file TXT nên không cần đuôi file.
-    if !matches!(start, Start::Txt(_)) && exts.is_empty() {
+    // Chế độ TXT lấy danh sách ảnh từ file TXT nên không cần đuôi file. Chế độ thư mục cần, nhưng đã được kiểm tra ngay khi
+    // bấm nút, trước khi mở hộp chọn thư mục (`PeaMarkApp::click_sync`): chỉ còn TỰ ĐỘNG QUÉT kiểm tra ở đây, sau khi quét.
+    if matches!(start, Start::Image) && exts.is_empty() {
         out.log(tool, LogKind::Error, tr(lang, "msg_pick_ext"), true);
         out.idle(tool);
         return;
     }
     match start {
         Start::Txt(path) => match_requests(out, MatchJob { prepared, source: Source::Txt(path), exts, dir, lang }),
-        Start::Folder => out.send(ToolEvent::Filter(Event::NeedFolder { prepared, exts })),
+        Start::Folder(folder) => {
+            match_requests(out, MatchJob { prepared, source: Source::Folder(folder), exts, dir, lang });
+        }
         Start::Image => match_requests(out, MatchJob { prepared, source: Source::Project, exts, dir, lang }),
     }
 }

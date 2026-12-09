@@ -346,29 +346,56 @@ pub fn format_fps(fps: Option<f64>) -> String {
 
 /// Nhãn nguồn của giá trị đọc từ metadata `NonRealTimeMeta` nhúng trong file video (nhãn của `ToolsPage.tsx`).
 pub const SRC_SONY_META: &str = "sony_metadata_extractor";
+/// Nhãn nguồn của giá trị đọc từ file sidecar XML.
+pub const SRC_SIDECAR: &str = "sidecar";
+/// Nhãn nguồn của timecode mặc định (không đọc được từ đâu cả).
+pub const SRC_DEFAULT: &str = "default";
+/// Nhãn nguồn của fps không biết (không sidecar, không metadata nhúng).
+pub const SRC_UNKNOWN: &str = "unknown";
+/// Nhãn nguồn của file không phải video (không có timecode).
+pub const SRC_SKIP: &str = "skip";
+
+/// [`MediaMeta`] của một file media kèm kết quả đọc metadata nhúng, để giải thích vì sao có giá trị đó.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    /// Mục của `timecode_map` gửi lên server.
+    pub meta: MediaMeta,
+    /// Kết quả đọc metadata nhúng trong file; `None` nếu không phải đọc (file không phải video, hoặc sidecar đã trả lời
+    /// đủ cả timecode lẫn fps).
+    pub embedded: Option<sony_meta::Embedded>,
+}
 
 /// `resolve_media_meta(media_path)`: timecode và fps của một file media.
 ///
 /// Timecode (`resolve_timecode_for_path`): file không phải video thì rỗng và nguồn "skip"; ngược lại lấy từ sidecar XML
-/// đầu tiên có timecode, rồi từ metadata nhúng trong file ([`sony_meta::read`]), rồi mặc định. fps lấy từ sidecar đầu
+/// đầu tiên có timecode, rồi từ metadata nhúng trong file ([`sony_meta::inspect`]), rồi mặc định. fps lấy từ sidecar đầu
 /// tiên có kết quả (kể cả 0: Python chỉ coi là "không có" khi không sidecar nào trả lời), rồi từ metadata nhúng của file
 /// video. Hai giá trị được tìm riêng nên có thể đến từ hai nguồn khác nhau. File được đọc nhiều nhất một lần, và chỉ khi
 /// sidecar không trả lời đủ.
 pub fn resolve_media_meta(media_path: &str) -> MediaMeta {
+    resolve_media(media_path).meta
+}
+
+/// [`resolve_media_meta`] kèm kết quả đọc metadata nhúng (dùng cho log của ứng dụng, không gửi lên server).
+pub fn resolve_media(media_path: &str) -> Resolved {
     let sidecars = find_sidecar_xmls(media_path);
     let is_video = !media_path.is_empty() && is_video_ext(media_path);
 
     let cell = OnceCell::new();
-    let embedded = || cell.get_or_init(|| sony_meta::read(Path::new(media_path)));
+    let embedded = || cell.get_or_init(|| sony_meta::inspect(Path::new(media_path)));
+    let from_file = || match embedded() {
+        sony_meta::Embedded::Found(found) => Some(found.clone()),
+        sony_meta::Embedded::NoMetadata | sony_meta::Embedded::Unreadable(_) => None,
+    };
 
     let (tc, src_tc) = if !is_video {
-        (String::new(), "skip")
+        (String::new(), SRC_SKIP)
     } else if let Some(tc) = sidecars.iter().find_map(|sidecar| parse_timecode_file(sidecar)) {
-        (tc, "sidecar")
-    } else if let Some(tc) = embedded().tc.clone() {
+        (tc, SRC_SIDECAR)
+    } else if let Some(tc) = from_file().and_then(|found| found.tc) {
         (tc, SRC_SONY_META)
     } else {
-        (DEFAULT_TIMECODE.to_string(), "default")
+        (DEFAULT_TIMECODE.to_string(), SRC_DEFAULT)
     };
 
     let mut fps = None;
@@ -379,13 +406,14 @@ pub fn resolve_media_meta(media_path: &str) -> MediaMeta {
         }
     }
     let (fps, src_fps) = match fps {
-        Some(_) => (fps, "sidecar"),
-        None => match is_video.then(|| embedded().fps).flatten() {
+        Some(_) => (fps, SRC_SIDECAR),
+        None => match is_video.then(|| from_file().and_then(|found| found.fps)).flatten() {
             Some(embedded_fps) => (Some(embedded_fps), SRC_SONY_META),
-            None => (None, "unknown"),
+            None => (None, SRC_UNKNOWN),
         },
     };
-    MediaMeta { tc, fps: format_fps(fps), src_tc, src_fps }
+    let meta = MediaMeta { tc, fps: format_fps(fps), src_tc, src_fps };
+    Resolved { meta, embedded: cell.into_inner() }
 }
 
 #[cfg(test)]
@@ -758,5 +786,81 @@ mod tests {
         let media = video_with(dir.path(), "clip.mp4", &embedded_doc("25", "25p"));
         write(dir.path(), "clip.xml", r#"<R><LtcChangeTable tcFps="0"/></R>"#);
         assert_eq!(resolve_media_meta(&text_of(&media)), meta("12:30:59:24", "0", SRC_SONY_META, "sidecar"));
+    }
+
+    fn from_file(tc: &str, fps: f64) -> Option<sony_meta::Embedded> {
+        Some(sony_meta::Embedded::Found(sony_meta::SonyMeta { tc: Some(tc.to_string()), fps: Some(fps) }))
+    }
+
+    #[test]
+    fn resolve_media_tells_whether_and_how_the_file_itself_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = |media: &Path| resolve_media(&text_of(media));
+        // Sidecar có cả timecode lẫn fps: file video không phải đọc.
+        let media = video_with(dir.path(), "A.MP4", &embedded_doc("50", "50p"));
+        write(dir.path(), "A.xml", &sony_xml("initial", "00000100", "00000200", "30"));
+        let resolved = known(&media);
+        assert_eq!(resolved.meta, meta("00:02:00:00", "25", "sidecar", "sidecar"));
+        assert_eq!(resolved.embedded, None);
+        // File không phải video: không đọc, dù sidecar không có gì.
+        let audio = video_with(dir.path(), "voice.wav", &embedded_doc("25", "25p"));
+        assert_eq!(known(&audio).embedded, None);
+        // Sidecar thiếu fps: file được đọc để lấy fps.
+        let media = video_with(dir.path(), "B.MP4", &embedded_doc("30", "29.97p"));
+        let no_fps = r#"<R><LtcChangeTable><LtcChange value="00000200" status="increment"/></LtcChangeTable></R>"#;
+        write(dir.path(), "B.xml", no_fps);
+        let resolved = known(&media);
+        assert_eq!(resolved.meta, meta("00:02:00:00", "30", "sidecar", SRC_SONY_META));
+        assert_eq!(resolved.embedded, from_file("12:30:59:24", 30.0));
+        // Không sidecar: giá trị lấy từ file.
+        let media = video_with(dir.path(), "C.MP4", &embedded_doc("25", "25p"));
+        let resolved = known(&media);
+        assert_eq!(resolved.meta, meta("12:30:59:24", "25", SRC_SONY_META, SRC_SONY_META));
+        assert_eq!(resolved.embedded, from_file("12:30:59:24", 25.0));
+        // Không có gì: mặc định, kèm lý do.
+        let plain = video_with(dir.path(), "D.MP4", b"khong co tai lieu nao");
+        let resolved = known(&plain);
+        assert_eq!(resolved.meta, meta(DEFAULT_TIMECODE, "0", SRC_DEFAULT, SRC_UNKNOWN));
+        assert_eq!(resolved.embedded, Some(sony_meta::Embedded::NoMetadata));
+        let resolved = known(&dir.path().join("mat.mp4"));
+        assert_eq!(resolved.meta, meta(DEFAULT_TIMECODE, "0", SRC_DEFAULT, SRC_UNKNOWN));
+        assert!(matches!(resolved.embedded, Some(sony_meta::Embedded::Unreadable(why)) if !why.is_empty()));
+        // `resolve_media_meta` chỉ là phần giá trị gửi lên server.
+        assert_eq!(resolve_media_meta(&text_of(&media)), known(&media).meta);
+    }
+
+    #[test]
+    fn the_source_labels_are_the_words_sent_to_the_server() {
+        assert_eq!(
+            [SRC_SIDECAR, SRC_SONY_META, SRC_DEFAULT, SRC_UNKNOWN, SRC_SKIP],
+            ["sidecar", "sony_metadata_extractor", "default", "unknown", "skip"]
+        );
+    }
+
+    /// Đoạn clip thật của Sony ILCE-7C (C6410.MP4, timecode đầu 04:37:55:10 ở 25 fps) và file sidecar `C6410M01.XML` của nó;
+    /// xem `sony_meta` về cách đoạn clip được cắt từ file gốc.
+    const REAL_CLIP: &[u8] = include_bytes!("../../../tests/data/ilce7c_trimmed.mp4");
+    const REAL_SIDECAR: &str = include_str!("../../../tests/data/C6410M01.XML");
+
+    #[test]
+    fn a_real_a7c_clip_gives_the_same_values_with_and_without_its_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let (with, alone) = (dir.path().join("with"), dir.path().join("alone"));
+        fs::create_dir(&with).unwrap();
+        fs::create_dir(&alone).unwrap();
+        fs::write(with.join("C6410.MP4"), REAL_CLIP).unwrap();
+        fs::write(with.join("C6410M01.XML"), REAL_SIDECAR).unwrap();
+        fs::write(alone.join("C6410.MP4"), REAL_CLIP).unwrap();
+
+        let with_sidecar = resolve_media(&text_of(&with.join("C6410.MP4")));
+        assert_eq!(with_sidecar.meta, meta("04:37:55:10", "25", SRC_SIDECAR, SRC_SIDECAR));
+        assert_eq!(with_sidecar.embedded, None);
+        // Đứng một mình: cùng timecode và fps, chỉ khác nhãn nguồn.
+        let alone = resolve_media(&text_of(&alone.join("C6410.MP4")));
+        assert_eq!(alone.meta, meta("04:37:55:10", "25", SRC_SONY_META, SRC_SONY_META));
+        assert_eq!(alone.embedded, from_file("04:37:55:10", 25.0));
+        assert_eq!((&alone.meta.tc, &alone.meta.fps), (&with_sidecar.meta.tc, &with_sidecar.meta.fps));
+        // Cả hai nguồn của clip thật cho cùng một timecode (bộ đọc sidecar và bộ đọc metadata nhúng).
+        assert_eq!(parse_timecode_text(REAL_SIDECAR).as_deref(), Some("04:37:55:10"));
     }
 }

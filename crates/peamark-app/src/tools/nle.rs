@@ -10,6 +10,7 @@
 //! mở được hộp thoại) rồi chờ câu trả lời.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, mpsc},
 };
@@ -17,11 +18,18 @@ use std::{
 use peamark_core::{
     i18n::{Lang, tr},
     service::Service,
-    tools::nle::{self, NleApp, NleFailure, NleMode, capcut, relink::Relink, save},
+    tools::nle::{
+        self, NleApp, NleFailure, NleMode,
+        capcut::{self, ClipReport},
+        relink::Relink,
+        save,
+        sony_meta::Embedded,
+        timecode,
+    },
 };
 use serde_json::json;
 
-use super::{Amounts, Billing, LogBox, PathCheck, PathKind, ToolEvent};
+use super::{Amounts, Billing, LogBox, LogKind, PathCheck, PathKind, ToolEvent, ToolId, fill};
 use crate::worker::ToolOut;
 
 /// Kết quả đã bị trừ phí nhưng chưa lưu được (người dùng huỷ hộp "Lưu"/chọn thư mục, hoặc ghi file lỗi).
@@ -150,6 +158,63 @@ fn ask_relink(out: &ToolOut, file_name: &str, original: &str) -> Option<String> 
     answer.recv().ok().flatten().map(|picked| picked.to_string_lossy().into_owned())
 }
 
+/// Tên của nguồn một giá trị đã đọc được (timecode không phải mặc định, hoặc fps), để hiện cho người dùng.
+fn source_name(lang: Lang, label: &str) -> &str {
+    match label {
+        timecode::SRC_SIDECAR => tr(lang, "lbl_nle_src_sidecar"),
+        timecode::SRC_SONY_META => tr(lang, "lbl_nle_src_embedded"),
+        _ => tr(lang, "lbl_nle_src_unknown"),
+    }
+}
+
+/// Vì sao một clip phải dùng timecode mặc định.
+fn why_default(lang: Lang, clip: &ClipReport) -> String {
+    if !clip.exists {
+        return fill(tr(lang, "msg_nle_why_missing"), &[("path", &clip.path)]);
+    }
+    match &clip.embedded {
+        Some(Embedded::Unreadable(e)) => fill(tr(lang, "msg_nle_why_unreadable"), &[("e", e)]),
+        Some(Embedded::Found(_)) => tr(lang, "msg_nle_why_no_tc").to_string(),
+        Some(Embedded::NoMetadata) | None => tr(lang, "msg_nle_why_no_meta").to_string(),
+    }
+}
+
+/// Một dòng log cho một clip video: timecode, fps và nguồn của chúng, hoặc lý do phải dùng timecode mặc định.
+fn clip_line(lang: Lang, clip: &ClipReport) -> (LogKind, String) {
+    let meta = &clip.meta;
+    let fps = if meta.fps == "0" { "?" } else { meta.fps.as_str() };
+    if meta.src_tc == timecode::SRC_DEFAULT {
+        let why = why_default(lang, clip);
+        let args = [("tc", meta.tc.as_str()), ("fps", fps), ("name", clip.name.as_str()), ("why", why.as_str())];
+        (LogKind::Warning, fill(tr(lang, "msg_nle_clip_default"), &args))
+    } else {
+        let args = [
+            ("tc", meta.tc.as_str()),
+            ("fps", fps),
+            ("tc_src", source_name(lang, meta.src_tc)),
+            ("fps_src", source_name(lang, meta.src_fps)),
+            ("name", clip.name.as_str()),
+        ];
+        (LogKind::Plain, fill(tr(lang, "msg_nle_clip_ok"), &args))
+    }
+}
+
+/// Log timecode/fps của từng clip video trong project CapCut vừa quét: một dòng đầu đề rồi mỗi clip một dòng. File không
+/// phải video và file lặp lại (cùng đường dẫn, như video và âm thanh tách ra từ nó) bị bỏ qua; không có clip nào thì không
+/// có dòng nào.
+pub fn clip_log(lang: Lang, clips: &[ClipReport]) -> Vec<(LogKind, String)> {
+    let mut seen = HashSet::new();
+    let videos: Vec<&ClipReport> =
+        clips.iter().filter(|clip| clip.meta.src_tc != timecode::SRC_SKIP && seen.insert(clip.path.as_str())).collect();
+    if videos.is_empty() {
+        return Vec::new();
+    }
+    let header = fill(tr(lang, "msg_nle_clips_header"), &[("n", &videos.len().to_string())]);
+    let mut lines = vec![(LogKind::Header, header)];
+    lines.extend(videos.into_iter().map(|clip| clip_line(lang, clip)));
+    lines
+}
+
 /// Việc nền của nút CHUYỂN ĐỔI.
 pub fn run(svc: &Service, out: &ToolOut, job: Job) {
     let Job { mode, path, fps, df_ndf, relink, memory, bill, lang } = job;
@@ -166,7 +231,12 @@ pub fn run(svc: &Service, out: &ToolOut, job: Job) {
             let mut memory = memory.lock().unwrap_or_else(PoisonError::into_inner);
             let settings = capcut::Settings { fps: &fps, df_ndf: &df_ndf };
             match capcut::prepare(&path, relink, &mut memory, &mut ask, settings) {
-                Ok(prepared) => (prepared.payload, prepared.project_name),
+                Ok(prepared) => {
+                    for (kind, text) in clip_log(lang, &prepared.clips) {
+                        out.log(ToolId::Nle, kind, text, false);
+                    }
+                    (prepared.payload, prepared.project_name)
+                }
                 Err(e) => return fail("dlg_error", e),
             }
         }
@@ -274,5 +344,163 @@ mod tests {
         let mut st = NleState::default();
         st.apply_autofill(capcut::Autofill { fps: "29.97".into(), df_ndf: nle::DF });
         assert_eq!((st.fps.as_str(), st.df_ndf), ("29.97", "DF"));
+    }
+
+    // ----- log từng clip ------------------------------------------------------------------------------------------
+
+    fn meta(tc: &str, fps: &str, src_tc: &'static str, src_fps: &'static str) -> timecode::MediaMeta {
+        timecode::MediaMeta { tc: tc.to_string(), fps: fps.to_string(), src_tc, src_fps }
+    }
+
+    fn clip(path: &str, exists: bool, meta: timecode::MediaMeta, embedded: Option<Embedded>) -> ClipReport {
+        let name = path.rsplit(['/', '\\']).next().unwrap().to_string();
+        ClipReport { name, path: path.to_string(), exists, meta, embedded }
+    }
+
+    fn found(tc: Option<&str>, fps: Option<f64>) -> Option<Embedded> {
+        Some(Embedded::Found(peamark_core::tools::nle::sony_meta::SonyMeta { tc: tc.map(str::to_string), fps }))
+    }
+
+    /// Một clip cho mỗi cách ra được dòng log: đọc được từ sidecar, từ file, hoặc phải dùng mặc định vì từng lý do.
+    fn every_kind_of_clip() -> Vec<ClipReport> {
+        let default = || meta(timecode::DEFAULT_TIMECODE, "0", timecode::SRC_DEFAULT, timecode::SRC_UNKNOWN);
+        vec![
+            clip("D:/a/C1.MP4", true, meta("04:37:55:10", "25", "sidecar", "sidecar"), None),
+            clip(
+                "D:/a/C2.MP4",
+                true,
+                meta("12:25:30:12", "24", timecode::SRC_SONY_META, timecode::SRC_SONY_META),
+                found(Some("12:25:30:12"), Some(24.0)),
+            ),
+            clip("D:\\a\\C3.MP4", false, default(), Some(Embedded::Unreadable("Access is denied.".to_string()))),
+            clip("D:/a/C4.MP4", true, default(), Some(Embedded::NoMetadata)),
+            clip("D:/a/C5.MP4", true, default(), Some(Embedded::Unreadable("Access is denied.".to_string()))),
+            clip(
+                "D:/a/C6.MP4",
+                true,
+                meta(timecode::DEFAULT_TIMECODE, "25", "default", timecode::SRC_SONY_META),
+                found(None, Some(25.0)),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_log_has_a_header_and_one_line_per_distinct_video() {
+        let first = clip("D:/a/C1.MP4", true, meta("04:37:55:10", "25", "sidecar", "sidecar"), None);
+        let audio = clip("D:/a/voice.wav", true, meta("", "0", timecode::SRC_SKIP, timecode::SRC_UNKNOWN), None);
+        let second = clip(
+            "D:/a/C2.MP4",
+            true,
+            meta("12:25:30:12", "24", timecode::SRC_SONY_META, timecode::SRC_SONY_META),
+            found(Some("12:25:30:12"), Some(24.0)),
+        );
+        // Cùng đường dẫn xuất hiện hai lần (video và âm thanh tách ra) thì chỉ một dòng; file không phải video bị bỏ.
+        let lines = clip_log(Lang::Vi, &[first.clone(), audio.clone(), second, first]);
+        assert_eq!(
+            lines,
+            [
+                (LogKind::Header, "Timecode và fps của 2 clip video:".to_string()),
+                (
+                    LogKind::Plain,
+                    "C1.MP4 → 04:37:55:10 · 25 fps   [timecode: file sidecar XML · fps: file sidecar XML]".to_string()
+                ),
+                (
+                    LogKind::Plain,
+                    "C2.MP4 → 12:25:30:12 · 24 fps   [timecode: metadata trong file video · fps: metadata trong file video]"
+                        .to_string()
+                ),
+            ]
+        );
+        // Không có clip video nào thì không có dòng nào, kể cả đầu đề.
+        assert!(clip_log(Lang::Vi, &[]).is_empty());
+        assert!(clip_log(Lang::Vi, &[audio]).is_empty());
+    }
+
+    #[test]
+    fn a_clip_on_the_default_timecode_is_a_warning_that_says_why() {
+        let clips = every_kind_of_clip();
+        let line = |index: usize| clip_line(Lang::Vi, &clips[index]);
+        assert_eq!(
+            line(2),
+            (
+                LogKind::Warning,
+                "⚠ C3.MP4 → 01:00:00:00 (mặc định) · ? fps   [không thấy file trên máy này: D:\\a\\C3.MP4]".to_string()
+            )
+        );
+        assert_eq!(
+            line(3),
+            (
+                LogKind::Warning,
+                "⚠ C4.MP4 → 01:00:00:00 (mặc định) · ? fps   [file không có metadata Sony NonRealTimeMeta \
+                 (không phải clip Sony, hoặc đã bị xuất lại)]"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            line(4),
+            (
+                LogKind::Warning,
+                "⚠ C5.MP4 → 01:00:00:00 (mặc định) · ? fps   [không mở được file: Access is denied.]".to_string()
+            )
+        );
+        // Có metadata nhưng không có timecode: fps vẫn đọc được và hiện ra.
+        assert_eq!(
+            line(5),
+            (
+                LogKind::Warning,
+                "⚠ C6.MP4 → 01:00:00:00 (mặc định) · 25 fps   [metadata Sony không có timecode bắt đầu]".to_string()
+            )
+        );
+        // Chưa đọc file mà vẫn mặc định (không xảy ra với clip thật) thì nói như file không có metadata.
+        let unread = clip("D:/a/C7.MP4", true, meta(timecode::DEFAULT_TIMECODE, "0", "default", "unknown"), None);
+        assert_eq!(clip_line(Lang::Vi, &unread).1, why_text(Lang::Vi, "msg_nle_why_no_meta", "C7.MP4"));
+    }
+
+    /// Dòng cảnh báo của clip `name` với lý do `why_key` (không điền chỗ trống nào).
+    fn why_text(lang: Lang, why_key: &str, name: &str) -> String {
+        let args = [("tc", "01:00:00:00"), ("fps", "?"), ("name", name), ("why", tr(lang, why_key))];
+        fill(tr(lang, "msg_nle_clip_default"), &args)
+    }
+
+    #[test]
+    fn the_sources_of_each_value_get_their_own_names_and_an_unknown_fps_is_a_question_mark() {
+        // Timecode từ sidecar nhưng fps phải lấy từ file (và ngược lại); fps "0" là chưa biết.
+        let mixed = clip("D:/a/C1.MP4", true, meta("00:02:00:00", "30", "sidecar", timecode::SRC_SONY_META), None);
+        assert_eq!(
+            clip_line(Lang::Vi, &mixed),
+            (
+                LogKind::Plain,
+                "C1.MP4 → 00:02:00:00 · 30 fps   [timecode: file sidecar XML · fps: metadata trong file video]"
+                    .to_string()
+            )
+        );
+        let no_fps =
+            clip("D:/a/C2.MP4", true, meta("12:30:59:24", "0", timecode::SRC_SONY_META, timecode::SRC_UNKNOWN), None);
+        assert_eq!(
+            clip_line(Lang::Vi, &no_fps),
+            (
+                LogKind::Plain,
+                "C2.MP4 → 12:30:59:24 · ? fps   [timecode: metadata trong file video · fps: không rõ]".to_string()
+            )
+        );
+        // fps lẻ giữ nguyên chữ của `timecode_map` (29.97, không phải 30).
+        let ntsc = clip("D:/a/C3.MP4", true, meta("00:01:00:00", "29.97", "sidecar", "sidecar"), None);
+        assert!(clip_line(Lang::Vi, &ntsc).1.contains("· 29.97 fps"));
+    }
+
+    #[test]
+    fn every_language_fills_every_blank_and_reads_differently() {
+        let clips = every_kind_of_clip();
+        let mut seen = HashSet::new();
+        for lang in Lang::ALL {
+            let lines = clip_log(lang, &clips);
+            assert_eq!(lines.len(), clips.len() + 1);
+            for (kind, text) in &lines {
+                assert!(!text.contains('{') && !text.contains('}'), "{lang:?} {kind:?}: {text}");
+                assert!(!text.starts_with("msg_") && !text.starts_with("lbl_"), "thiếu khoá dịch: {text}");
+            }
+            seen.insert(lines.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>());
+        }
+        assert_eq!(seen.len(), Lang::ALL.len(), "mỗi ngôn ngữ một bản dịch riêng");
     }
 }

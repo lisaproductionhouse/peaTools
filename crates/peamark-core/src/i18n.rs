@@ -94,7 +94,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
-    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này chung thư mục, riêng bộ đuôi file) ----
+    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này mỗi tab riêng thư mục và bộ đuôi file) ----
     t!("f1_title", "Tạo danh sách file", "Create file list", "创建文件列表"),
     t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
     // Hai nút của tab Tạo list: XUẤT .TXT (nút TẠO LIST của bản Python) và SAO CHÉP (chép vào clipboard).
@@ -547,6 +547,47 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     ),
     t!("dlg_file_error", "Lỗi file", "File Error", "文件错误"),
     t!("msg_nle_save_error", "Lỗi khi lưu file: {e}", "Error saving the file: {e}", "保存文件时出错：{e}"),
+    // Log từng clip của CapCut → FCP7: timecode, fps và nguồn (hoặc lý do phải dùng mặc định).
+    t!(
+        "msg_nle_clips_header",
+        "Timecode và fps của {n} clip video:",
+        "Timecode and fps of {n} video clip(s):",
+        "{n} 个视频片段的时间码和帧率："
+    ),
+    t!(
+        "msg_nle_clip_ok",
+        "{name} → {tc} · {fps} fps   [timecode: {tc_src} · fps: {fps_src}]",
+        "{name} → {tc} · {fps} fps   [timecode: {tc_src} · fps: {fps_src}]",
+        "{name} → {tc} · {fps} fps   [时间码：{tc_src} · 帧率：{fps_src}]"
+    ),
+    t!(
+        "msg_nle_clip_default",
+        "⚠ {name} → {tc} (mặc định) · {fps} fps   [{why}]",
+        "⚠ {name} → {tc} (default) · {fps} fps   [{why}]",
+        "⚠ {name} → {tc}（默认）· {fps} fps   [{why}]"
+    ),
+    t!("lbl_nle_src_sidecar", "file sidecar XML", "sidecar XML file", "sidecar XML 文件"),
+    t!("lbl_nle_src_embedded", "metadata trong file video", "metadata inside the video file", "视频文件内的元数据"),
+    t!("lbl_nle_src_unknown", "không rõ", "unknown", "未知"),
+    t!(
+        "msg_nle_why_missing",
+        "không thấy file trên máy này: {path}",
+        "file not found on this computer: {path}",
+        "此电脑上找不到该文件：{path}"
+    ),
+    t!("msg_nle_why_unreadable", "không mở được file: {e}", "cannot open the file: {e}", "无法打开文件：{e}"),
+    t!(
+        "msg_nle_why_no_meta",
+        "file không có metadata Sony NonRealTimeMeta (không phải clip Sony, hoặc đã bị xuất lại)",
+        "the file has no Sony NonRealTimeMeta metadata (not a Sony clip, or it was re-exported)",
+        "文件中没有 Sony NonRealTimeMeta 元数据（不是 Sony 素材，或已被重新导出）"
+    ),
+    t!(
+        "msg_nle_why_no_tc",
+        "metadata Sony không có timecode bắt đầu",
+        "the Sony metadata has no start timecode",
+        "Sony 元数据中没有起始时间码"
+    ),
     t!("lbl_lr_files", "File Lightroom", "Lightroom Files", "Lightroom 文件"),
     t!("lbl_xmp_files", "File XMP", "XMP Files", "XMP 文件"),
     t!("lbl_costyle_files", "Capture One Style", "Capture One Style", "Capture One Style"),

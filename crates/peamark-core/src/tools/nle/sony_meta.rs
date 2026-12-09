@@ -28,7 +28,7 @@
 
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom},
     path::Path,
 };
 
@@ -207,19 +207,49 @@ fn walk_boxes(file: &mut File, size: u64) -> Option<SonyMeta> {
     None
 }
 
+/// Mở file và biết kích thước của nó.
+fn open(path: &Path) -> io::Result<(File, u64)> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    Ok((file, size))
+}
+
+/// Kết quả đọc metadata nhúng của một file, kèm lý do khi không có giá trị nào (để báo cho người dùng biết vì sao một clip
+/// phải dùng timecode mặc định thay vì lẳng lặng bỏ qua).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Embedded {
+    /// Có tài liệu `NonRealTimeMeta` với ít nhất một giá trị.
+    Found(SonyMeta),
+    /// Đọc được file nhưng không có tài liệu `NonRealTimeMeta` (clip không phải của Sony, hoặc đã bị xuất lại), hoặc tài
+    /// liệu không có giá trị nào.
+    NoMetadata,
+    /// Không mở được file hoặc không biết được kích thước của nó: lời của hệ điều hành (hết quyền, file đang bị khoá, đường
+    /// dẫn sai...). Các lỗi đọc giữa chừng không tách riêng: chúng cũng cho kết quả `NoMetadata`.
+    Unreadable(String),
+}
+
+/// `extractMeta(file)` kèm lý do: timecode và fps trong metadata nhúng của file video.
+pub fn inspect(path: &Path) -> Embedded {
+    let (mut file, size) = match open(path) {
+        Ok(opened) => opened,
+        Err(e) => return Embedded::Unreadable(e.to_string()),
+    };
+    match read_at(&mut file, size.saturating_sub(TAIL_BYTES), TAIL_BYTES)
+        .and_then(|tail| parse_bytes(&tail))
+        .or_else(|| walk_boxes(&mut file, size))
+    {
+        Some(meta) => Embedded::Found(meta),
+        None => Embedded::NoMetadata,
+    }
+}
+
 /// `extractMeta(file)`: timecode và fps trong metadata nhúng của file video; file không đọc được hay không có tài liệu
 /// `NonRealTimeMeta` (hoặc tài liệu không có giá trị nào) thì không có gì.
 pub fn read(path: &Path) -> SonyMeta {
-    let Ok(mut file) = File::open(path) else {
-        return SonyMeta::default();
-    };
-    let Ok(size) = file.metadata().map(|meta| meta.len()) else {
-        return SonyMeta::default();
-    };
-    read_at(&mut file, size.saturating_sub(TAIL_BYTES), TAIL_BYTES)
-        .and_then(|tail| parse_bytes(&tail))
-        .or_else(|| walk_boxes(&mut file, size))
-        .unwrap_or_default()
+    match inspect(path) {
+        Embedded::Found(meta) => meta,
+        Embedded::NoMetadata | Embedded::Unreadable(_) => SonyMeta::default(),
+    }
 }
 
 #[cfg(test)]
@@ -646,6 +676,66 @@ mod tests {
         assert_eq!(read(&path), found("00:01:00:00", 25.0));
         let (_dir, path) = file_of(&layout(MAX_BOXES - 1));
         assert_eq!(read(&path), SonyMeta::default());
+    }
+
+    // ----- file thật và lý do không có giá trị ----------------------------------------------------------------------
+
+    /// Đoạn clip thật của Sony ILCE-7C (C6410.MP4: 3840x2160 25p, 1 giây, timecode đầu 04:37:55:10): đủ các hộp của file
+    /// gốc (`ftyp`, `uuid`, `mdat` kích thước 64 bit, `moov` ba track, rồi hộp `meta` kiểu ISO với `hdlr` "nrtm" và hộp
+    /// `xml ` ở cuối file); chỉ phần dữ liệu video của `mdat` bị cắt còn 16 byte.
+    const REAL_CLIP: &[u8] = include_bytes!("../../../tests/data/ilce7c_trimmed.mp4");
+
+    /// Chỗ `mdat` của [`REAL_CLIP`]: hai hộp đứng trước nó (`ftyp` 28 byte, `uuid` 148 byte) rồi hộp 32 byte; phần còn lại
+    /// là `moov` và `meta`.
+    const REAL_CLIP_BEFORE_MDAT: usize = 28 + 148;
+    const REAL_CLIP_AFTER_MDAT: usize = REAL_CLIP_BEFORE_MDAT + 32;
+
+    #[test]
+    fn a_real_a7c_clip_gives_its_timecode_and_frame_rate() {
+        let (_dir, path) = file_of(&[REAL_CLIP.to_vec()]);
+        assert_eq!(read(&path), found("04:37:55:10", 25.0));
+        assert_eq!(inspect(&path), Embedded::Found(found("04:37:55:10", 25.0)));
+    }
+
+    #[test]
+    fn a_real_a7c_clip_with_a_large_mdat_is_read_from_its_tail() {
+        // Cùng các hộp như file gốc dài 8 MB (`mdat` lớn hơn phần đuôi 2 MiB, kích thước 64 bit): tài liệu nằm trong hộp
+        // `meta` ở cuối file nên phần đuôi có nó, còn `mdat` thì không cần đọc.
+        let tail = usize::try_from(TAIL_BYTES).unwrap();
+        let payload = 3 * tail;
+        let mut mdat = 1u32.to_be_bytes().to_vec();
+        mdat.extend_from_slice(b"mdat");
+        mdat.extend_from_slice(&((payload + 16) as u64).to_be_bytes());
+        mdat.extend_from_slice(&vec![0xA7; payload]);
+        let before = REAL_CLIP[..REAL_CLIP_BEFORE_MDAT].to_vec();
+        let after = REAL_CLIP[REAL_CLIP_AFTER_MDAT..].to_vec();
+        let (_dir, path) = file_of(&[before, mdat, after]);
+        assert_eq!(read(&path), found("04:37:55:10", 25.0));
+    }
+
+    #[test]
+    fn inspect_says_why_nothing_was_found() {
+        let dir = tempfile::tempdir().unwrap();
+        // Không mở được file: lời của hệ điều hành.
+        match inspect(&dir.path().join("khong_co.mp4")) {
+            Embedded::Unreadable(why) => assert!(!why.is_empty()),
+            other => panic!("{other:?}"),
+        }
+        // Đọc được nhưng không có tài liệu (clip không phải của Sony), và file rỗng.
+        let (_dir, path) = file_of(&[ftyp(), mdat(1000)]);
+        assert_eq!(inspect(&path), Embedded::NoMetadata);
+        let (_dir, path) = file_of(&[]);
+        assert_eq!(inspect(&path), Embedded::NoMetadata);
+        // Có chuỗi đánh dấu nhưng không có giá trị nào: cũng là không có metadata.
+        let (_dir, path) = file_of(&[ftyp(), mdat(100), b"<NonRealTimeMeta/>".to_vec()]);
+        assert_eq!(inspect(&path), Embedded::NoMetadata);
+        // Có tài liệu, nằm ở cuối file hoặc phải duyệt hộp mới thấy.
+        let (_dir, path) = file_of(&[ftyp(), mdat(100), nrt("25", "25p").into_bytes()]);
+        assert_eq!(inspect(&path), Embedded::Found(found("00:01:00:00", 25.0)));
+        let tail = usize::try_from(TAIL_BYTES).unwrap();
+        let udta = mp4_box(b"udta", &uuid_box(&nrt("30", "29.97p")));
+        let (_dir, path) = file_of(&[ftyp(), mp4_box(b"moov", &udta), mdat(tail + 5000)]);
+        assert_eq!(inspect(&path), Embedded::Found(found("00:01:00:00", 30.0)));
     }
 
     #[test]

@@ -11,7 +11,12 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use super::{os_error_text, relink::Relink, timecode};
+use super::{
+    os_error_text,
+    relink::Relink,
+    sony_meta::Embedded,
+    timecode::{self, MediaMeta},
+};
 use crate::{
     pycompat,
     tools::{
@@ -176,13 +181,31 @@ pub struct Settings<'a> {
     pub df_ndf: &'a str,
 }
 
+/// Điều đọc được cho một vật liệu có đường dẫn media, để báo cho người dùng biết timecode và fps của từng clip từ đâu ra
+/// (không gửi lên server: server chỉ nhận [`MediaMeta`] trong `timecode_map`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipReport {
+    /// Tên file: phần sau dấu `\` hoặc `/` cuối của đường dẫn đã dùng để đọc.
+    pub name: String,
+    /// Đường dẫn đã dùng để đọc (`resolved_path` gửi lên server).
+    pub path: String,
+    /// Có file thật ở đường dẫn đó trên máy này không.
+    pub exists: bool,
+    /// Mục của `timecode_map` gửi lên server.
+    pub meta: MediaMeta,
+    /// Kết quả đọc metadata nhúng trong file; `None` nếu không phải đọc (không phải video, hoặc sidecar đã đủ).
+    pub embedded: Option<Embedded>,
+}
+
 /// Kết quả chuẩn bị gửi một project CapCut.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Prepared {
     /// `file_data`: `json.dumps({meta, content, timecode_map, settings})`.
     pub payload: String,
     /// Tên project đã làm sạch, dùng đặt tên file XML kết quả (`temp_proj_name`).
     pub project_name: String,
+    /// Timecode và fps tìm được cho từng vật liệu có đường dẫn media, theo thứ tự trong project.
+    pub clips: Vec<ClipReport>,
 }
 
 /// Hàm hỏi người dùng khi cần relink: `(tên file, đường dẫn gốc)` -> file đã chọn.
@@ -209,6 +232,7 @@ pub fn prepare(
     let materials = materials.as_object().ok_or_else(|| attribute_error(materials))?;
 
     let mut timecode_map = Map::new();
+    let mut clips = Vec::new();
     for material in all_materials(materials)? {
         let material = material.as_object().ok_or_else(|| attribute_error(material))?;
         // `m.get("id") or m.get("material_id")`: giá trị đầu tiên "đúng", không có thì giá trị của khoá thứ hai.
@@ -220,20 +244,29 @@ pub fn prepare(
             continue;
         };
         let mut resolved = if relink { memory.find(&original, |name, path| ask(name, path)) } else { original.clone() };
-        if !Path::new(&resolved).is_file() {
+        let exists = Path::new(&resolved).is_file();
+        if !exists {
             resolved = original;
         }
-        let info = timecode::resolve_media_meta(&resolved);
+        let info = timecode::resolve_media(&resolved);
+        let meta = info.meta;
         timecode_map.insert(
             map_key(&id)?,
             json!({
-                "tc": info.tc,
-                "fps": info.fps,
+                "tc": meta.tc,
+                "fps": meta.fps,
                 "resolved_path": resolved,
-                "src_tc": info.src_tc,
-                "src_fps": info.src_fps,
+                "src_tc": meta.src_tc,
+                "src_fps": meta.src_fps,
             }),
         );
+        clips.push(ClipReport {
+            name: pathutil::basename_nt(&resolved).to_string(),
+            path: resolved,
+            exists,
+            meta,
+            embedded: info.embedded,
+        });
     }
 
     let payload = json!({
@@ -242,7 +275,7 @@ pub fn prepare(
         "timecode_map": timecode_map,
         "settings": {"fps": settings.fps, "df_ndf": settings.df_ndf},
     });
-    Ok(Prepared { payload: pycompat::json_dumps(&payload), project_name })
+    Ok(Prepared { payload: pycompat::json_dumps(&payload), project_name, clips })
 }
 
 #[cfg(test)]
@@ -668,5 +701,131 @@ mod tests {
         fs::write(project.path().join(META_FILE), "[1]").unwrap();
         fs::write(project.path().join(CONTENT_FILE), "{}").unwrap();
         assert_eq!(run(&mut memory), Err("'list' object has no attribute 'get'".to_string()));
+    }
+
+    // ----- báo cáo từng clip (cho log của ứng dụng, không gửi lên server) ----------------------------------------------
+
+    #[test]
+    fn the_report_lists_each_material_with_a_path_and_what_was_found_for_it() {
+        let fx = fixture();
+        let sidecar_clip = folder_text(&fx.media);
+        // Clip có metadata nhúng, clip không có gì, file mất (đường dẫn kiểu Windows), audio.
+        let files = tempfile::tempdir().unwrap();
+        let doc = r#"<NonRealTimeMeta><LtcChangeTable tcFps="25"><LtcChange value="12302512" status="increment"/></LtcChangeTable></NonRealTimeMeta>"#;
+        let embedded = files.path().join("C0007.MP4");
+        fs::write(&embedded, [b"\0\0\0\x08free".as_slice(), doc.as_bytes()].concat()).unwrap();
+        let plain = files.path().join("C0008.MOV");
+        fs::write(&plain, "không có tài liệu").unwrap();
+        let (embedded, plain) = (folder_text(&embedded), folder_text(&plain));
+
+        let (project, folder) = project_dir();
+        let content = json!({"materials": {
+            "videos": [
+                {"id": "v1", "path": sidecar_clip},
+                {"id": "v2", "path": embedded},
+                {"id": "v3", "path": plain},
+                {"id": "v4", "path": "C:\\Gone\\C0009.MP4"},
+                {"id": "v5", "type": "photo"},
+            ],
+            "audios": [{"id": "a1", "path": "/không/có/voice.wav"}],
+        }});
+        write_project(project.path(), &json!({}), &content);
+        let mut memory = Relink::new();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
+
+        let names: Vec<&str> = prepared.clips.iter().map(|clip| clip.name.as_str()).collect();
+        assert_eq!(names, ["C0001.MP4", "C0007.MP4", "C0008.MOV", "C0009.MP4", "voice.wav"]);
+        let found = |tc: &str, fps: f64| {
+            Some(Embedded::Found(super::super::sony_meta::SonyMeta { tc: Some(tc.to_string()), fps: Some(fps) }))
+        };
+        let [first, second, third, fourth, audio] = &prepared.clips[..] else { panic!("{:?}", prepared.clips) };
+        // Sidecar đủ cả hai giá trị: file không phải đọc.
+        assert_eq!((first.path.as_str(), first.exists, &first.embedded), (sidecar_clip.as_str(), true, &None));
+        assert_eq!(first.meta.src_tc, "sidecar");
+        // Metadata nhúng.
+        assert_eq!((second.path.as_str(), second.exists), (embedded.as_str(), true));
+        assert_eq!((second.meta.tc.as_str(), second.meta.src_tc), ("12:25:30:12", "sony_metadata_extractor"));
+        assert_eq!(second.embedded, found("12:25:30:12", 25.0));
+        // File có thật nhưng không có metadata của Sony.
+        assert_eq!((third.exists, third.meta.src_tc, &third.embedded), (true, "default", &Some(Embedded::NoMetadata)));
+        // File mất: đường dẫn gốc giữ nguyên, tên lấy sau dấu `\`, file không mở được.
+        assert_eq!(
+            (fourth.path.as_str(), fourth.exists, fourth.meta.src_tc),
+            ("C:\\Gone\\C0009.MP4", false, "default")
+        );
+        assert!(
+            matches!(&fourth.embedded, Some(Embedded::Unreadable(why)) if !why.is_empty()),
+            "{:?}",
+            fourth.embedded
+        );
+        // Audio: không phải video nên không đọc.
+        assert_eq!((audio.exists, audio.meta.src_tc, &audio.embedded), (false, "skip", &None));
+
+        // Báo cáo và bảng gửi server cùng một nguồn: mọi giá trị trùng nhau.
+        let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
+        for (id, clip) in [("v1", first), ("v2", second), ("v3", third), ("v4", fourth), ("a1", audio)] {
+            let entry = &payload["timecode_map"][id];
+            let sent = (entry["tc"].as_str(), entry["fps"].as_str(), entry["resolved_path"].as_str());
+            assert_eq!(
+                sent,
+                (Some(clip.meta.tc.as_str()), Some(clip.meta.fps.as_str()), Some(clip.path.as_str())),
+                "{id}"
+            );
+            assert_eq!(
+                (entry["src_tc"].as_str(), entry["src_fps"].as_str()),
+                (Some(clip.meta.src_tc), Some(clip.meta.src_fps))
+            );
+        }
+    }
+
+    #[test]
+    fn a_relinked_clip_is_reported_at_its_new_path() {
+        let fx = fixture();
+        let media = folder_text(&fx.media);
+        let (project, folder) = project_dir();
+        let content = json!({"materials": {"videos": [{"id": "v1", "path": "C:/Old/C0001.MP4"}]}});
+        write_project(project.path(), &json!({}), &content);
+        let mut memory = Relink::new();
+        let mut pick = |_: &str, _: &str| Some(media.clone());
+        let prepared = prepare(&folder, true, &mut memory, &mut pick, SETTINGS).unwrap();
+        let [clip] = &prepared.clips[..] else { panic!("{:?}", prepared.clips) };
+        assert_eq!((clip.path.as_str(), clip.exists, clip.name.as_str()), (media.as_str(), true, "C0001.MP4"));
+        assert_eq!(clip.meta.src_tc, "sidecar");
+    }
+
+    /// Đoạn clip thật của Sony ILCE-7C (C6410.MP4, timecode đầu 04:37:55:10 ở 25 fps) và file sidecar `C6410M01.XML` của nó;
+    /// xem `sony_meta` về cách đoạn clip được cắt từ file gốc.
+    const REAL_CLIP: &[u8] = include_bytes!("../../../tests/data/ilce7c_trimmed.mp4");
+    const REAL_SIDECAR: &[u8] = include_bytes!("../../../tests/data/C6410M01.XML");
+
+    #[test]
+    fn a_real_sony_clip_is_sent_with_the_same_values_with_and_without_its_sidecar() {
+        // Cùng một clip thật: một bản có file XML cạnh nó, một bản đứng một mình (không có sidecar).
+        let media = tempfile::tempdir().unwrap();
+        let (with, alone) = (media.path().join("with"), media.path().join("alone"));
+        fs::create_dir(&with).unwrap();
+        fs::create_dir(&alone).unwrap();
+        fs::write(with.join("C6410.MP4"), REAL_CLIP).unwrap();
+        fs::write(with.join("C6410M01.XML"), REAL_SIDECAR).unwrap();
+        fs::write(alone.join("C6410.MP4"), REAL_CLIP).unwrap();
+        let (with, alone) = (folder_text(&with.join("C6410.MP4")), folder_text(&alone.join("C6410.MP4")));
+
+        let (project, folder) = project_dir();
+        let content = json!({"materials": {"videos": [{"id": "with", "path": with}, {"id": "alone", "path": alone}]}});
+        write_project(project.path(), &json!({}), &content);
+        let mut memory = Relink::new();
+        let prepared = prepare(&folder, false, &mut memory, &mut never_ask, SETTINGS).unwrap();
+        let payload: Value = serde_json::from_str(&prepared.payload).unwrap();
+        let map = &payload["timecode_map"];
+
+        assert_eq!(
+            map["with"],
+            json!({"tc": "04:37:55:10", "fps": "25", "resolved_path": with, "src_tc": "sidecar", "src_fps": "sidecar"})
+        );
+        assert_eq!(
+            map["alone"],
+            json!({"tc": "04:37:55:10", "fps": "25", "resolved_path": alone,
+                   "src_tc": "sony_metadata_extractor", "src_fps": "sony_metadata_extractor"})
+        );
     }
 }

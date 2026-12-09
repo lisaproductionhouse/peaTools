@@ -105,6 +105,7 @@ fn styled(line: &LogLine, pal: &Palette, uniform: bool) -> RichText {
         LogKind::Hint => text.font(font(LOG_FONT_SIZE)).color(pal.text_dim).italics(),
         LogKind::Total => text.font(font_bold(size(14.5))).color(pal.success),
         LogKind::Success => text.font(font(LOG_FONT_SIZE)).color(pal.success),
+        LogKind::Warning => text.font(font(LOG_FONT_SIZE)).color(pal.warning),
         LogKind::Error => text.font(font(LOG_FONT_SIZE)).color(pal.danger),
     }
 }
