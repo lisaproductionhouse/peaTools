@@ -68,8 +68,8 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("tab_clean", "Dọn dẹp", "Clean Up", "清理"),
     t!("tab_list", "Tạo list", "Create List", "创建列表"),
     t!("tab_tools", "Lọc file", "Filter", "过滤"),
-    t!("tab_lr_c1", "LR → C1", "LR → C1", "LR → C1"),
-    t!("tab_c1_xmp", "C1 → XMP", "C1 → XMP", "C1 → XMP"),
+    t!("tab_preset", "Preset", "Preset", "预设"),
+    t!("tab_c1_xmp", "C1 → XMP Mix", "C1 → XMP Mix", "C1 → XMP Mix"),
     t!("tab_nle", "NLE Convert", "NLE Convert", "NLE 转换"),
     t!("tab_about", "Cài đặt", "Settings", "设置"),
     // ---- Tab Dung lượng ----
@@ -126,20 +126,12 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_sync_folder", "📁 THEO THƯ MỤC", "📁 BY FOLDER", "📁 按文件夹"),
     t!("btn_sync_img", "📸 TỰ ĐỘNG QUÉT", "📸 AUTO SCAN", "📸 按图像"),
     t!("btn_sync_txt", "📄 THEO TXT", "📄 BY TXT", "📄 按 TXT"),
-    // ---- Tab LR -> C1 ----
-    t!(
-        "lbl_lr_title",
-        "Chuyển đổi Preset Lightroom,Photoshop sang Capture One",
-        "Lightroom Preset to Capture One Converter",
-        "Lightroom 到 Capture One 转换器"
-    ),
-    t!(
-        "lbl_lr_hint",
-        "* Tự động nhận diện XMP và LRTemplate",
-        "* Auto-detects XMP and LRTemplate",
-        "* 自动检测 XMP 和 LRTemplate"
-    ),
+    // ---- Tab Preset (LR → C1, C1 → C1, LR → LR) ----
     t!("btn_convert_lr", "CHUYỂN ĐỔI", "⚡ CONVERT NOW", "⚡ 立即转换"),
+    t!("mode_preset_lrc1", "LR → C1", "LR → C1", "LR → C1"),
+    t!("mode_preset_c1c1", "C1 → C1", "C1 → C1", "C1 → C1"),
+    t!("mode_preset_lrlr", "LR → LR", "LR → LR", "LR → LR"),
+    t!("lbl_preset_folder", "📁 Thư mục nguồn:", "📁 Source folder:", "📁 源文件夹:"),
     // ---- Tab C1 -> XMP ----
     t!(
         "lbl_c1x_title",
@@ -156,9 +148,6 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("lbl_c1x_folder", "📁 Thư mục:", "📁 Folder:", "📁 文件夹:"),
     t!("lbl_c1x_template", "📄 Template:", "📄 Template:", "📄 模板:"),
     t!("lbl_c1x_mode", "Chế độ:", "Mode:", "模式:"),
-    t!("mode_c1x_c1lr", "C1 → LR", "C1 → LR", "C1 → LR"),
-    t!("mode_c1x_c1c1", "C1 → C1", "C1 → C1", "C1 → C1"),
-    t!("mode_c1x_lrlr", "LR → LR", "LR → LR", "LR → LR"),
     t!(
         "lbl_c1x_options",
         "3. Thông số đồng bộ & Bù trừ (+/-):",
@@ -180,6 +169,12 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "Vui lòng chọn đủ thư mục và file cần thiết hợp lệ!",
         "Please select all required valid folders/files!",
         "请选择所有必需的有效文件夹/文件！"
+    ),
+    t!(
+        "msg_preset_invalid_folder",
+        "Vui lòng chọn thư mục nguồn hợp lệ!",
+        "Please select a valid source folder!",
+        "请选择有效的源文件夹！"
     ),
     t!(
         "msg_c1x_no_cos",
@@ -516,7 +511,6 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "Invalid value in the {field} box: \"{text}\"",
         "{field} 输入框的值无效：\"{text}\""
     ),
-    t!("msg_lr_saved", "Đã lưu tại:\n{path}", "Saved to:\n{path}", "已保存到：\n{path}"),
     t!(
         "msg_lr_unsaved",
         "Đã chuyển đổi và trừ phí, nhưng chưa lưu file kết quả.",
@@ -524,6 +518,19 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "已转换并扣费，但结果文件尚未保存。"
     ),
     t!("btn_lr_save_again", "LƯU LẠI KẾT QUẢ", "SAVE THE RESULT", "保存结果"),
+    t!(
+        "msg_preset_item_backup",
+        "✅ {src}  ->  {dst}  (đã sao lưu file .costyle cũ)",
+        "✅ {src}  ->  {dst}  (the previous .costyle was backed up)",
+        "✅ {src}  ->  {dst}  （已备份旧的 .costyle）"
+    ),
+    t!(
+        "msg_preset_aborted",
+        "Đã dừng sau {done}/{total} file vì lỗi: {e}",
+        "Stopped after {done}/{total} file(s) because of an error: {e}",
+        "出错，已在处理 {done}/{total} 个文件后停止：{e}"
+    ),
+    t!("msg_preset_saved_again", "Đã lưu lại {n} file.", "Saved {n} file(s).", "已重新保存 {n} 个文件。"),
     // ---- Bổ sung bản Rust: NLE Convert ----
     t!("title_pick_capcut", "Chọn thư mục Project CapCut", "Select CapCut Project Folder", "选择 CapCut 项目文件夹"),
     t!(
@@ -588,26 +595,30 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "the Sony metadata has no start timecode",
         "Sony 元数据中没有起始时间码"
     ),
-    t!("lbl_lr_files", "File Lightroom", "Lightroom Files", "Lightroom 文件"),
     t!("lbl_xmp_files", "File XMP", "XMP Files", "XMP 文件"),
-    t!("lbl_costyle_files", "Capture One Style", "Capture One Style", "Capture One Style"),
     t!("lbl_all_files", "Tất cả file", "All files", "所有文件"),
     t!("btn_browse_file", "Chọn file", "Select file", "选择文件"),
     t!("lbl_c1x_params", "Thông số đồng bộ & bù trừ (+/-)", "Sync parameters & offsets (+/-)", "同步参数与补偿 (+/-)"),
     t!(
-        "lbl_c1x_mode_c1lr",
-        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn. File .xmp trùng tên có sẵn được sao lưu vào thư mục backup_... trong đó.",
-        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose. Existing .xmp files with the same name are backed up to a backup_... subfolder first.",
-        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。已存在的同名 .xmp 文件会先备份到其中的 backup_... 子文件夹。"
+        "lbl_c1x_flow",
+        "Lấy thông số từ các file .cos trong thư mục, cộng bù trừ rồi ghi vào bản sao của file XMP mẫu: mỗi file .cos ra một file .xmp mới trong thư mục bạn chọn. File .xmp trùng tên có sẵn được sao lưu vào thư mục backup_... trong đó.",
+        "Takes the settings from the .cos files in the folder, adds your offsets and writes them into a copy of the template XMP: each .cos file produces a new .xmp in the folder you choose. Existing .xmp files with the same name are backed up to a backup_... subfolder first.",
+        "从文件夹中的 .cos 文件读取参数，加上补偿后写入 XMP 模板的副本：每个 .cos 文件在您选择的文件夹中生成一个新的 .xmp。已存在的同名 .xmp 文件会先备份到其中的 backup_... 子文件夹。"
     ),
     t!(
-        "lbl_c1x_mode_c1c1",
+        "lbl_preset_lrc1",
+        "Chuyển các file preset Lightroom (.xmp, .lrtemplate) trong thư mục thành style Capture One (.costyle), lưu ngay trong thư mục đó. Mỗi file được máy chủ chuyển và trừ phí riêng; file .costyle trùng tên có sẵn được sao lưu vào thư mục backup_... trong đó.",
+        "Converts the Lightroom preset files (.xmp, .lrtemplate) in the folder into Capture One styles (.costyle), saved in that same folder. The server converts and bills each file separately; an existing .costyle with the same name is backed up to a backup_... subfolder first.",
+        "将文件夹中的 Lightroom 预设文件（.xmp、.lrtemplate）转换为 Capture One 样式（.costyle），并保存在同一文件夹中。服务器逐个文件转换并分别计费；已存在的同名 .costyle 会先备份到其中的 backup_... 子文件夹。"
+    ),
+    t!(
+        "lbl_preset_c1c1",
         "Chỉnh trực tiếp các file .cos trong thư mục. Bản gốc được sao lưu vào thư mục backup_... nằm trong đó.",
         "Edits the .cos files in the folder in place. Originals are backed up to a backup_... subfolder.",
         "直接修改文件夹中的 .cos 文件。原文件会备份到其中的 backup_... 子文件夹。"
     ),
     t!(
-        "lbl_c1x_mode_lrlr",
+        "lbl_preset_lrlr",
         "Chỉnh trực tiếp các file .xmp trong thư mục. Bản gốc được sao lưu vào thư mục backup_... nằm trong đó.",
         "Edits the .xmp files in the folder in place. Originals are backed up to a backup_... subfolder.",
         "直接修改文件夹中的 .xmp 文件。原文件会备份到其中的 backup_... 子文件夹。"
@@ -725,16 +736,28 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "tt_btn_c1x_convert",
-        "Xử lý từng file trong thư mục và đồng bộ thông số vào file XMP (White Balance của C1 → LR do máy chủ tính)",
-        "Process each file in the folder and sync the settings into the XMP (White Balance in C1 → LR is computed by the server)",
-        "处理文件夹中的每个文件并将参数同步到 XMP（C1 → LR 的白平衡由服务器计算）"
+        "Xử lý từng file .cos trong thư mục và ghi vào bản sao của XMP mẫu (White Balance do máy chủ tính, phí tính 1 lần/lô)",
+        "Process each .cos file in the folder and write it into a copy of the template XMP (White Balance is computed by the server, billed once per batch)",
+        "处理文件夹中的每个 .cos 文件并写入 XMP 模板的副本（白平衡由服务器计算，每批仅收费一次）"
+    ),
+    t!(
+        "tt_btn_preset_lrc1",
+        "Chuyển từng file Lightroom trong thư mục sang .costyle (máy chủ xử lý và trừ phí từng file)",
+        "Convert each Lightroom file in the folder to .costyle (the server processes and bills each file)",
+        "将文件夹中的每个 Lightroom 文件转换为 .costyle（由服务器处理并逐个文件计费）"
+    ),
+    t!(
+        "tt_btn_preset_inplace",
+        "Cộng bù trừ vào từng file trong thư mục (bản gốc được sao lưu trước, phí tính 1 lần/lô)",
+        "Apply the offsets to each file in the folder (originals are backed up first, billed once per batch)",
+        "将补偿应用到文件夹中的每个文件（先备份原文件，每批仅收费一次）"
     ),
     t!("tt_chk_c1x_saturation", "Saturation — độ bão hoà màu", "Saturation — color intensity", "饱和度 — 颜色浓度"),
     t!(
         "tt_chk_c1x_rotation",
-        "Chép góc xoay ảnh trong .cos sang tiff:Orientation của XMP mẫu (chỉ chế độ C1 → LR, XMP mẫu phải có thuộc tính này)",
-        "Copy the image rotation in the .cos into tiff:Orientation of the XMP template (C1 → LR only, the template must have that attribute)",
-        "将 .cos 中的图像旋转角度复制到 XMP 模板的 tiff:Orientation（仅 C1 → LR，模板必须包含该属性）"
+        "Chép góc xoay ảnh trong .cos sang tiff:Orientation của XMP mẫu (XMP mẫu phải có thuộc tính này)",
+        "Copy the image rotation in the .cos into tiff:Orientation of the XMP template (the template must have that attribute)",
+        "将 .cos 中的图像旋转角度复制到 XMP 模板的 tiff:Orientation（模板必须包含该属性）"
     ),
     // ---- Gợi ý của từng tab (trước đây là `bind_notebook_tooltips`) ----
     t!(
@@ -774,16 +797,16 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "基于修饰图像的智能 RAW 过滤"
     ),
     t!(
-        "tt_tab_lr_c1",
-        "Chuyển Preset Lightroom sang Capture One",
-        "Convert project from Lightroom to Capture One",
-        "将项目从 Lightroom 转换为 Capture One"
+        "tt_tab_preset",
+        "Chuyển đổi hàng loạt các file preset trong một thư mục: LR → C1, C1 → C1, LR → LR",
+        "Batch-convert the preset files in a folder: LR → C1, C1 → C1, LR → LR",
+        "批量转换文件夹中的预设文件：LR → C1、C1 → C1、LR → LR"
     ),
     t!(
         "tt_tab_c1_xmp",
-        "Đồng bộ thông số Capture One (.cos) sang file XMP Lightroom",
-        "Sync Capture One (.cos) settings into a Lightroom XMP file",
-        "将 Capture One (.cos) 参数同步到 Lightroom XMP 文件"
+        "Lấy thông số từ .cos, cộng bù trừ rồi ghi vào bản sao của file XMP mẫu",
+        "Take the settings from .cos files, add your offsets and write them into a copy of the template XMP",
+        "从 .cos 文件读取参数，加上补偿后写入 XMP 模板的副本"
     ),
     t!(
         "tt_tab_nle",

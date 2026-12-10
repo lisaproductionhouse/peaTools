@@ -5,7 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex},
@@ -49,6 +49,9 @@ struct Script {
     /// Phản hồi của `lr_xmp_to_c1.php` và `c1_to_xmp.php`. Hai endpoint này trừ phí ngay trong request chuyển đổi (không
     /// có `deduct_balance.php`) nên phản hồi mang theo số dư mới.
     lr_convert: String,
+    /// Tab Preset gửi từng file Lightroom của cả thư mục thành một request riêng: file nào có tên (trường `filename` của
+    /// request) trong bảng này thì nhận phản hồi riêng, các file còn lại nhận `lr_convert`.
+    lr_by_file: HashMap<String, String>,
     c1x_convert: String,
     /// Phản hồi của `capcut_to_fcp7.php` và `fcp7_to_capcut.php` (hai chiều của NLE Convert, cũng trừ phí ngay trong
     /// request chuyển đổi).
@@ -132,6 +135,7 @@ impl Default for Script {
             deduct_status: 200,
             log_usage: r#"{"status": "success"}"#.to_string(),
             lr_convert: ok_lr("<costyle/>", 11, 1),
+            lr_by_file: HashMap::new(),
             c1x_convert: ok_batch(json!([]), 11, 1),
             capcut_to_fcp7: ok_nle("<xmeml/>", 7, 5),
             fcp7_to_capcut: ok_nle(r#"{"draft_content": {}, "draft_meta_info": {}}"#, 7, 5),
@@ -152,7 +156,10 @@ fn start_server(script: &Arc<Mutex<Script>>) -> MockServer {
             ("GET", "/banner.png") => Reply::bytes(200, "image/png", s.image),
             ("POST", "/deduct_balance.php") => Reply::json(s.deduct_status, &s.deduct),
             ("POST", "/log_usage.php") => Reply::json(200, &s.log_usage),
-            ("POST", "/lr_xmp_to_c1.php") => Reply::json(200, &s.lr_convert),
+            ("POST", "/lr_xmp_to_c1.php") => {
+                let by_name = field_opt(rec, "filename").and_then(|name| s.lr_by_file.get(&name));
+                Reply::json(200, by_name.unwrap_or(&s.lr_convert))
+            }
             ("POST", "/c1_to_xmp.php") => Reply::json(200, &s.c1x_convert),
             ("POST", "/capcut_to_fcp7.php") => Reply::json(200, &s.capcut_to_fcp7),
             ("POST", "/fcp7_to_capcut.php") => Reply::json(200, &s.fcp7_to_capcut),
@@ -163,6 +170,43 @@ fn start_server(script: &Arc<Mutex<Script>>) -> MockServer {
 
 fn paths(reqs: &[Recorded]) -> Vec<String> {
     reqs.iter().map(|r| format!("{} {}", r.method, r.path)).collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(b) => {
+                        out.push(b);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Giá trị của một trường trong thân form-urlencoded của request, `None` nếu request không có trường đó.
+fn field_opt(req: &Recorded, name: &str) -> Option<String> {
+    req.body.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        (percent_decode(k) == name).then(|| percent_decode(v))
+    })
+}
+
+/// Như `field_opt` nhưng thiếu trường là lỗi của test.
+fn field(req: &Recorded, name: &str) -> String {
+    field_opt(req, name).unwrap_or_else(|| panic!("thiếu trường {name} trong {:?}", req.body))
 }
 
 // ----- Khung chạy app --------------------------------------------------------------------------------------------
@@ -1257,14 +1301,23 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
             ],
             &["tt_btn_toggle"],
         ),
-        Page::LrC1 => (&["lbl_lr_title", "lbl_lr_hint", "btn_convert_lr"], &[]),
-        Page::C1Xmp => (
+        // Mặc định là LR → C1: thanh chọn chế độ, mô tả của chế độ, ô thư mục nguồn và nút chuyển đổi (chưa có thông số).
+        Page::Preset => (
             &[
                 "lbl_c1x_mode",
-                "mode_c1x_c1lr",
-                "mode_c1x_c1c1",
-                "mode_c1x_lrlr",
-                "lbl_c1x_mode_c1lr",
+                "mode_preset_lrc1",
+                "mode_preset_c1c1",
+                "mode_preset_lrlr",
+                "lbl_preset_lrc1",
+                "lbl_preset_folder",
+                "btn_convert_lr",
+            ],
+            &[],
+        ),
+        // Một luồng duy nhất (không có thanh chọn chế độ): thư mục `.cos`, file XMP mẫu, thông số và Rotation.
+        Page::C1Xmp => (
+            &[
+                "lbl_c1x_flow",
                 "lbl_c1x_folder",
                 "lbl_c1x_template",
                 "lbl_c1x_params",
@@ -1291,9 +1344,16 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     }
     // Tách tab là tách thật: phần của trang kia không được lọt sang đây (kể cả kiểu ngăn cách và hai nút xuất danh sách,
     // không có trên trang Lọc file).
+    // Tab Preset (mặc định LR → C1) không có file XMP mẫu, thông số hay Rotation; tab C1 → XMP Mix không có thanh chọn chế độ,
+    // ô thư mục nguồn của Preset hay nút CHUYỂN ĐỔI của LR → C1.
+    const PRESET_FOREIGN: [&str; 5] =
+        ["lbl_c1x_template", "lbl_c1x_params", "chk_c1x_exposure", "chk_c1x_rotation", "btn_c1x_convert"];
+    const MIX_FOREIGN: [&str; 3] = ["lbl_c1x_mode", "lbl_preset_folder", "btn_convert_lr"];
     let foreign: &[&str] = match page {
         Page::BuildList => &FILTER_ONLY,
         Page::Filter => &LIST_ONLY,
+        Page::Preset => &PRESET_FOREIGN,
+        Page::C1Xmp => &MIX_FOREIGN,
         _ => &[],
     };
     for key in foreign {

@@ -1,13 +1,17 @@
-//! Tab LR → C1 và C1 → XMP (`_build_tab_lr_c1`, `_build_tab_c1_xmp`), tách khỏi giao diện.
+//! Hai tab chuyển đổi preset: Preset và C1 → XMP Mix (`_build_tab_lr_c1`, `_build_tab_c1_xmp`), tách khỏi giao diện.
 //!
-//! LR → C1 không tự tính gì: app đọc file, gói gửi server (`lr_xmp_to_c1.php`) rồi ghi kết quả ra đĩa. Server trừ phí
-//! NGAY trong request chuyển đổi (không gọi `deduct_balance.php`) và trả số dư mới trong phản hồi.
+//! - Tab Preset có ba chế độ (`PresetMode`), cả ba chỉ cần chọn thư mục nguồn: LR → C1, C1 → C1 và LR → LR.
+//! - Tab C1 → XMP Mix chỉ có một luồng: lấy thông số từ `.cos`, cộng bù trừ rồi ghi vào bản sao của file XMP mẫu.
 //!
-//! C1 → XMP tính ngay trên máy: lõi đọc/sửa `.xmp`/`.cos` ở `preset`, cách áp ô tick và bù trừ ở `c1sync`. Ở đây là các
-//! kiểu dùng chung (chế độ, ô tick, ô bù trừ), đóng gói lô gửi `c1_to_xmp.php`, đọc phản hồi và ghi kết quả ra đĩa. Server
-//! chỉ còn được hỏi White Balance của chế độ C1 → LR (quy đổi vector → Temperature/Tint nằm ở server), và khi đó vẫn trừ
-//! phí NGAY trong request đó; mọi trường hợp khác trừ phí qua `deduct_balance.php` như các công cụ chạy trên máy. Việc gọi
-//! mạng nằm ở `service`.
+//! LR → C1 không tự tính gì: app đọc từng file Lightroom trong thư mục, gói gửi server (`lr_xmp_to_c1.php`) rồi ghi kết
+//! quả `.costyle` ngay cạnh file nguồn. Server trừ phí NGAY trong từng request chuyển đổi (không gọi
+//! `deduct_balance.php`) và trả số dư mới trong phản hồi.
+//!
+//! Phần còn lại tính ngay trên máy: lõi đọc/sửa `.xmp`/`.cos` ở `preset`, cách áp ô tick và bù trừ ở `c1sync`. Ở đây là các
+//! kiểu dùng chung (kiểu xử lý lô `C1Mode`, ô tick, ô bù trừ), đóng gói lô gửi `c1_to_xmp.php`, đọc phản hồi và ghi kết
+//! quả ra đĩa. Server chỉ còn được hỏi White Balance của luồng C1 → XMP Mix (quy đổi vector → Temperature/Tint nằm ở
+//! server), và khi đó vẫn trừ phí NGAY trong request đó; mọi trường hợp khác trừ phí qua `deduct_balance.php` như các
+//! công cụ chạy trên máy. Việc gọi mạng nằm ở `service`.
 
 use std::{
     collections::HashSet,
@@ -22,10 +26,12 @@ use super::{pathutil, preset::PresetError, pytext};
 use crate::{pycompat, session::Deduction};
 
 // ---------------------------------------------------------------------------------------------------------------
-// Chế độ và tuỳ chọn của tab C1 → XMP
+// Chế độ và tuỳ chọn của hai tab
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Ba chế độ của tab C1 → XMP (`c1x_mode_var`).
+/// Ba kiểu xử lý lô `.cos`/`.xmp` (`c1x_mode_var` của bản Python). Người dùng không chọn kiểu này trực tiếp nữa: tab
+/// C1 → XMP Mix luôn chạy `C1ToLr`, còn hai kiểu sửa tại chỗ là chế độ C1 → C1 và LR → LR của tab Preset (xem
+/// [`PresetMode::batch_mode`]).
 ///
 /// - `C1ToLr`: cần một file XMP mẫu, xuất file `.xmp` mới ra thư mục do người dùng chọn.
 /// - `C1ToC1`: chỉnh thẳng trong các file `.cos`; bản gốc được sao lưu rồi file mới ghi đè đúng chỗ cũ.
@@ -47,15 +53,6 @@ impl C1Mode {
             C1Mode::C1ToLr => "c1_to_lr",
             C1Mode::C1ToC1 => "c1_to_c1",
             C1Mode::LrToLr => "lr_to_lr",
-        }
-    }
-
-    /// Khoá i18n của nút chọn chế độ.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            C1Mode::C1ToLr => "mode_c1x_c1lr",
-            C1Mode::C1ToC1 => "mode_c1x_c1c1",
-            C1Mode::LrToLr => "mode_c1x_lrlr",
         }
     }
 
@@ -88,6 +85,76 @@ impl C1Mode {
     /// chỗ khoá ô Rotation (và bỏ tick).
     pub fn rotation_locked(self) -> bool {
         self != C1Mode::C1ToLr
+    }
+}
+
+/// Ba chế độ của tab Preset. Cả ba chỉ cần chọn thư mục nguồn (không dùng file XMP mẫu, không hỏi thư mục xuất).
+///
+/// - `LrToC1`: chuyển các file preset Lightroom (`.xmp`, `.lrtemplate`) trong thư mục thành style Capture One
+///   (`.costyle`) nhờ server; mỗi file nguồn ra một file `.costyle` ngay trong thư mục đó.
+/// - `C1ToC1`: cộng bù trừ thẳng vào các file `.cos` trong thư mục (ghi đè tại chỗ, bản gốc được sao lưu).
+/// - `LrToLr`: như `C1ToC1` nhưng trên các file `.xmp`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresetMode {
+    #[default]
+    LrToC1,
+    C1ToC1,
+    LrToLr,
+}
+
+impl PresetMode {
+    pub const ALL: [PresetMode; 3] = [PresetMode::LrToC1, PresetMode::C1ToC1, PresetMode::LrToLr];
+
+    /// Khoá i18n của nút chọn chế độ.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            PresetMode::LrToC1 => "mode_preset_lrc1",
+            PresetMode::C1ToC1 => "mode_preset_c1c1",
+            PresetMode::LrToLr => "mode_preset_lrlr",
+        }
+    }
+
+    /// Khoá i18n của dòng mô tả dưới thanh chọn chế độ.
+    pub fn hint_key(self) -> &'static str {
+        match self {
+            PresetMode::LrToC1 => "lbl_preset_lrc1",
+            PresetMode::C1ToC1 => "lbl_preset_c1c1",
+            PresetMode::LrToLr => "lbl_preset_lrlr",
+        }
+    }
+
+    /// Khoá giá trong bảng giá của server. Mỗi chế độ giữ đúng khoá giá của công cụ cũ mà nó thuộc về: LR → C1 là
+    /// `lr_c1` (server trừ phí từng file); hai chế độ sửa tại chỗ từng nằm ở tab C1 → XMP nên vẫn là `c1_xmp` (trừ một lần
+    /// cho cả lô).
+    pub fn cost_key(self) -> &'static str {
+        match self {
+            PresetMode::LrToC1 => "lr_c1",
+            PresetMode::C1ToC1 | PresetMode::LrToLr => "c1_xmp",
+        }
+    }
+
+    /// Kiểu xử lý lô `.cos`/`.xmp` tương ứng; `None` với LR → C1 (đi qua `lr_xmp_to_c1.php`, không có thông số).
+    pub fn batch_mode(self) -> Option<C1Mode> {
+        match self {
+            PresetMode::LrToC1 => None,
+            PresetMode::C1ToC1 => Some(C1Mode::C1ToC1),
+            PresetMode::LrToLr => Some(C1Mode::LrToLr),
+        }
+    }
+
+    /// Chỉ hai chế độ sửa tại chỗ có ô tick và ô bù trừ.
+    pub fn has_params(self) -> bool {
+        self.batch_mode().is_some()
+    }
+
+    /// Ô White Balance bị khoá (và bỏ tick) ở C1 → C1: WhiteBalance của `.cos` lưu dạng vector RGB.
+    pub fn wb_locked(self) -> bool {
+        self.batch_mode().is_some_and(C1Mode::wb_locked)
+    }
+
+    /// Ô Brightness bị khoá (và bỏ tick) ở LR → LR: XMP hiện đại không có thuộc tính Brightness riêng.
+    pub fn brightness_locked(self) -> bool {
+        self.batch_mode().is_some_and(C1Mode::brightness_locked)
     }
 }
 
@@ -613,16 +680,85 @@ pub fn make_dirs(path: &Path) -> io::Result<()> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// LR → C1
+// LR → C1 (chế độ của tab Preset)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Tên file gợi ý trong hộp "Lưu": `f"{base_name}_Converted.costyle"`.
-pub fn costyle_file_name(source: &Path) -> String {
-    let name = pathutil::basename(source);
-    format!("{}_Converted.costyle", pathutil::splitext(&name).0)
+/// Đuôi các file preset Lightroom mà server nhận diện (`lr_xmp_to_c1.php` tự phân biệt XMP và LRTemplate).
+pub const LR_PRESET_EXTS: [&str; 2] = [".xmp", ".lrtemplate"];
+
+/// Tên các file preset Lightroom (`.xmp`, `.lrtemplate`, không phân biệt hoa thường) trong thư mục, đã sắp xếp.
+/// Thư mục con hay mục không phải file thường (dù tên có đuôi trùng) bị bỏ qua.
+pub fn lr_source_files(folder: &Path) -> io::Result<Vec<String>> {
+    let mut names: Vec<String> = pathutil::listdir(folder)?
+        .into_iter()
+        .filter(|name| {
+            let lower = name.to_lowercase();
+            LR_PRESET_EXTS.iter().any(|ext| lower.ends_with(ext))
+        })
+        .filter(|name| folder.join(name).is_file())
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
-/// `defaultextension` của hộp "Lưu": người dùng gõ tên không có đuôi thì thêm đuôi mặc định.
+/// Tên file `.costyle` của một file Lightroom: `<tên bỏ đuôi cuối>_Converted.costyle` (đúng tên gợi ý trong hộp "Lưu" của
+/// bản trước, mà bản Python gợi ý là `f"{base_name}_Converted.costyle"`).
+pub fn costyle_file_name(source_name: &str) -> String {
+    format!("{}_Converted.costyle", pathutil::splitext(source_name).0)
+}
+
+/// Tên file `.costyle` cho cả lô, cùng thứ tự với `names`; không có hai tên nào trùng nhau.
+///
+/// Hai file nguồn cùng tên gốc nhưng khác đuôi (`Look.xmp` và `Look.lrtemplate`, hay chỉ khác hoa thường như `Look.xmp` và
+/// `look.XMP`) cùng ra `Look_Converted.costyle`. File đến trước giữ tên đó; file đến sau chèn đuôi nguồn vào tên
+/// (`Look_xmp_Converted.costyle`), thêm số thứ tự nếu vẫn trùng. So tên không phân biệt hoa thường vì Windows coi
+/// `Look` và `look` là một file.
+pub fn costyle_output_names(names: &[String]) -> Vec<String> {
+    let mut taken: HashSet<String> = HashSet::new();
+    names
+        .iter()
+        .map(|name| {
+            let plain = costyle_file_name(name);
+            let chosen = if taken.contains(&plain.to_lowercase()) {
+                let (stem, ext) = pathutil::splitext(name);
+                let ext = ext.trim_start_matches('.');
+                let mut candidate = format!("{stem}_{ext}_Converted.costyle");
+                let mut n = 2;
+                while taken.contains(&candidate.to_lowercase()) {
+                    candidate = format!("{stem}_{ext}_{n}_Converted.costyle");
+                    n += 1;
+                }
+                candidate
+            } else {
+                plain
+            };
+            taken.insert(chosen.to_lowercase());
+            chosen
+        })
+        .collect()
+}
+
+/// Ghi file `.costyle` `name` vào `folder`. Đã có file trùng tên (của lần chạy trước hay của người dùng) thì SAO CHÉP nó
+/// sang `backup_dir` (tạo khi cần) trước khi ghi đè: không sao lưu được thì file cũ không bị đụng tới. Trả `true` khi đã
+/// sao lưu một file cũ.
+///
+/// Nội dung ghi bằng `pytext::write_text` (`\n` thành dấu xuống dòng của hệ điều hành), như `open(save_path, "w")` của bản
+/// Python.
+pub fn write_costyle(folder: &Path, backup_dir: &Path, name: &str, content: &str) -> io::Result<bool> {
+    if !is_plain_file_name(name) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("Tên file không hợp lệ: {name}")));
+    }
+    let target = folder.join(name);
+    let backed_up = target.exists();
+    if backed_up {
+        fs::create_dir_all(backup_dir)?;
+        pathutil::copy2(&target, &backup_dir.join(name))?;
+    }
+    pytext::write_text(&target, content)?;
+    Ok(backed_up)
+}
+
+/// `defaultextension` của hộp "Lưu" (NLE Convert): người dùng gõ tên không có đuôi thì thêm đuôi mặc định.
 pub fn with_default_extension(path: PathBuf, ext: &str) -> PathBuf {
     if path.extension().is_some() {
         return path;
@@ -1147,12 +1283,140 @@ mod tests {
 
     // ----- LR → C1 ----------------------------------------------------------------------------------------------
 
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| name.to_string()).collect()
+    }
+
     #[test]
-    fn costyle_names_follow_the_python_save_dialog() {
-        assert_eq!(costyle_file_name(Path::new("/x/My Preset.xmp")), "My Preset_Converted.costyle");
-        assert_eq!(costyle_file_name(Path::new("a.b.lrtemplate")), "a.b_Converted.costyle");
-        assert_eq!(costyle_file_name(Path::new("noext")), "noext_Converted.costyle");
-        assert_eq!(costyle_file_name(Path::new("/x/.hidden")), ".hidden_Converted.costyle");
+    fn lightroom_sources_are_the_xmp_and_lrtemplate_files_sorted_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b.xmp", "A.XMP", "c.lrtemplate", "D.LrTemplate", "e.cos", "f.costyle", "g.xmp.bak", "h.txt"] {
+            fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        // Thư mục có đuôi trùng không phải preset: bỏ qua (khác với `source_files` chỉ báo lỗi ở bước đọc).
+        fs::create_dir(dir.path().join("dir.xmp")).unwrap();
+        assert_eq!(lr_source_files(dir.path()).unwrap(), ["A.XMP", "D.LrTemplate", "b.xmp", "c.lrtemplate"]);
+        assert!(lr_source_files(&dir.path().join("missing")).is_err());
+        let empty = tempfile::tempdir().unwrap();
+        assert!(lr_source_files(empty.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn costyle_names_drop_only_the_last_extension_like_the_old_save_dialog() {
+        assert_eq!(costyle_file_name("My Preset.xmp"), "My Preset_Converted.costyle");
+        assert_eq!(costyle_file_name("a.b.lrtemplate"), "a.b_Converted.costyle");
+        assert_eq!(costyle_file_name("noext"), "noext_Converted.costyle");
+        assert_eq!(costyle_file_name(".hidden"), ".hidden_Converted.costyle");
+    }
+
+    #[test]
+    fn output_names_are_unique_even_when_sources_share_a_name() {
+        // Không trùng thì mỗi file một tên theo quy tắc chung.
+        assert_eq!(
+            costyle_output_names(&names(&["A.xmp", "B.lrtemplate"])),
+            ["A_Converted.costyle", "B_Converted.costyle"]
+        );
+        // `Look.lrtemplate` đứng trước `Look.xmp` khi sắp xếp, nên giữ tên gốc; file sau chèn đuôi nguồn vào tên.
+        assert_eq!(
+            costyle_output_names(&names(&["Look.lrtemplate", "Look.xmp"])),
+            ["Look_Converted.costyle", "Look_xmp_Converted.costyle"]
+        );
+        // Windows không phân biệt hoa thường: `look.XMP` trùng `Look.xmp`.
+        assert_eq!(
+            costyle_output_names(&names(&["Look.xmp", "look.XMP"])),
+            ["Look_Converted.costyle", "look_XMP_Converted.costyle"]
+        );
+        // Ba file cùng tên gốc và cùng đuôi (khác hoa thường): file thứ ba đánh số để không đè lên file thứ hai.
+        let got = costyle_output_names(&names(&["a.xmp", "A.xmp", "a.XMP"]));
+        assert_eq!(got, ["a_Converted.costyle", "A_xmp_Converted.costyle", "a_XMP_2_Converted.costyle"]);
+        let all: HashSet<String> = got.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(all.len(), got.len(), "{got:?}");
+        assert!(costyle_output_names(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_costyle_is_written_next_to_the_sources_with_the_os_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup_x");
+        let backed_up = write_costyle(dir.path(), &backup, "Look_Converted.costyle", "<a>\nTiếng Việt</a>\n").unwrap();
+        assert!(!backed_up);
+        let expected = format!("<a>{nl}Tiếng Việt</a>{nl}", nl = pytext::OS_NEWLINE);
+        assert_eq!(fs::read(dir.path().join("Look_Converted.costyle")).unwrap(), expected.as_bytes());
+        assert!(!backup.exists(), "không có file cũ thì không tạo thư mục sao lưu");
+    }
+
+    #[test]
+    fn an_existing_costyle_is_backed_up_before_it_is_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup_x");
+        fs::write(dir.path().join("Look_Converted.costyle"), b"ban cu").unwrap();
+        fs::write(dir.path().join("Khac_Converted.costyle"), b"khong lien quan").unwrap();
+
+        assert!(write_costyle(dir.path(), &backup, "Look_Converted.costyle", "moi").unwrap());
+        assert_eq!(fs::read(backup.join("Look_Converted.costyle")).unwrap(), b"ban cu");
+        assert_eq!(fs::read(dir.path().join("Look_Converted.costyle")).unwrap(), b"moi");
+        assert_eq!(fs::read(dir.path().join("Khac_Converted.costyle")).unwrap(), b"khong lien quan");
+        assert!(!backup.join("Khac_Converted.costyle").exists());
+    }
+
+    #[test]
+    fn a_costyle_that_cannot_be_backed_up_is_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Look_Converted.costyle"), b"ban cu").unwrap();
+        // Thư mục sao lưu nằm dưới một FILE nên không tạo được.
+        fs::write(dir.path().join("la_file"), b"x").unwrap();
+        let blocked = dir.path().join("la_file").join("backup");
+        assert!(write_costyle(dir.path(), &blocked, "Look_Converted.costyle", "moi").is_err());
+        assert_eq!(fs::read(dir.path().join("Look_Converted.costyle")).unwrap(), b"ban cu");
+    }
+
+    #[test]
+    fn writing_a_costyle_fails_cleanly_when_the_target_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup_x");
+        // Một THƯ MỤC chiếm chỗ tên file: không sao lưu và cũng không ghi được.
+        fs::create_dir(dir.path().join("Look_Converted.costyle")).unwrap();
+        assert!(write_costyle(dir.path(), &backup, "Look_Converted.costyle", "moi").is_err());
+        assert!(dir.path().join("Look_Converted.costyle").is_dir());
+        // Thư mục đích không có thật.
+        assert!(write_costyle(&dir.path().join("khong_co"), &backup, "A.costyle", "moi").is_err());
+    }
+
+    #[test]
+    fn a_costyle_name_with_a_path_in_it_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup_x");
+        for name in ["../x.costyle", "sub\\x.costyle", "C:\\x.costyle", ""] {
+            assert!(write_costyle(dir.path(), &backup, name, "moi").is_err(), "{name:?}");
+        }
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn preset_modes_map_onto_the_batch_modes_and_the_price_keys_of_the_old_tabs() {
+        assert_eq!(PresetMode::default(), PresetMode::LrToC1);
+        assert_eq!(PresetMode::ALL.map(PresetMode::batch_mode), [None, Some(C1Mode::C1ToC1), Some(C1Mode::LrToLr)]);
+        assert_eq!(PresetMode::ALL.map(PresetMode::has_params), [false, true, true]);
+        // Giá giữ đúng khoá của công cụ cũ: LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ từng thuộc C1 → XMP là `c1_xmp`.
+        assert_eq!(PresetMode::ALL.map(PresetMode::cost_key), ["lr_c1", "c1_xmp", "c1_xmp"]);
+        assert_eq!(PresetMode::ALL.map(PresetMode::wb_locked), [false, true, false]);
+        assert_eq!(PresetMode::ALL.map(PresetMode::brightness_locked), [false, false, true]);
+        // Hai chế độ có thông số đều là chế độ sửa tại chỗ: không cần file mẫu, ô Rotation bị khoá.
+        for mode in PresetMode::ALL.into_iter().filter_map(PresetMode::batch_mode) {
+            assert!(mode.in_place() && !mode.needs_template() && mode.rotation_locked(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn every_preset_mode_has_its_texts() {
+        use crate::i18n::{Lang, tr};
+        for mode in PresetMode::ALL {
+            for key in [mode.label_key(), mode.hint_key()] {
+                for lang in Lang::ALL {
+                    assert_ne!(tr(lang, key), key, "thiếu khoá {key} ({lang:?})");
+                }
+            }
+        }
     }
 
     #[test]

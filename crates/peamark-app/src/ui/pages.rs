@@ -1,6 +1,6 @@
 //! Khung các trang công cụ: dải thông báo, tiêu đề + nhãn giá, khoá cập nhật, yêu cầu đăng nhập.
 //!
-//! Ruột từng công cụ nằm ở `space.rs`, `clean.rs`, `filter.rs`, `lrc1.rs`, `c1xmp.rs`, `nle.rs`; ở đây là các cổng chặn
+//! Ruột từng công cụ nằm ở `space.rs`, `clean.rs`, `filter.rs`, `preset.rs`, `c1xmp.rs`, `nle.rs`; ở đây là các cổng chặn
 //! chung của chúng (đăng nhập, cập nhật).
 
 use eframe::egui::{Align, Label, Layout, RichText, ScrollArea, Ui};
@@ -62,7 +62,7 @@ impl PeaMarkApp {
         } else {
             match page {
                 Page::Nle => self.ui_nle_page(ui),
-                Page::LrC1 => self.ui_lr_page(ui),
+                Page::Preset => self.ui_preset_page(ui),
                 Page::C1Xmp => self.ui_c1x_page(ui),
                 Page::BuildList => self.ui_build_list_page(ui),
                 Page::Filter => self.ui_filter_page(ui),
@@ -81,13 +81,23 @@ impl PeaMarkApp {
         ui.horizontal(|ui| {
             ui.add(Label::new(RichText::new(tr(lang, page.title_key())).font(font_bold(26.0))));
             if page.shows_cost() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.cost_pill(ui, page.cost_key()));
+                let key = self.page_cost_key(page);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.cost_pill(ui, key));
             }
         });
         let hint = tooltip(lang, page.tooltip_key());
         if !hint.is_empty() {
             ui.add_space(2.0);
             ui.add(Label::new(dim(hint, &pal)).wrap());
+        }
+    }
+
+    /// Khoá giá của nhãn giá trên đầu trang: Preset theo chế độ đang chọn (LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ là
+    /// `c1_xmp`), các trang khác theo `Page::cost_key`.
+    fn page_cost_key(&self, page: Page) -> Option<&'static str> {
+        match page {
+            Page::Preset => Some(self.tools.preset.mode.cost_key()),
+            page => page.cost_key(),
         }
     }
 

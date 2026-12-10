@@ -45,7 +45,7 @@ Linux của mình, trừ phần kiểm tra kiểu bằng `cargo check -p peatool
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
-| `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
+| `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, Preset, C1 → XMP Mix, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
 | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
 
 Một số tên bên trong vẫn là "PeaMark" như bản Python, có chủ ý, để người đang dùng bản cũ không mất dữ liệu: tệp cấu hình
@@ -68,8 +68,9 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục dự án riêng (trước đó dùng chung một ô) | xong |
 | 2i | NLE Convert (CapCut → FCP7): log từng clip video (timecode, fps, nguồn đọc được hoặc lý do phải dùng mặc định); đối chiếu bộ đọc metadata nhúng với một clip Sony A7C thật (có và không có sidecar) | xong |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
-| 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
+| 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
 | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
+| 3c | Gọn lại hai tab. **Preset** (đổi tên từ "LR → C1") gom ba chế độ chuyển đổi thuần túy LR → C1, C1 → C1 và LR → LR, cả ba chỉ cần chọn thư mục nguồn (không dùng file XMP mẫu): LR → C1 chuyển cả thư mục (mỗi file `.xmp` / `.lrtemplate` một request, server trừ phí từng file, `.costyle` ghi cạnh file nguồn, sao lưu `.costyle` bị ghi đè); C1 → C1 và LR → LR sửa tại chỗ như trước. **C1 → XMP Mix** (đổi tên từ "C1 → XMP") bỏ thanh chọn chế độ, chỉ còn một luồng: lấy thông số từ `.cos` + bù trừ rồi ghi vào bản sao của file XMP mẫu. Phần đọc/ghi `.cos`, bù trừ thông số và sao lưu `backup_…` giữ nguyên | xong (chờ thử tay, xem Bước 3) |
 | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode/fps từ sidecar Sony hoặc metadata nhúng trong file video, relink file media, lưu XML / xuất project CapCut | xong |
 | 5–6 | Release/dist profile, cửa sổ tự vừa màn hình nhỏ, nhật ký chẩn đoán và hộp báo lỗi nghiêm trọng, rà khay/khởi động cùng Windows/chạy một bản | xong (phần chỉ chạy trên Windows chưa thử; còn kiểm thử thủ công cuối) |
 
@@ -156,61 +157,91 @@ thử thật:
 
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 3)
 
-Luồng gọi server của LR → C1 (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau đó) và
-việc ghi/sao lưu file của cả hai công cụ đã có test tự động với máy chủ giả. C1 → XMP khác LR → C1: phần tính toán chạy
-trên máy (xem mục "Cách C1 → XMP chạy và tính phí" ngay dưới). Cần thử bằng tay những phần chỉ có trên Windows, trên một
-thư mục mẫu đã sao lưu:
+Hai tab chuyển đổi cho Capture One / Lightroom (cấu trúc từ bước 3c):
 
-- **LR → C1**: nút thư mục ở ô đường dẫn lọc `*.xmp;*.lrtemplate` (kèm "Tất cả file"). Sau khi chuyển đổi, hộp "Lưu" gợi ý
-  `<tên>_Converted.costyle`, chỉ lọc `.costyle`, **tự thêm đuôi `.costyle`** khi gõ tên không có đuôi và **hỏi ghi đè** khi
-  trùng tên file. Mở file kết quả bằng Capture One để xem có nhận đúng không.
-- **LR → C1, bấm Huỷ ở hộp "Lưu"**: trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ"; bấm nút đó lưu được file mà
-  không bị trừ phí thêm lần nữa (bản Python mất kết quả ở trường hợp này).
-- **C1 → XMP, chế độ C1 → LR**: chọn thư mục `.cos`, file XMP mẫu (hộp chọn lọc `*.xmp`) và thư mục xuất; kiểm tra các file
-  `.xmp` sinh ra và hộp "Hoàn tất! Đã xử lý thành công: n/tổng". Tên `.xmp` bỏ cả `.cos` lẫn dấu đuôi RAW mà Capture One
-  chèn vào: `TenAnh_ARW.cos`, `TenAnh.ARW.cos` và `TenAnh.COS` đều ra `TenAnh.xmp`, đúng sidecar của `TenAnh.ARW` mà
-  Lightroom đọc (bản cũ ra `TenAnh_ARW.xmp` nên Lightroom không nhận). Chỉ bỏ hậu tố khi nó là đuôi RAW đã biết (arw, cr2,
-  cr3, nef, raf, dng, orf, rw2, pef, srw), nên `Chuyen_Di_2024.cos` giữ nguyên tên. Mở thử một file `.xmp` kết quả trong
-  Lightroom: Exposure/Shadows/Saturation/White Balance phải đúng, các phần khác của mẫu (preset, metadata) không đổi.
-- **C1 → LR, ô Rotation** (mặc định tắt, chỉ có ở chế độ này): tick thì góc xoay của `.cos` (0/90/180/270°) được chép vào
+| Tab | Chế độ | Phải chọn | Cách chạy và tính phí |
+| --- | --- | --- | --- |
+| **Preset** | LR → C1 | thư mục nguồn | từng file `.xmp` / `.lrtemplate` của thư mục lên `lr_xmp_to_c1.php` bằng một request riêng, server trừ phí (khoá giá `lr_c1`) ngay trong request; `.costyle` ghi cạnh file nguồn |
+| **Preset** | C1 → C1 | thư mục nguồn | tính ngay trên máy, sửa tại chỗ các file `.cos` (có sao lưu); phí trừ MỘT lần cho cả lô (khoá giá `c1_xmp`) |
+| **Preset** | LR → LR | thư mục nguồn | như C1 → C1 nhưng trên các file `.xmp` |
+| **C1 → XMP Mix** | một luồng duy nhất | thư mục `.cos`, file XMP mẫu (thư mục xuất được hỏi khi bấm bắt đầu) | lấy thông số từ `.cos` cộng bù trừ rồi ghi vào bản sao của file XMP mẫu; phí khoá `c1_xmp` |
+
+Luồng gọi server và việc ghi/sao lưu file của cả hai tab đã có test tự động với máy chủ giả. Phần tính toán của C1 → C1,
+LR → LR và C1 → XMP Mix chạy trên máy (xem "Cách các tab chạy và tính phí" ngay dưới). Cần thử bằng tay những phần chỉ có
+trên Windows, trên một thư mục mẫu đã sao lưu:
+
+- **Preset → LR → C1**: chọn một thư mục có vài file `.xmp` / `.lrtemplate` (thêm một file khác đuôi và một thư mục con để
+  thử, hai thứ này bị bỏ qua; đuôi viết hoa như `.XMP` vẫn được nhận). Mỗi file thành một `<tên>_Converted.costyle` **nằm cạnh
+  file nguồn**, xử lý theo thứ tự tên file; hai file cùng tên gốc (`A.lrtemplate` và `A.xmp`) không đè nhau (file đứng sau
+  ra `A_xmp_Converted.costyle`). Không còn hộp "Lưu": cả lô ghi thẳng ra thư mục nguồn. Mở vài file `.costyle` bằng Capture
+  One xem có nhận đúng không. Log mỗi file một dòng, hộp "Hoàn tất" nêu số file thành công trên tổng.
+- **LR → C1, chạy lại trên cùng thư mục**: `.costyle` có sẵn được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY TRONG thư
+  mục nguồn trước khi bị ghi đè (chỉ tạo thư mục này khi thật sự có file bị ghi đè); dòng log của file đó ghi "(đã sao lưu
+  file .costyle cũ)" và hộp "Hoàn tất" nêu thư mục sao lưu.
+- **LR → C1, tính phí từng file**: server trừ `lr_c1` cho từng file được chuyển (file bị server từ chối không tính phí),
+  số dư lấy từ phản hồi gần nhất, bảng `usage_logs` có một dòng `LR to C1` (`{"filename": "<tên file>"}`) cho MỖI file đã bị
+  trừ phí. File bị server báo lỗi chỉ bị bỏ qua và ghi ở log. Phản hồi không đọc được (ví dụ trang lỗi HTML của máy chủ) hoặc
+  mất mạng thì dừng cả lô ("Đã dừng sau n/tổng file vì lỗi: …"), file đã xong vẫn giữ nguyên. File không đọc được hoặc không
+  phải UTF-8 bị bỏ qua và không gửi lên server. Server trả kết quả rỗng thì báo lỗi ở file đó và không ghi file.
+- **LR → C1, không ghi được `.costyle`** (ví dụ thư mục chỉ đọc hay đã có một thư mục trùng tên): server đã trừ phí nên kết
+  quả được giữ lại trong bộ nhớ, trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ"; bấm nút đó ghi lại các file đó mà
+  không gọi server và không bị trừ phí thêm (bản Python mất kết quả ở trường hợp này). Chạy một lần mới thì kết quả chưa
+  lưu của lần trước bị bỏ.
+- **Preset → C1 → C1 và LR → LR**: chỉ cần chọn thư mục nguồn (C1 → C1 nhận file `.cos`, LR → LR nhận file `.xmp`; file của
+  kiểu kia bị bỏ qua). Thư mục `backup_<ngày>_<giờ>` được tạo ngay trong thư mục nguồn và chứa bản gốc (giữ nguyên ngày giờ
+  sửa của file); bản gốc được chép TRƯỚC khi ghi đè nên không sao lưu được thì file không bị đụng tới. File nguồn bị sửa
+  tại chỗ đúng các giá trị được chọn, mọi byte khác (kể cả dấu xuống dòng CRLF/LF, thụt dòng, tiêu đề XML) giữ nguyên; giá
+  trị mới được ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó trong `.cos`. File không đọc được hoặc không phải UTF-8 bị
+  bỏ qua nguyên vẹn (báo ở log). Ô WB (C1 → C1) và Brightness (LR → LR) bị khoá và bỏ tick. Ô Rotation chỉ có ở C1 → XMP
+  Mix (chép góc xoay của `.cos` vào `tiff:Orientation` của XMP mẫu), tab Preset không có ô này.
+- **Preset, mỗi chế độ chỉ hiện đúng ô của mình**: LR → C1 chỉ có thư mục nguồn và nút CHUYỂN ĐỔI; C1 → C1 và LR → LR có
+  thêm thẻ thông số (tick + bù trừ) và nút BẮT ĐẦU XỬ LÝ. Không chế độ nào có ô file XMP mẫu. Giá hiện ở đầu trang theo chế
+  độ đang chọn: LR → C1 hiện giá `lr_c1`, hai chế độ kia hiện giá `c1_xmp`; tab C1 → XMP Mix luôn hiện giá `c1_xmp`.
+- **C1 → XMP Mix**: không còn thanh chọn chế độ. Chọn thư mục `.cos`, file XMP mẫu (hộp chọn lọc `*.xmp`), chỉnh thông số
+  rồi bấm bắt đầu và chọn thư mục xuất; kiểm tra các file `.xmp` sinh ra và hộp "Hoàn tất! Đã xử lý thành công: n/tổng". Tên
+  `.xmp` bỏ cả `.cos` lẫn dấu đuôi RAW mà Capture One chèn vào: `TenAnh_ARW.cos`, `TenAnh.ARW.cos` và `TenAnh.COS` đều ra
+  `TenAnh.xmp`, đúng sidecar của `TenAnh.ARW` mà Lightroom đọc (bản cũ ra `TenAnh_ARW.xmp` nên Lightroom không nhận). Chỉ
+  bỏ hậu tố khi nó là đuôi RAW đã biết (arw, cr2, cr3, nef, raf, dng, orf, rw2, pef, srw), nên `Chuyen_Di_2024.cos` giữ
+  nguyên tên. Mở thử một file `.xmp` kết quả trong Lightroom: Exposure/Shadows/Saturation/White Balance phải đúng, các
+  phần khác của mẫu (preset, metadata) không đổi. Tab này chỉ nhận file `.cos` (thư mục chỉ có `.xmp`/`.lrtemplate` báo
+  không có file phù hợp).
+- **C1 → XMP Mix, ô Rotation** (mặc định tắt): tick thì góc xoay của `.cos` (0/90/180/270°) được chép vào
   `tiff:Orientation` của XMP (1/6/3/8). Thử với một ảnh dọc chụp xoay và xem Lightroom có hiện đúng chiều không.
-- **C1 → LR, file `.xmp` đã có sẵn trong thư mục xuất**: bản cũ được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY TRONG
-  thư mục xuất trước khi ghi đè (chỉ tạo thư mục này khi thật sự có file bị ghi đè); dòng log của file đó ghi "(đã sao lưu
-  file .xmp cũ)" và hộp "Hoàn tất" nêu thư mục sao lưu. Bản cũ chỉ ghi đè không sao lưu.
-- **C1 → XMP, chế độ C1 → C1 và LR → LR**: thư mục `backup_<ngày>_<giờ>` được tạo ngay trong thư mục nguồn và chứa bản gốc
-  (giữ nguyên ngày giờ sửa của file); bản gốc được chép TRƯỚC khi ghi đè nên không sao lưu được thì file không bị đụng tới.
-  File nguồn bị sửa tại chỗ đúng các giá trị được chọn, mọi byte khác (kể cả dấu xuống dòng CRLF/LF, thụt dòng, tiêu đề
-  XML) giữ nguyên; giá trị mới được ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó trong `.cos`. File không đọc được hoặc
-  không phải UTF-8 bị bỏ qua nguyên vẹn (báo ở log). Ô WB (C1 → C1), Brightness (LR → LR) và Rotation (cả hai chế độ) bị
-  khoá và bỏ tick.
+- **C1 → XMP Mix, file `.xmp` đã có sẵn trong thư mục xuất**: bản cũ được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY
+  TRONG thư mục xuất trước khi ghi đè (chỉ tạo thư mục này khi thật sự có file bị ghi đè); dòng log của file đó ghi "(đã
+  sao lưu file .xmp cũ)" và hộp "Hoàn tất" nêu thư mục sao lưu. Bản cũ chỉ ghi đè không sao lưu.
 - **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` MỚI dùng `\r\n` (như `open(..., "w")` của Python),
   còn nội dung gửi lên server luôn dùng `\n`; file `.cos`/`.xmp` sửa tại chỗ giữ nguyên dấu xuống dòng gốc. Nếu
   Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
-- **Số dư**: đặt giá cho `lr_c1` và `c1_xmp` trên server; số Gold/Xu phải giảm đúng một lần cho cả lô C1 → XMP và bảng
-  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy. Thử cả hai cách tính phí của C1 → XMP (bên dưới).
-- **Cửa sổ 900×620**: trang C1 → XMP cuộn được, không có phần nào bị cắt ngang (thư mục + template tự xếp cạnh nhau khi đủ
-  rộng); ô Rotation nằm dưới lưới thông số.
+- **Số dư**: đặt giá cho `lr_c1` và `c1_xmp` trên server. LR → C1: số Gold/Xu giảm theo từng file và `usage_logs` có một
+  dòng `LR to C1` mỗi file. C1 → C1, LR → LR và C1 → XMP Mix: giảm đúng một lần cho cả lô và `usage_logs` có đúng một dòng
+  `C1 to XMP` mỗi lần chạy. Thử cả hai cách tính phí của C1 → XMP Mix (bên dưới).
+- **Cửa sổ 900×620**: hai trang đều cuộn được, không có phần nào bị cắt ngang (ở C1 → XMP Mix, thư mục + template tự xếp
+  cạnh nhau khi đủ rộng; ô Rotation nằm dưới lưới thông số); thanh chọn chế độ của Preset không tràn.
 
-### Cách C1 → XMP chạy và tính phí
+### Cách các tab chạy và tính phí
 
-- **Chạy hoàn toàn trên máy** (cả ba chế độ khi không cần White Balance từ server): đọc file → trừ phí → tạo thư mục
-  xuất/sao lưu → tính và ghi từng file → ghi log sử dụng một lần. Phí trừ MỘT lần cho cả lô qua `deduct_balance.php` với
-  khoá giá `c1_xmp` (như Dọn dẹp, Lọc file, Dung lượng), nên **server phải chấp nhận `tool_key=c1_xmp` ở
-  `deduct_balance.php`** (trước đây khoá này chỉ dùng để tra giá, còn việc trừ phí do `c1_to_xmp.php` làm). Nếu server từ
-  chối, ứng dụng báo "Thanh toán thất bại", không ghi/sao lưu file nào và không ghi log sử dụng. Không đọc được file nguồn
-  nào thì dừng trước khi trừ phí.
-- **C1 → LR có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request với đúng payload cũ
-  (kèm cả ô tick/bù trừ), server trừ phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint từ XMP
-  server trả về; mọi thông số khác (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ server cho
-  White Balance: `.cos` lưu White Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu chỉnh trên một
-  máy ảnh và chưa kiểm chứng với dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên file, phản hồi
-  lỗi, nội dung rỗng hay XMP không có White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
-- **Giả định chưa kiểm chứng với server thật** (mình không có mã `c1_to_xmp.php`): C1 → LR tính `giá trị trong .cos + bù
-  trừ` (đúng với ý nghĩa các ô bù trừ trên giao diện); `.cos` thiếu giá trị nào thì bỏ qua giá trị đó. Khoảng kẹp giá
-  trị: Exposure XMP ±5, Temperature 2000–50000, Tint ±150, Exposure `.cos` ±4, các thanh trượt khác ±100. Nếu kết quả C1 →
-  LR (không White Balance) lệch bản server cũ trên cùng một file thì báo lại để chỉnh công thức/khoảng kẹp.
-- Vì tính ở máy nên (giống ba công cụ Dọn dẹp/Lọc file/Dung lượng) server không còn kiểm soát được việc trừ phí của lần
-  chạy không có White Balance: người dùng cố ý sửa ứng dụng có thể bỏ qua bước trừ phí.
+- **Preset → LR → C1** luôn lên server: mỗi file một request `lr_xmp_to_c1.php`, server trừ phí ngay trong request đó (không
+  qua `deduct_balance.php`), rồi ứng dụng ghi `.costyle` và ghi một log sử dụng cho file đó. Số dư sau mỗi file lấy từ
+  phản hồi của chính request đó.
+- **Chạy hoàn toàn trên máy** (C1 → C1 và LR → LR của Preset; C1 → XMP Mix khi không tick White Balance): đọc file → trừ phí
+  → tạo thư mục xuất/sao lưu → tính và ghi từng file → ghi log sử dụng một lần. Phí trừ MỘT lần cho cả lô qua
+  `deduct_balance.php` với khoá giá `c1_xmp` (như Dọn dẹp, Lọc file, Dung lượng), nên **server phải chấp nhận
+  `tool_key=c1_xmp` ở `deduct_balance.php`** (trước đây khoá này chỉ dùng để tra giá, còn việc trừ phí do `c1_to_xmp.php`
+  làm). Nếu server từ chối, ứng dụng báo "Thanh toán thất bại", không ghi/sao lưu file nào và không ghi log sử dụng.
+  Không đọc được file nguồn nào thì dừng trước khi trừ phí.
+- **C1 → XMP Mix có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request với đúng
+  payload cũ (kèm cả ô tick/bù trừ), server trừ phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint
+  từ XMP server trả về; mọi thông số khác (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ
+  server cho White Balance: `.cos` lưu White Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu
+  chỉnh trên một máy ảnh và chưa kiểm chứng với dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên
+  file, phản hồi lỗi, nội dung rỗng hay XMP không có White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
+- **Giả định chưa kiểm chứng với server thật** (mình không có mã `c1_to_xmp.php`): các phần chạy trên máy tính `giá trị
+  trong file + bù trừ` (đúng với ý nghĩa các ô bù trừ trên giao diện); file thiếu giá trị nào thì bỏ qua giá trị đó. Khoảng
+  kẹp giá trị: Exposure XMP ±5, Temperature 2000–50000, Tint ±150, Exposure `.cos` ±4, các thanh trượt khác ±100. Nếu kết
+  quả C1 → XMP Mix (không White Balance) lệch bản server cũ trên cùng một file thì báo lại để chỉnh công thức/khoảng kẹp.
+- Vì tính ở máy nên (giống ba công cụ Dọn dẹp/Lọc file/Dung lượng) server không còn kiểm soát được việc trừ phí của các lần
+  chạy trên máy: người dùng cố ý sửa ứng dụng có thể bỏ qua bước trừ phí.
 
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 4)
 

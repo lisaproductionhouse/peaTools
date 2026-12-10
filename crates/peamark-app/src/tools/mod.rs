@@ -1,4 +1,4 @@
-//! Các công cụ: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng.
+//! Các công cụ: NLE Convert, Preset (LR → C1, C1 → C1, LR → LR), C1 → XMP Mix, Tạo list, Lọc file, Dọn dẹp, Dung lượng.
 //!
 //! Việc quét, chấm điểm, di chuyển và chuyển đổi file nằm ở `peamark_core::tools`. Ở đây là phần nối với ứng dụng: trạng
 //! thái của biểu mẫu, các việc chạy trên luồng nền (trừ phí -> làm việc -> ghi log sử dụng, đúng thứ tự của bản Python;
@@ -8,8 +8,8 @@
 pub mod c1xmp;
 pub mod clean;
 pub mod filter;
-pub mod lrc1;
 pub mod nle;
+pub mod preset;
 pub mod space;
 
 use std::path::Path;
@@ -35,7 +35,9 @@ pub enum ToolId {
     Clean,
     BuildList,
     Filter,
-    LrC1,
+    /// Tab Preset: LR → C1, C1 → C1 và LR → LR.
+    Preset,
+    /// Tab C1 → XMP Mix.
     C1Xmp,
     Nle,
 }
@@ -122,7 +124,7 @@ pub enum ToolEvent {
     Space(space::Event),
     Clean(clean::Event),
     Filter(filter::Event),
-    LrC1(lrc1::Event),
+    Preset(preset::Event),
     C1Xmp(c1xmp::Event),
     Nle(nle::Event),
 }
@@ -132,7 +134,7 @@ pub struct Tools {
     pub space: space::SpaceState,
     pub clean: clean::CleanState,
     pub filter: filter::FilterState,
-    pub lr: lrc1::LrState,
+    pub preset: preset::PresetState,
     pub c1x: c1xmp::C1xState,
     pub nle: nle::NleState,
 }
@@ -144,7 +146,7 @@ impl Tools {
             space: space::SpaceState::new(dir),
             clean: clean::CleanState::new(dir),
             filter: filter::FilterState::new(dir),
-            lr: lrc1::LrState::default(),
+            preset: preset::PresetState::default(),
             c1x: c1xmp::C1xState::default(),
             nle: nle::NleState::default(),
         }
@@ -156,7 +158,7 @@ impl Tools {
             ToolId::Clean => &mut self.clean.log,
             ToolId::BuildList => &mut self.filter.list_log,
             ToolId::Filter => &mut self.filter.log,
-            ToolId::LrC1 => &mut self.lr.log,
+            ToolId::Preset => &mut self.preset.log,
             ToolId::C1Xmp => &mut self.c1x.log,
             ToolId::Nle => &mut self.nle.log,
         }
@@ -168,7 +170,7 @@ impl Tools {
             ToolId::Clean => self.clean.busy = busy,
             // Hai tab của nhóm file dùng chung một cờ: việc của tab này chạy thì nút của tab kia cũng bị khoá.
             ToolId::BuildList | ToolId::Filter => self.filter.busy = busy,
-            ToolId::LrC1 => self.lr.busy = busy,
+            ToolId::Preset => self.preset.busy = busy,
             ToolId::C1Xmp => self.c1x.busy = busy,
             ToolId::Nle => self.nle.busy = busy,
         }

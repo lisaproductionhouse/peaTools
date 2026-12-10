@@ -1,4 +1,4 @@
-//! Điều khiển các công cụ (Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP, NLE Convert): đọc biểu mẫu, kiểm tra đầu
+//! Điều khiển các công cụ (Dung lượng, Dọn dẹp, Lọc file, Preset, C1 → XMP Mix, NLE Convert): đọc biểu mẫu, kiểm tra đầu
 //! vào theo đúng thứ tự của bản Python, chạy việc nền và nhận kết quả để cập nhật log, nút bấm, số dư.
 
 use std::{
@@ -28,9 +28,8 @@ use crate::{
         filter::{
             self as filter_tool, BuildJob, ListTarget, MoveJob, PendingMove, PrepareJob, Progress, Start, SyncMode,
         },
-        lrc1 as lrc1_tool,
         nle::{self as nle_tool, Unsaved as NleUnsaved},
-        path_is, space as space_tool,
+        path_is, preset as preset_tool, space as space_tool,
     },
 };
 
@@ -46,11 +45,11 @@ pub enum BrowseTarget {
     BuildList,
     /// Thư mục dự án của tab Lọc file (`FilterState::filter_dir`).
     Filter,
-    /// Thư mục chứa file `.cos`/`.xmp` của tab C1 → XMP.
+    /// Thư mục nguồn của tab Preset (cả ba chế độ).
+    PresetFolder,
+    /// Thư mục chứa file `.cos` của tab C1 → XMP Mix.
     C1xFolder,
-    /// File Lightroom (`.xmp`, `.lrtemplate`) của tab LR → C1.
-    LrFile,
-    /// File XMP mẫu của tab C1 → XMP.
+    /// File Preset XMP mẫu của tab C1 → XMP Mix.
     C1xTemplate,
 }
 
@@ -73,8 +72,9 @@ impl PeaMarkApp {
             BrowseTarget::Clean => self.tools.clean.dir.clone(),
             BrowseTarget::BuildList => self.tools.filter.list_dir.clone(),
             BrowseTarget::Filter => self.tools.filter.filter_dir.clone(),
+            BrowseTarget::PresetFolder => self.tools.preset.folder.clone(),
             BrowseTarget::C1xFolder => self.tools.c1x.folder.clone(),
-            BrowseTarget::LrFile | BrowseTarget::C1xTemplate => return,
+            BrowseTarget::C1xTemplate => return,
         };
         let Some(picked) = (self.hooks.pick_folder)(tr(self.lang(), "title_pick_dir"), &start) else {
             return;
@@ -89,20 +89,18 @@ impl PeaMarkApp {
             BrowseTarget::Clean => self.tools.clean.dir = text,
             BrowseTarget::BuildList => self.tools.filter.list_dir = text,
             BrowseTarget::Filter => self.tools.filter.filter_dir = text,
+            BrowseTarget::PresetFolder => self.tools.preset.folder = text,
             BrowseTarget::C1xFolder => self.tools.c1x.folder = text,
-            BrowseTarget::LrFile | BrowseTarget::C1xTemplate => {}
+            BrowseTarget::C1xTemplate => {}
         }
     }
 
-    /// Nút 📁 của ô file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên).
+    /// Nút 📁 của ô file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên). Chỉ còn ô file XMP mẫu
+    /// của tab C1 → XMP Mix; mọi ô khác là ô thư mục.
     pub(crate) fn browse_file(&mut self, target: BrowseTarget) {
         let lang = self.lang();
         let all_files: FileType<'_> = (tr(lang, "lbl_all_files"), &["*"]);
         let picked = match target {
-            BrowseTarget::LrFile => {
-                let types = [(tr(lang, "lbl_lr_files"), &["xmp", "lrtemplate"][..]), all_files];
-                (self.hooks.pick_file)(None, None, &types)
-            }
             BrowseTarget::C1xTemplate => {
                 let types = [(tr(lang, "lbl_xmp_files"), &["xmp"][..]), all_files];
                 (self.hooks.pick_file)(None, None, &types)
@@ -113,10 +111,8 @@ impl PeaMarkApp {
             return;
         };
         let text = pathutil::normpath(&picked).to_string_lossy().into_owned();
-        match target {
-            BrowseTarget::LrFile => self.tools.lr.path = text,
-            BrowseTarget::C1xTemplate => self.tools.c1x.template = text,
-            _ => {}
+        if target == BrowseTarget::C1xTemplate {
+            self.tools.c1x.template = text;
         }
     }
 
@@ -358,74 +354,148 @@ impl PeaMarkApp {
         }
     }
 
-    // ----- LR → C1 --------------------------------------------------------------------------------------------
+    // ----- Preset (LR → C1, C1 → C1, LR → LR) -----------------------------------------------------------------
 
-    /// Nút CHUYỂN ĐỔI (`convert_via_php`): gửi file lên server (server trừ phí), rồi hỏi nơi lưu `.costyle`.
-    pub(crate) fn click_lr_convert(&mut self) {
-        if self.tools.lr.busy || !self.guard_tool_run() {
-            return;
-        }
-        // Nút chỉ bấm được khi ô là file có thật; kiểm tra lại lúc bấm và bỏ qua im lặng như Python.
-        let text = self.tools.lr.path.trim().to_string();
-        if !path_is(&text, PathKind::File) {
-            return;
-        }
-        let job = lrc1_tool::Job { path: PathBuf::from(text), bill: self.billing("lr_c1"), lang: self.lang() };
-        let lr = &mut self.tools.lr;
-        lr.busy = true;
-        lr.unsaved = None;
-        lr.log.clear();
-        self.tasks.run_tool(ToolId::LrC1, move |svc, out| lrc1_tool::convert(svc, out, job));
-    }
-
-    /// Hộp "Lưu" rồi ghi file `.costyle` (`asksaveasfilename` + `open(save_path, "w", encoding="utf-8")`). Chạy ở luồng
-    /// giao diện, cả khi mới chuyển đổi xong lẫn khi người dùng bấm "LƯU LẠI KẾT QUẢ".
-    pub(crate) fn save_lr_result(&mut self) {
-        let Some(unsaved) = self.tools.lr.unsaved.clone() else {
-            self.tools.lr.busy = false;
-            return;
-        };
-        let lang = self.lang();
-        let suggested = convert_core::costyle_file_name(&unsaved.source);
-        let types = [(tr(lang, "lbl_costyle_files"), &["costyle"][..])];
-        let picked = (self.hooks.pick_save)("", &suggested, &types);
-        self.tools.lr.busy = false;
-        // Huỷ hộp "Lưu": kết quả đã trả phí nên được giữ lại (xem `Unsaved`); giao diện hiện nút lưu lại.
-        let Some(picked) = picked else {
-            return;
-        };
-        let path = convert_core::with_default_extension(picked, "costyle");
-        match pytext::write_text(&path, &unsaved.content) {
-            Ok(()) => {
-                self.tools.lr.unsaved = None;
-                let text = fill(tr(lang, "msg_lr_saved"), &[("path", &path.to_string_lossy())]);
-                self.tools.lr.log.write(LogKind::Success, &text, false);
-                self.dialog = Some(Dialog::Info { title_key: "dlg_success", text });
+    /// Hộp cảnh báo khi một ô bù trừ không phải số hợp lệ. Python đọc các ô bù trừ muộn hơn (trong luồng nền, lỗi hiện
+    /// thành "lỗi gửi lô"); ở đây báo ngay, trước khi hỏi thư mục xuất hay đọc file, và cũng không tính phí.
+    fn parse_offsets(&mut self, text: &convert_core::C1OffsetText) -> Option<convert_core::C1Offsets> {
+        match text.parse() {
+            Ok(offsets) => Some(offsets),
+            Err(bad) => {
+                let lang = self.lang();
+                let field = tr(lang, bad.field.label_key()).trim_end_matches(':');
+                let text = fill(tr(lang, "msg_c1x_bad_number"), &[("field", field), ("text", &bad.text)]);
+                self.dialog = Some(Dialog::Info { title_key: "dlg_warning", text });
+                None
             }
-            Err(e) => self.lr_error(e.to_string()),
         }
     }
 
-    /// Báo lỗi của tab LR → C1: một dòng trong log và hộp thoại lỗi (`messagebox.showerror("Error", str(e))`).
-    fn lr_error(&mut self, text: String) {
-        self.tools.lr.log.write(LogKind::Error, &format!("❌ {text}"), false);
-        self.dialog = Some(Dialog::Info { title_key: "dlg_error", text });
+    /// Nút CHUYỂN ĐỔI / BẮT ĐẦU XỬ LÝ của tab Preset: cả ba chế độ chỉ cần thư mục nguồn (không dùng file XMP mẫu).
+    ///
+    /// - LR → C1: gửi từng file `.xmp`/`.lrtemplate` lên server (server trừ phí từng file) và ghi `.costyle` ngay trong
+    ///   thư mục nguồn.
+    /// - C1 → C1, LR → LR: cộng bù trừ thẳng vào các file `.cos`/`.xmp` trong thư mục nguồn, sao lưu bản gốc trước.
+    ///
+    /// Bản gốc bị ghi đè (file `.costyle` có sẵn hoặc file sửa tại chỗ) được chép vào thư mục con `backup_…` kèm thời
+    /// gian ngay trong thư mục nguồn.
+    pub(crate) fn click_preset_start(&mut self) {
+        if self.tools.preset.busy || !self.guard_tool_run() {
+            return;
+        }
+        let lang = self.lang();
+        let mode = self.tools.preset.mode;
+        let folder_text = self.tools.preset.folder.trim().to_string();
+        if !path_is(&folder_text, PathKind::Dir) {
+            self.warn("msg_preset_invalid_folder");
+            return;
+        }
+        let folder = PathBuf::from(&folder_text);
+        let batch_mode = mode.batch_mode();
+        let listed = match batch_mode {
+            Some(batch) => convert_core::source_files(&folder, batch),
+            None => convert_core::lr_source_files(&folder),
+        };
+        let names = match listed {
+            Ok(names) => names,
+            Err(e) => {
+                self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
+                return;
+            }
+        };
+        if names.is_empty() {
+            self.warn("msg_c1x_no_cos");
+            return;
+        }
+        let backup_dir = folder.join(convert_core::backup_folder_name(Local::now().naive_local()));
+
+        let Some(batch) = batch_mode else {
+            let bill = self.billing(mode.cost_key());
+            let job = preset_tool::LrJob { folder, names, backup_dir, bill, lang };
+            let st = &mut self.tools.preset;
+            st.busy = true;
+            st.unsaved.clear();
+            st.log.clear();
+            self.tasks.run_tool(ToolId::Preset, move |svc, out| preset_tool::run_lr(svc, out, job));
+            return;
+        };
+        let offset_text = self.tools.preset.offsets.clone();
+        let Some(offsets) = self.parse_offsets(&offset_text) else {
+            return;
+        };
+        // Góc xoay chỉ có ở luồng ghi vào bản sao của XMP mẫu (tab C1 → XMP Mix).
+        let checks = convert_core::C1Checks { rotation: false, ..self.tools.preset.checks };
+        let job = c1xmp_tool::Job {
+            mode: batch,
+            folder,
+            names,
+            checks,
+            offsets,
+            template: None,
+            out_dir: backup_dir.clone(),
+            backup_dir,
+            bill: self.billing(mode.cost_key()),
+            lang,
+        };
+        let st = &mut self.tools.preset;
+        st.busy = true;
+        st.log.clear();
+        self.tasks.run_tool(ToolId::Preset, move |svc, out| c1xmp_tool::run(svc, out, job));
     }
 
-    // ----- C1 → XMP -------------------------------------------------------------------------------------------
+    /// Nút LƯU LẠI KẾT QUẢ (LR → C1): ghi lại các file `.costyle` đã được trừ phí nhưng lần trước chưa ghi được ra đĩa,
+    /// không gọi server thêm lần nào. Chạy ở luồng giao diện.
+    pub(crate) fn click_preset_save_again(&mut self) {
+        if self.tools.preset.busy {
+            return;
+        }
+        let lang = self.lang();
+        let pending = std::mem::take(&mut self.tools.preset.unsaved);
+        let Some(first_folder) = pending.first().map(|item| item.folder.clone()) else {
+            return;
+        };
+        let mut saved = 0usize;
+        let mut first_error: Option<String> = None;
+        let mut still_unsaved = Vec::new();
+        for item in pending {
+            let result = convert_core::write_costyle(&item.folder, &item.backup_dir, &item.name, &item.content);
+            let log = &mut self.tools.preset.log;
+            match result {
+                Ok(_) => {
+                    saved += 1;
+                    log.write(LogKind::Success, &format!("✅ {}", item.name), false);
+                }
+                Err(e) => {
+                    let line = fill(tr(lang, "msg_c1x_write_fail"), &[("name", &item.name), ("e", &e.to_string())]);
+                    log.write(LogKind::Error, &line, false);
+                    first_error.get_or_insert(format!("{}: {e}", item.name));
+                    still_unsaved.push(item);
+                }
+            }
+        }
+        self.tools.preset.unsaved = still_unsaved;
+        self.dialog = Some(match first_error {
+            Some(text) => Dialog::Info { title_key: "dlg_error", text },
+            None => {
+                let done = fill(tr(lang, "msg_preset_saved_again"), &[("n", &saved.to_string())]);
+                Dialog::Info { title_key: "dlg_success", text: format!("{done}\n{}", first_folder.to_string_lossy()) }
+            }
+        });
+    }
 
-    /// Nút BẮT ĐẦU XỬ LÝ (`start_c1_to_xmp_conversion`).
+    // ----- C1 → XMP Mix ---------------------------------------------------------------------------------------
+
+    /// Nút BẮT ĐẦU XỬ LÝ (`start_c1_to_xmp_conversion`): luồng duy nhất của tab, C1 → LR (ghi vào bản sao của XMP mẫu).
     pub(crate) fn click_c1x_start(&mut self) {
         if self.tools.c1x.busy || !self.guard_tool_run() {
             return;
         }
         let lang = self.lang();
-        let (mode, checks) = (self.tools.c1x.mode, self.tools.c1x.checks);
+        let mode = convert_core::C1Mode::C1ToLr;
+        let checks = self.tools.c1x.checks;
         let folder_text = self.tools.c1x.folder.trim().to_string();
-        let template_text =
-            if mode.needs_template() { self.tools.c1x.template.trim().to_string() } else { String::new() };
-        if !path_is(&folder_text, PathKind::Dir) || (mode.needs_template() && !path_is(&template_text, PathKind::File))
-        {
+        let template_text = self.tools.c1x.template.trim().to_string();
+        if !path_is(&folder_text, PathKind::Dir) || !path_is(&template_text, PathKind::File) {
             self.warn("msg_c1x_invalid_paths");
             return;
         }
@@ -441,48 +511,32 @@ impl PeaMarkApp {
             self.warn("msg_c1x_no_cos");
             return;
         }
-        // Python đọc các ô bù trừ muộn hơn (trong luồng nền, lỗi hiện thành "lỗi gửi lô"); ở đây báo ngay, trước khi
-        // hỏi thư mục xuất, và cũng không tính phí.
-        let offsets = match self.tools.c1x.offsets.parse() {
-            Ok(offsets) => offsets,
-            Err(bad) => {
-                let field = tr(lang, bad.field.label_key()).trim_end_matches(':');
-                let text = fill(tr(lang, "msg_c1x_bad_number"), &[("field", field), ("text", &bad.text)]);
-                self.dialog = Some(Dialog::Info { title_key: "dlg_warning", text });
+        let offset_text = self.tools.c1x.offsets.clone();
+        let Some(offsets) = self.parse_offsets(&offset_text) else {
+            return;
+        };
+
+        // `askdirectory` rồi mới đọc file mẫu; huỷ thì thôi (im lặng).
+        let Some(out_dir) = (self.hooks.pick_folder)(tr(lang, "msg_c1x_choose_output"), "") else {
+            return;
+        };
+        let template = match pytext::read_text_strict(Path::new(&template_text)) {
+            Ok(template) => template,
+            Err(e) => {
+                self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
                 return;
             }
         };
-
-        let (template, out_dir, backup_dir) = if mode.needs_template() {
-            // `askdirectory` rồi mới đọc file mẫu; huỷ thì thôi (im lặng).
-            let Some(chosen) = (self.hooks.pick_folder)(tr(lang, "msg_c1x_choose_output"), "") else {
-                return;
-            };
-            match pytext::read_text_strict(Path::new(&template_text)) {
-                Ok(template) => {
-                    // File `.xmp` trùng tên có sẵn trong thư mục xuất được sao lưu vào thư mục con kèm thời gian; thư
-                    // mục đó chỉ được tạo khi thật sự có file bị ghi đè.
-                    let backup = chosen.join(convert_core::backup_folder_name(Local::now().naive_local()));
-                    (Some(template), chosen, backup)
-                }
-                Err(e) => {
-                    self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
-                    return;
-                }
-            }
-        } else {
-            // Hai chế độ ghi đè tại chỗ: tự tạo thư mục sao lưu kèm thời gian ngay trong thư mục nguồn.
-            let backup = folder.join(convert_core::backup_folder_name(Local::now().naive_local()));
-            (None, backup.clone(), backup)
-        };
-
+        // File `.xmp` trùng tên có sẵn trong thư mục xuất được sao lưu vào thư mục con kèm thời gian; thư mục đó chỉ được
+        // tạo khi thật sự có file bị ghi đè.
+        let backup_dir = out_dir.join(convert_core::backup_folder_name(Local::now().naive_local()));
         let job = c1xmp_tool::Job {
             mode,
             folder,
             names,
             checks,
             offsets,
-            template,
+            template: Some(template),
             out_dir,
             backup_dir,
             bill: self.billing("c1_xmp"),
@@ -673,7 +727,7 @@ impl PeaMarkApp {
                 self.tools.clean.scan = scan;
             }
             ToolEvent::Filter(event) => self.on_filter_event(event),
-            ToolEvent::LrC1(event) => self.on_lr_event(event),
+            ToolEvent::Preset(event) => self.on_preset_event(event),
             ToolEvent::C1Xmp(event) => self.on_c1x_event(event),
             ToolEvent::Nle(event) => self.on_nle_event(event),
         }
@@ -759,15 +813,26 @@ impl PeaMarkApp {
         }
     }
 
-    fn on_lr_event(&mut self, event: lrc1_tool::Event) {
+    fn on_preset_event(&mut self, event: preset_tool::Event) {
         match event {
-            lrc1_tool::Event::Converted { source, content } => {
-                self.tools.lr.unsaved = Some(lrc1_tool::Unsaved { source, content });
-                self.save_lr_result();
+            preset_tool::Event::LrFinished { summary, error } => {
+                let lang = self.lang();
+                let st = &mut self.tools.preset;
+                st.busy = false;
+                // Kết quả đã trả phí nhưng chưa ghi được: giữ lại để nút "LƯU LẠI KẾT QUẢ" ghi lại mà không gọi server.
+                st.unsaved = summary.unsaved.clone();
+                self.dialog = Some(match error {
+                    Some(text) => Dialog::Info { title_key: "dlg_error", text },
+                    None => {
+                        Dialog::Info { title_key: "dlg_success", text: preset_tool::lr_summary_text(lang, &summary) }
+                    }
+                });
             }
-            lrc1_tool::Event::Failed(text) => {
-                self.tools.lr.busy = false;
-                self.lr_error(text);
+            // Hai chế độ sửa tại chỗ dùng chung bộ máy lô của tab C1 → XMP Mix (không có bước gửi lên server để tính WB).
+            preset_tool::Event::Batch(c1xmp_tool::Event::Sending { .. }) => {}
+            preset_tool::Event::Batch(c1xmp_tool::Event::Finished(result)) => {
+                self.tools.preset.busy = false;
+                self.dialog = Some(self.batch_dialog(result));
             }
         }
     }
@@ -778,13 +843,18 @@ impl PeaMarkApp {
             c1xmp_tool::Event::Finished(result) => {
                 self.tools.c1x.busy = false;
                 self.tools.c1x.sending = None;
-                self.dialog = Some(match result {
-                    Ok(summary) => {
-                        Dialog::Info { title_key: "dlg_success", text: c1xmp_tool::summary_text(self.lang(), &summary) }
-                    }
-                    Err(text) => Dialog::Info { title_key: "dlg_error", text },
-                });
+                self.dialog = Some(self.batch_dialog(result));
             }
+        }
+    }
+
+    /// Hộp thoại khi một lô `.cos`/`.xmp` xong: tổng kết hoặc lỗi chung của lô.
+    fn batch_dialog(&self, result: Result<c1xmp_tool::Summary, String>) -> Dialog {
+        match result {
+            Ok(summary) => {
+                Dialog::Info { title_key: "dlg_success", text: c1xmp_tool::summary_text(self.lang(), &summary) }
+            }
+            Err(text) => Dialog::Info { title_key: "dlg_error", text },
         }
     }
 

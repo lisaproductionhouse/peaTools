@@ -51,7 +51,9 @@ const BANNER_RETRY_SECS: u64 = 120;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Nle,
-    LrC1,
+    /// Ba chế độ chuyển đổi thuần tuý theo thư mục: LR → C1, C1 → C1, LR → LR.
+    Preset,
+    /// C1 → XMP Mix: thông số từ `.cos` + bù trừ, ghi vào bản sao của Preset XMP mẫu.
     C1Xmp,
     BuildList,
     Filter,
@@ -63,12 +65,12 @@ pub enum Page {
 impl Page {
     /// Các tab công cụ theo thứ tự trên thanh bên (tab đầu tiên là trang mở sẵn khi khởi động).
     pub const TOOLS: [Page; 7] =
-        [Page::Nle, Page::LrC1, Page::C1Xmp, Page::BuildList, Page::Filter, Page::Clean, Page::Space];
+        [Page::Nle, Page::Preset, Page::C1Xmp, Page::BuildList, Page::Filter, Page::Clean, Page::Space];
 
     pub fn title_key(self) -> &'static str {
         match self {
             Page::Nle => "tab_nle",
-            Page::LrC1 => "tab_lr_c1",
+            Page::Preset => "tab_preset",
             Page::C1Xmp => "tab_c1_xmp",
             Page::BuildList => "tab_list",
             Page::Filter => "tab_tools",
@@ -81,7 +83,7 @@ impl Page {
     pub fn tooltip_key(self) -> &'static str {
         match self {
             Page::Nle => "tt_tab_nle",
-            Page::LrC1 => "tt_tab_lr_c1",
+            Page::Preset => "tt_tab_preset",
             Page::C1Xmp => "tt_tab_c1_xmp",
             Page::BuildList => "tt_tab_list",
             Page::Filter => "tt_tab_tools",
@@ -94,7 +96,7 @@ impl Page {
     pub fn icon(self) -> &'static str {
         match self {
             Page::Nle => "🎬",
-            Page::LrC1 => "🔄",
+            Page::Preset => "🔄",
             Page::C1Xmp => "🔁",
             // Không dùng 📋: font đi kèm vẽ nó như một cái nhãn (tag), dễ nhầm.
             Page::BuildList => "📝",
@@ -107,10 +109,13 @@ impl Page {
 
     /// Khoá giá trong bảng giá của server (`app_config.json` → `costs`). Trang Cài đặt không có; trang Lọc file cũng
     /// không có vì ba nút lọc RAW miễn phí (chỉ "TẠO LIST" của tab Tạo list tính phí `tools`).
+    ///
+    /// Trang Preset có giá theo chế độ đang chọn (LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ là `c1_xmp`): khoá ở đây là của
+    /// chế độ mặc định, nhãn giá trên đầu trang lấy khoá của chế độ đang chọn (`PresetMode::cost_key`).
     pub fn cost_key(self) -> Option<&'static str> {
         match self {
             Page::Nle => Some("nle"),
-            Page::LrC1 => Some("lr_c1"),
+            Page::Preset => Some("lr_c1"),
             Page::C1Xmp => Some("c1_xmp"),
             Page::BuildList => Some("tools"),
             Page::Filter => None,
@@ -217,7 +222,7 @@ pub struct PeaMarkApp {
 
     pub(crate) page: Page,
 
-    // Các công cụ: Dung lượng, Dọn dẹp, Lọc file, LR → C1, C1 → XMP.
+    // Các công cụ: Dung lượng, Dọn dẹp, Lọc file, Preset, C1 → XMP Mix, NLE Convert.
     pub(crate) tools: Tools,
 
     // Form đăng nhập.
@@ -766,17 +771,17 @@ mod tests {
         }
     }
 
-    /// Thứ tự các tab trên thanh bên: NLE Convert | LR → C1 | C1 → XMP | Tạo list | Lọc file | Dọn dẹp | Dung lượng.
+    /// Thứ tự các tab trên thanh bên: NLE Convert | Preset | C1 → XMP Mix | Tạo list | Lọc file | Dọn dẹp | Dung lượng.
     #[test]
     fn sidebar_tab_order_is_nle_first_and_build_list_just_above_filter() {
         let titles = |lang| Page::TOOLS.iter().map(|p| tr(lang, p.title_key())).collect::<Vec<_>>();
         assert_eq!(
             titles(Lang::Vi),
-            ["NLE Convert", "LR → C1", "C1 → XMP", "Tạo list", "Lọc file", "Dọn dẹp", "Dung lượng"]
+            ["NLE Convert", "Preset", "C1 → XMP Mix", "Tạo list", "Lọc file", "Dọn dẹp", "Dung lượng"]
         );
         assert_eq!(
             titles(Lang::En),
-            ["NLE Convert", "LR → C1", "C1 → XMP", "Create List", "Filter", "Clean Up", "Space"]
+            ["NLE Convert", "Preset", "C1 → XMP Mix", "Create List", "Filter", "Clean Up", "Space"]
         );
         // Không có hai tab trùng, và mỗi tab có biểu tượng riêng để phân biệt trên thanh bên.
         let mut icons: Vec<_> = Page::TOOLS.iter().chain([&Page::Settings]).map(|p| p.icon()).collect();

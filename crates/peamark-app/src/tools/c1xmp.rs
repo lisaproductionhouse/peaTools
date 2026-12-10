@@ -1,5 +1,9 @@
-//! Tab C1 → XMP (`start_c1_to_xmp_conversion`): đọc cả lô file `.cos`/`.xmp`, tính kết quả ngay trên máy (logic của
+//! Bộ máy xử lý lô file `.cos`/`.xmp` (`start_c1_to_xmp_conversion`): đọc cả lô, tính kết quả ngay trên máy (logic của
 //! peaSuite, xem `peamark_core::tools::c1sync`) rồi ghi ra đĩa, sao lưu bản cũ trước khi ghi đè.
+//!
+//! Tab C1 → XMP Mix chỉ có MỘT luồng ([`C1Mode::C1ToLr`]): lấy thông số từ `.cos`, cộng bù trừ rồi ghi vào bản sao của
+//! file Preset XMP mẫu. Hai chế độ sửa tại chỗ (C1 → C1, LR → LR) thuộc tab Preset ([`super::preset`]) nhưng dùng chung bộ
+//! máy này; [`tool_of`] và [`event_for`] đưa log, trạng thái "đang chạy" và kết quả của lô về đúng tab theo chế độ.
 //!
 //! Phí tính MỘT lần cho cả lô, theo hai cách tuỳ trường hợp:
 //!
@@ -25,15 +29,16 @@ use peamark_core::{
 };
 use serde_json::json;
 
-use super::{Amounts, Billing, LogBox, LogKind, PathCheck, PathKind, ToolEvent, ToolId, convert_failure_text, fill};
+use super::{
+    Amounts, Billing, LogBox, LogKind, PathCheck, PathKind, ToolEvent, ToolId, convert_failure_text, fill, preset,
+};
 use crate::worker::ToolOut;
 
-/// Biểu mẫu của tab (các biến `c1x_*` của bản Python).
+/// Biểu mẫu của tab C1 → XMP Mix (các biến `c1x_*` của bản Python, chỉ còn luồng C1 → LR).
 #[derive(Default)]
 pub struct C1xState {
-    pub mode: C1Mode,
     pub folder: String,
-    /// File XMP mẫu (chỉ dùng ở chế độ C1 → LR).
+    /// File Preset XMP mẫu: mỗi file ra là một bản sao của file này với thông số lấy từ `.cos`.
     pub template: String,
     pub folder_check: PathCheck,
     pub template_check: PathCheck,
@@ -46,21 +51,23 @@ pub struct C1xState {
 }
 
 impl C1xState {
-    /// Nút BẮT ĐẦU XỬ LÝ chỉ bấm được khi thư mục có thật và (chế độ C1 → LR) file mẫu có thật (`check_c1x_paths`).
+    /// Nút BẮT ĐẦU XỬ LÝ chỉ bấm được khi thư mục `.cos` và file XMP mẫu đều có thật (`check_c1x_paths`).
     pub fn can_start(&mut self) -> bool {
         let folder_ok = self.folder_check.ok(&self.folder, PathKind::Dir);
-        // Hai chế độ còn lại không cần file mẫu.
-        let template_ok = !self.mode.needs_template() || self.template_check.ok(&self.template, PathKind::File);
+        let template_ok = self.template_check.ok(&self.template, PathKind::File);
         folder_ok && template_ok && !self.busy
     }
+}
 
-    /// Đổi chế độ (`c1x_toggle_mode`): ô bị khoá được bỏ tick và nút được kiểm tra lại đường dẫn.
-    pub fn select_mode(&mut self, mode: C1Mode) {
-        self.mode = mode;
-        self.checks.on_mode_selected(mode);
-        self.folder_check.forget();
-        self.template_check.forget();
-    }
+/// Tab nào hiển thị log và trạng thái "đang chạy" của một lô: chế độ sửa tại chỗ thuộc tab Preset, C1 → LR (ghi bản sao
+/// của file mẫu) thuộc tab C1 → XMP Mix.
+pub fn tool_of(mode: C1Mode) -> ToolId {
+    if mode.in_place() { ToolId::Preset } else { ToolId::C1Xmp }
+}
+
+/// Bọc sự kiện của bộ máy lô cho đúng tab của chế độ đang chạy (xem [`tool_of`]).
+fn event_for(mode: C1Mode, event: Event) -> ToolEvent {
+    if mode.in_place() { ToolEvent::Preset(preset::Event::Batch(event)) } else { ToolEvent::C1Xmp(event) }
 }
 
 /// Kết quả của cả lô khi không có lỗi chung.
@@ -158,11 +165,11 @@ pub fn summary_text(lang: Lang, summary: &Summary) -> String {
     }
 }
 
-/// Việc nền của nút BẮT ĐẦU XỬ LÝ (`_worker`).
+/// Việc nền của nút BẮT ĐẦU XỬ LÝ (`_worker`) của tab C1 → XMP Mix và của hai chế độ sửa tại chỗ của tab Preset.
 pub fn run(svc: &Service, out: &ToolOut, job: Job) {
-    let tool = ToolId::C1Xmp;
+    let tool = tool_of(job.mode);
     let lang = job.lang;
-    let finish = |result: Result<Summary, String>| out.send(ToolEvent::C1Xmp(Event::Finished(result)));
+    let finish = |result: Result<Summary, String>| out.send(event_for(job.mode, Event::Finished(result)));
 
     // 1. Đọc toàn bộ file nguồn vào RAM. File lỗi được báo từng dòng rồi bỏ qua; không đọc được file nào thì dừng, chưa
     //    tính phí.
@@ -217,7 +224,7 @@ fn process(svc: &Service, out: &ToolOut, job: &Job, items: &[core::BatchItem]) -
 
     let (server_reply, amounts) = if plan.needs_server_wb() {
         // C1 → LR có White Balance: cả lô lên server trong MỘT request, server trừ phí ngay trong request đó.
-        out.send(ToolEvent::C1Xmp(Event::Sending { n: file_count }));
+        out.send(event_for(job.mode, Event::Sending { n: file_count }));
         let batch = core::batch_json(job.mode, &job.checks, &job.offsets, items, job.template.as_deref());
         let res = svc.convert_c1_batch(&job.bill.token, &batch).map_err(|e| RunError::Batch(e.to_string()))?;
         let deduction =
@@ -245,6 +252,7 @@ fn process(svc: &Service, out: &ToolOut, job: &Job, items: &[core::BatchItem]) -
         backup_dir: &job.backup_dir,
     });
     let mut done = Done::default();
+    let tool = tool_of(job.mode);
     let mut record = |outcome: ItemOutcome| {
         if outcome.is_ok() {
             done.ok += 1;
@@ -253,7 +261,7 @@ fn process(svc: &Service, out: &ToolOut, job: &Job, items: &[core::BatchItem]) -
             done.backed_up += 1;
         }
         let (kind, text) = describe(lang, &outcome);
-        out.log(ToolId::C1Xmp, kind, text, false);
+        out.log(tool, kind, text, false);
     };
     match &server_results {
         Some(results) => {
@@ -278,51 +286,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn start_button_checks_the_folder_and_only_c1_to_lr_checks_the_template() {
+    fn start_button_needs_a_real_folder_and_a_real_template_file() {
         let dir = tempfile::tempdir().unwrap();
         let template = dir.path().join("mau.xmp");
         std::fs::write(&template, "x").unwrap();
 
         let mut state = C1xState { folder: dir.path().to_string_lossy().into_owned(), ..C1xState::default() };
-        assert_eq!(state.mode, C1Mode::C1ToLr, "chế độ mặc định");
-        assert!(!state.can_start(), "C1 → LR cần file mẫu");
-        // Chế độ ghi đè tại chỗ không cần file mẫu; đổi chế độ thì kiểm tra lại ngay (như `c1x_toggle_mode`).
-        state.select_mode(C1Mode::C1ToC1);
-        assert!(state.can_start());
-        state.select_mode(C1Mode::C1ToLr);
-        assert!(!state.can_start());
-        state.template = template.to_string_lossy().into_owned();
-        assert!(state.can_start());
+        assert!(!state.can_start(), "luồng duy nhất luôn cần file mẫu");
+        state.template = dir.path().join("khong_co.xmp").to_string_lossy().into_owned();
+        assert!(!state.can_start(), "file mẫu không có thật");
+        state.template = dir.path().to_string_lossy().into_owned();
+        assert!(!state.can_start(), "thư mục không phải file mẫu");
+        state.template = format!(" {} ", template.display());
+        assert!(state.can_start(), "khoảng trắng hai đầu được bỏ như `.strip()`");
         state.busy = true;
         assert!(!state.can_start(), "đang chạy thì khoá nút");
         state.busy = false;
         state.folder = dir.path().join("khong_co").to_string_lossy().into_owned();
         assert!(!state.can_start(), "thư mục không có thật");
+        state.folder = template.to_string_lossy().into_owned();
+        assert!(!state.can_start(), "file không phải thư mục");
     }
 
     #[test]
-    fn selecting_a_mode_unticks_the_locked_boxes_and_never_ticks_them_again() {
-        let mut state = C1xState::default();
-        assert_eq!(state.checks, C1Checks::default());
-        state.select_mode(C1Mode::C1ToC1);
-        assert!(!state.checks.wb && state.checks.brightness);
-        state.select_mode(C1Mode::LrToLr);
-        assert!(!state.checks.wb && !state.checks.brightness, "ô được mở khoá nhưng không tự tick lại");
-        state.select_mode(C1Mode::C1ToLr);
-        assert!(!state.checks.wb && !state.checks.brightness);
+    fn the_form_starts_with_the_c1_to_lr_defaults_and_nothing_is_ever_locked() {
+        let state = C1xState::default();
+        let checks = state.checks;
+        assert_eq!(checks, C1Checks::default());
+        assert!(checks.exposure && checks.brightness && checks.wb && checks.shadows && checks.saturation);
+        assert!(!checks.rotation, "Rotation mặc định tắt");
+        // Chỉ có luồng C1 → LR nên không ô nào bị khoá: Rotation và White Balance luôn bật/tắt được.
+        let mode = C1Mode::C1ToLr;
+        assert!(!mode.wb_locked() && !mode.brightness_locked() && !mode.rotation_locked());
     }
 
     #[test]
-    fn the_rotation_box_is_off_by_default_and_unticked_by_the_in_place_modes() {
-        let mut state = C1xState::default();
-        assert!(!state.checks.rotation);
-        state.checks.rotation = true;
-        state.select_mode(C1Mode::C1ToLr);
-        assert!(state.checks.rotation);
-        state.select_mode(C1Mode::LrToLr);
-        assert!(!state.checks.rotation);
-        state.select_mode(C1Mode::C1ToLr);
-        assert!(!state.checks.rotation, "mở khoá nhưng không tự tick lại");
+    fn batches_are_routed_to_the_tab_of_their_mode() {
+        // Ghi đè tại chỗ -> tab Preset; ghi bản sao của file mẫu -> tab C1 → XMP Mix.
+        assert_eq!(tool_of(C1Mode::C1ToLr), ToolId::C1Xmp);
+        assert_eq!(tool_of(C1Mode::C1ToC1), ToolId::Preset);
+        assert_eq!(tool_of(C1Mode::LrToLr), ToolId::Preset);
+        let finished = |mode: C1Mode| event_for(mode, Event::Finished(Err("x".into())));
+        assert!(matches!(finished(C1Mode::C1ToLr), ToolEvent::C1Xmp(Event::Finished(_))));
+        for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
+            assert!(matches!(finished(mode), ToolEvent::Preset(preset::Event::Batch(Event::Finished(_)))));
+        }
+        assert!(matches!(
+            event_for(C1Mode::C1ToLr, Event::Sending { n: 2 }),
+            ToolEvent::C1Xmp(Event::Sending { n: 2 })
+        ));
     }
 
     #[test]

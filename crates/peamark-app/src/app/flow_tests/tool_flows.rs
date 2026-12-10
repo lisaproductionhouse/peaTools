@@ -12,7 +12,7 @@ use peamark_core::{
     i18n::tooltip,
     tools::{
         clean::CleanMode,
-        convert::{self as convert_core, BatchItem, C1Checks, C1Mode, C1OffsetText, C1Offsets},
+        convert::{self as convert_core, BatchItem, C1Checks, C1Mode, C1OffsetText, C1Offsets, PresetMode},
         filter::ListFormat,
         nle::{self as nle_core, NleApp},
         pytext,
@@ -23,7 +23,6 @@ use super::*;
 use crate::tools::{
     LogBox, LogKind, fill,
     filter::{ExtPick, FilterState, SyncMode},
-    lrc1::Unsaved,
     nle::Unsaved as NleUnsaved,
 };
 
@@ -38,41 +37,6 @@ fn sparse(path: &Path, size: u64) {
 
 fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => out.push(b' '),
-            b'%' => {
-                let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
-                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                    Some(b) => {
-                        out.push(b);
-                        i += 2;
-                    }
-                    None => out.push(b'%'),
-                }
-            }
-            b => out.push(b),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Giá trị của một trường trong thân form-urlencoded của request.
-fn field(req: &Recorded, name: &str) -> String {
-    req.body
-        .split('&')
-        .find_map(|pair| {
-            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            (percent_decode(k) == name).then(|| percent_decode(v))
-        })
-        .unwrap_or_else(|| panic!("thiếu trường {name} trong {:?}", req.body))
 }
 
 /// App đã đăng nhập (token `jwt.new`, 12 Gold) và đã tải bảng giá `costs` từ server.
@@ -1800,10 +1764,13 @@ fn a_fresh_app_opens_on_the_first_sidebar_tab() {
     assert_eq!(h.app.page, Page::TOOLS[0]);
 }
 
-// ----- LR → C1 ---------------------------------------------------------------------------------------------------
+// ----- Preset: LR → C1 (cả thư mục) --------------------------------------------------------------------------------
 
-/// Nội dung `.costyle` mà server giả trả về: nhiều dòng, có tiếng Việt.
-const COSTYLE: &str = "<?xml version=\"1.0\"?>\n<Style name=\"Màu phim\">\n</Style>\n";
+/// Nội dung `.costyle` mà server giả trả về cho file `name`: nhiều dòng, có tiếng Việt, mang tên file để thấy mỗi file
+/// nhận đúng kết quả của mình.
+fn costyle_of(name: &str) -> String {
+    format!("<?xml version=\"1.0\"?>\n<Style name=\"Màu phim {name}\">\n</Style>\n")
+}
 
 /// Nội dung file ghi ra đĩa: mỗi `\n` thành xuống dòng của hệ điều hành (`os.linesep`), như `open(..., "w")` của Python.
 fn on_disk(content: &str) -> String {
@@ -1815,96 +1782,179 @@ fn types(entries: &[(&str, &[&str])]) -> OwnedTypes {
     entries.iter().map(|(name, exts)| (name.to_string(), exts.iter().map(|e| e.to_string()).collect())).collect()
 }
 
-fn costyle_types() -> OwnedTypes {
-    types(&[(text("lbl_costyle_files"), &["costyle"])])
-}
-
 fn log_of(log: &LogBox) -> Vec<(LogKind, String)> {
     log.lines().iter().map(|line| (line.kind, line.text.clone())).collect()
 }
 
-/// `dir/Look.xmp` (xuống dòng CRLF như file Lightroom trên Windows), đã điền vào ô đường dẫn của tab LR → C1.
-fn lr_fixture(h: &mut Harness) -> (tempfile::TempDir, PathBuf) {
+/// Tên mọi mục trong `dir` (file lẫn thư mục), đã sắp xếp.
+fn dir_listing(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+/// Nội dung (LF) của file Lightroom `name`: có tiếng Việt, mang tên file để mỗi file gửi lên một nội dung riêng.
+fn lr_source_lf(name: &str) -> String {
+    format!("<x:xmpmeta>\n  <crs:Name>{name} Tiếng Việt</crs:Name>\n</x:xmpmeta>\n")
+}
+
+/// Thư mục nguồn của tab Preset ở chế độ LR → C1: các file `names` (xuống dòng CRLF như file tạo trên Windows) cộng vài
+/// mục phải bị bỏ qua (một file `.txt`, một thư mục tên `Thu_muc.xmp`). Đã chọn chế độ LR → C1 và điền ô thư mục nguồn.
+fn lr_box(h: &mut Harness, names: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("Look.xmp");
-    fs::write(&file, "<x:xmpmeta>\r\n  <crs:Name>Tiếng Việt</crs:Name>\r\n</x:xmpmeta>\r\n").unwrap();
-    h.app.tools.lr.path = dir_text(&file);
-    (dir, file)
+    for name in names {
+        fs::write(dir.path().join(name), lr_source_lf(name).replace('\n', "\r\n")).unwrap();
+    }
+    write(&dir.path().join("ghi_chu.txt"), "bỏ qua");
+    fs::create_dir_all(dir.path().join("Thu_muc.xmp")).unwrap();
+    let preset = &mut h.app.tools.preset;
+    preset.select_mode(PresetMode::LrToC1);
+    preset.folder = dir_text(dir.path());
+    dir
+}
+
+/// Mỗi file của `names` nhận `.costyle` của riêng nó; số dư mới giảm 1 Gold sau mỗi file, bắt đầu từ `start_gold - 1`.
+fn serve_costyles(h: &mut Harness, names: &[&str], start_gold: i64) {
+    h.set_script(|s| {
+        for (i, name) in names.iter().enumerate() {
+            s.lr_by_file.insert(name.to_string(), ok_lr(&costyle_of(name), start_gold - 1 - i as i64, 1));
+        }
+    });
+}
+
+/// Bấm nút bắt đầu của tab Preset rồi chờ hộp thoại kết quả và ít nhất `usage` lần log sử dụng.
+fn run_preset(h: &mut Harness, usage: usize) {
+    h.app.click_preset_start();
+    assert!(h.app.tools.preset.busy, "nút phải bị khoá ngay khi bấm");
+    h.pump_until("hộp thoại kết quả", |a| a.dialog.is_some());
+    h.pump_until_requests("log_usage", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() >= usage);
+}
+
+/// Tên các file đã gửi lên `lr_xmp_to_c1.php`, theo thứ tự gửi.
+fn lr_sent_names(h: &Harness) -> Vec<String> {
+    h.server.requests_to("/lr_xmp_to_c1.php").iter().map(|req| field(req, "filename")).collect()
 }
 
 #[test]
-fn lr_convert_sends_the_file_saves_the_result_and_logs_usage_after_the_server_charged() {
-    let mut h = logged_in("lr_ok", json!({"lr_c1": 1}));
-    let (dir, _file) = lr_fixture(&mut h);
-    h.set_script(|s| s.lr_convert = ok_lr(COSTYLE, 11, 1));
-    // Người dùng gõ tên không có đuôi: bản Python (`defaultextension=".costyle"`) thêm `.costyle`.
-    h.picks.lock().unwrap().saves.push_back(Some(dir.path().join("Style")));
-    assert!(h.app.tools.lr.can_convert());
+fn preset_lr_to_c1_converts_every_lightroom_file_of_the_folder_and_the_server_bills_each_one() {
+    let mut h = logged_in("preset_lr_ok", json!({"lr_c1": 1}));
+    // `B.lrtemplate` và `B.xmp` cùng tên gốc; `c.XMP` viết hoa đuôi vẫn được nhận. File khác đuôi và thư mục bị bỏ qua.
+    let dir = lr_box(&mut h, &["B.xmp", "A.xmp", "B.lrtemplate", "c.XMP"]);
+    let names = ["A.xmp", "B.lrtemplate", "B.xmp", "c.XMP"];
+    serve_costyles(&mut h, &names, 12);
 
-    h.app.click_lr_convert();
-    assert!(h.app.tools.lr.busy, "nút phải bị khoá ngay khi bấm");
-    h.pump_until("hộp thoại kết quả", |a| a.dialog.is_some());
-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
+    run_preset(&mut h, 4);
 
-    // Server nhận đúng file: xuống dòng đã về `\n` (như `open(..., "r")`), kèm token và tên file.
+    // Mỗi file một request, theo thứ tự sắp xếp: xuống dòng về `\n` (như `open(..., "r")`), kèm token và tên file.
     let sent = h.server.requests_to("/lr_xmp_to_c1.php");
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].header("authorization"), Some("Bearer jwt.new"));
-    assert_eq!(field(&sent[0], "filename"), "Look.xmp");
-    assert_eq!(field(&sent[0], "file_data"), "<x:xmpmeta>\n  <crs:Name>Tiếng Việt</crs:Name>\n</x:xmpmeta>\n");
+    assert_eq!(sent.len(), 4);
+    for (req, name) in sent.iter().zip(names) {
+        assert_eq!(req.header("authorization"), Some("Bearer jwt.new"));
+        assert_eq!(field(req, "filename"), name);
+        assert_eq!(field(req, "file_data"), lr_source_lf(name));
+    }
 
-    // Hộp "Lưu" gợi ý `<tên>_Converted.costyle` và chỉ có bộ lọc .costyle; file ghi ra với đuôi đã được thêm.
-    assert_eq!(
-        h.picks.lock().unwrap().save_calls,
-        [("Look_Converted.costyle".to_string(), costyle_types())],
-        "tên gợi ý và bộ lọc của hộp Lưu"
-    );
-    assert_eq!(h.picks.lock().unwrap().save_dirs, [""], "hộp Lưu của LR không chỉ định thư mục mở sẵn");
-    let saved = dir.path().join("Style.costyle");
-    assert_eq!(fs::read_to_string(&saved).unwrap(), on_disk(COSTYLE));
-    let message = fill(text("msg_lr_saved"), &[("path", &dir_text(&saved))]);
-    assert_eq!(info_dialog(&h), ("dlg_success", message.clone()));
-    // Thông báo có xuống dòng nên log tách thành hai dòng hiển thị cùng kiểu.
-    let logged: Vec<(LogKind, String)> = message.split('\n').map(|part| (LogKind::Success, part.to_string())).collect();
-    assert_eq!(log_of(&h.app.tools.lr.log), logged);
-    assert!(h.app.tools.lr.unsaved.is_none() && !h.app.tools.lr.busy);
+    // `.costyle` nằm ngay cạnh file nguồn; hai file cùng tên gốc không đè nhau; file nguồn không bị đụng tới.
+    let outputs = ["A_Converted.costyle", "B_Converted.costyle", "B_xmp_Converted.costyle", "c_Converted.costyle"];
+    for (name, out) in names.iter().zip(outputs) {
+        assert_eq!(fs::read_to_string(dir.path().join(out)).unwrap(), on_disk(&costyle_of(name)), "{out}");
+        assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), lr_source_lf(name).replace('\n', "\r\n"));
+    }
+    let mut expected_listing: Vec<String> =
+        names.iter().chain(&outputs).chain(&["ghi_chu.txt", "Thu_muc.xmp"]).map(|name| name.to_string()).collect();
+    expected_listing.sort();
+    assert_eq!(dir_listing(dir.path()), expected_listing, "không có thư mục sao lưu vì không file cũ nào bị ghi đè");
 
-    // Phí do server trừ ngay trong request chuyển đổi: không có deduct_balance.php, số dư lấy từ phản hồi.
+    let expected_log: Vec<(LogKind, String)> =
+        names.iter().zip(outputs).map(|(name, out)| (LogKind::Success, format!("✅ {name}  ->  {out}"))).collect();
+    assert_eq!(log_of(&h.app.tools.preset.log), expected_log);
+    let summary = format!("{}: 4/4\n{}", text("msg_c1x_done"), dir_text(dir.path()));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    assert!(!h.app.tools.preset.busy && h.app.tools.preset.unsaved.is_empty());
+
+    // Phí do server trừ ngay trong từng request chuyển đổi: không có deduct_balance.php, số dư lấy từ phản hồi cuối.
     assert!(h.server.requests_to("/deduct_balance.php").is_empty());
     let account = h.app.session.account();
-    assert_eq!((account.gold, account.coin), (11, 3));
+    assert_eq!((account.gold, account.coin), (8, 3));
 
-    // Log sử dụng đi sau request chuyển đổi, kèm đúng số vừa trừ.
-    let order = paths(&h.server.requests());
-    let convert_at = order.iter().position(|p| p == "POST /lr_xmp_to_c1.php").unwrap();
-    let usage_at = order.iter().position(|p| p == "POST /log_usage.php").unwrap();
-    assert!(convert_at < usage_at, "thứ tự request: {order:?}");
-    let usage = &h.server.requests_to("/log_usage.php")[0];
-    assert_eq!(usage.header("authorization"), Some("Bearer jwt.new"));
-    assert_eq!(field(usage, "tool_name"), "LR to C1");
-    assert_eq!(field(usage, "details"), r#"{"filename": "Look.xmp"}"#);
-    assert_eq!(field(usage, "gold_deducted"), "1");
-    assert_eq!(field(usage, "coin_deducted"), "0");
+    // Mỗi file một log sử dụng riêng, đi ngay sau request chuyển đổi của chính nó.
+    let order: Vec<String> = paths(&h.server.requests())
+        .into_iter()
+        .filter(|p| p.ends_with("/lr_xmp_to_c1.php") || p.ends_with("/log_usage.php"))
+        .collect();
+    assert_eq!(order, ["POST /lr_xmp_to_c1.php", "POST /log_usage.php"].repeat(4));
+    let usage = h.server.requests_to("/log_usage.php");
+    assert_eq!(usage.len(), 4);
+    for (req, name) in usage.iter().zip(names) {
+        assert_eq!(req.header("authorization"), Some("Bearer jwt.new"));
+        assert_eq!(field(req, "tool_name"), "LR to C1");
+        assert_eq!(field(req, "details"), format!(r#"{{"filename": "{name}"}}"#));
+        assert_eq!(field(req, "gold_deducted"), "1");
+        assert_eq!(field(req, "coin_deducted"), "0");
+    }
 
-    // Lần chuyển đổi sau xoá log cũ; tên đã có đuôi thì giữ nguyên, không thành `.costyle.costyle`.
+    // Chạy lại: log cũ bị xoá, và các `.costyle` do lần trước tạo ra được sao lưu rồi mới bị ghi đè.
     h.app.dialog = None;
-    let second = dir.path().join("Second.costyle");
-    h.picks.lock().unwrap().saves.push_back(Some(second.clone()));
-    h.app.click_lr_convert();
+    h.app.click_preset_start();
     h.pump_until("hộp thoại kết quả", |a| a.dialog.is_some());
-    assert_eq!(fs::read_to_string(&second).unwrap(), on_disk(COSTYLE));
-    assert!(!dir.path().join("Second.costyle.costyle").exists());
-    let log = h.app.tools.lr.log.text();
-    assert_has(&log, "Second.costyle", "dòng lưu của lần sau");
-    assert_lacks(&log, "Style.costyle", "dòng của lần trước (log bị xoá khi bấm lại)");
+    let backups = backup_dirs(dir.path());
+    assert_eq!(backups.len(), 1);
+    let mut backed_up: Vec<String> = outputs.iter().map(|out| out.to_string()).collect();
+    backed_up.sort();
+    assert_eq!(dir_listing(&backups[0]), backed_up);
+    let expected_log: Vec<(LogKind, String)> = names
+        .iter()
+        .zip(outputs)
+        .map(|(&name, out)| (LogKind::Success, fill(text("msg_preset_item_backup"), &[("src", name), ("dst", out)])))
+        .collect();
+    assert_eq!(log_of(&h.app.tools.preset.log), expected_log, "mọi dòng của lần chạy lại đều nêu việc sao lưu");
+    let backup_note = format!("\n{}:\n{}", text("msg_c1x_backup_note"), dir_text(&backups[0]));
+    let summary = format!("{}: 4/4\n{}{backup_note}", text("msg_c1x_done"), dir_text(dir.path()));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
 }
 
 #[test]
-fn lr_convert_server_errors_show_the_reason_and_leave_the_balance_alone() {
-    let mut h = logged_in("lr_error", json!({"lr_c1": 1}));
-    let (_dir, _file) = lr_fixture(&mut h);
+fn preset_lr_to_c1_backs_up_a_costyle_that_already_exists_before_overwriting_it() {
+    let mut h = logged_in("preset_lr_backup", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp"]);
+    serve_costyles(&mut h, &["A.xmp", "B.xmp"], 12);
+    // `A_Converted.costyle` đã có sẵn (bản người dùng đã chỉnh tay); `B_Converted.costyle` thì chưa.
+    let mine = "<Style>bản của người dùng</Style>\r\n";
+    fs::write(dir.path().join("A_Converted.costyle"), mine).unwrap();
 
-    // (phản hồi của server, nội dung hộp thoại lỗi)
+    run_preset(&mut h, 2);
+
+    // Bản cũ được sao lưu nguyên byte vào thư mục con kèm thời gian rồi mới bị ghi đè; B mới nên không có bản sao lưu.
+    let backups = backup_dirs(dir.path());
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read_to_string(backups[0].join("A_Converted.costyle")).unwrap(), mine);
+    assert_eq!(fs::read_dir(&backups[0]).unwrap().count(), 1);
+    assert_eq!(fs::read_to_string(dir.path().join("A_Converted.costyle")).unwrap(), on_disk(&costyle_of("A.xmp")));
+    assert_eq!(fs::read_to_string(dir.path().join("B_Converted.costyle")).unwrap(), on_disk(&costyle_of("B.xmp")));
+    assert_eq!(
+        log_of(&h.app.tools.preset.log),
+        [
+            (
+                LogKind::Success,
+                fill(text("msg_preset_item_backup"), &[("src", "A.xmp"), ("dst", "A_Converted.costyle")])
+            ),
+            (LogKind::Success, "✅ B.xmp  ->  B_Converted.costyle".to_string()),
+        ]
+    );
+    let summary = format!(
+        "{}: 2/2\n{}\n{}:\n{}",
+        text("msg_c1x_done"),
+        dir_text(dir.path()),
+        text("msg_c1x_backup_note"),
+        dir_text(&backups[0])
+    );
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+}
+
+#[test]
+fn preset_lr_to_c1_server_errors_skip_that_file_only_and_are_not_billed() {
+    // (phản hồi của server cho B.xmp, lý do hiện trong log)
     let cases = [
         (json!({"status": "error", "message": "Không đủ số dư"}).to_string(), "Không đủ số dư".to_string()),
         // Không kèm lý do: "Lỗi Server".
@@ -1913,150 +1963,251 @@ fn lr_convert_server_errors_show_the_reason_and_leave_the_balance_alone() {
         ("[1, 2]".to_string(), "'list' object has no attribute 'get'".to_string()),
     ];
     for (reply, shown) in cases {
-        h.app.dialog = None;
-        h.set_script(|s| s.lr_convert = reply);
-        h.app.click_lr_convert();
-        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
-        assert_eq!(info_dialog(&h), ("dlg_error", shown.clone()));
-        assert_eq!(log_of(&h.app.tools.lr.log), [(LogKind::Error, format!("❌ {shown}"))]);
-        assert!(!h.app.tools.lr.busy && h.app.tools.lr.unsaved.is_none());
-    }
+        let mut h = logged_in("preset_lr_error", json!({"lr_c1": 1}));
+        let dir = lr_box(&mut h, &["A.xmp", "B.xmp", "C.xmp"]);
+        serve_costyles(&mut h, &["A.xmp", "C.xmp"], 12);
+        h.set_script(|s| {
+            s.lr_by_file.insert("B.xmp".to_string(), reply);
+        });
 
-    // Phản hồi không đọc được (không phải JSON): vẫn là hộp thoại lỗi, không treo.
-    h.app.dialog = None;
-    h.set_script(|s| s.lr_convert = "<html>Bad gateway</html>".into());
-    h.app.click_lr_convert();
-    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+        run_preset(&mut h, 2);
+
+        // Cả ba file đều được gửi; B bị từ chối nên không có `.costyle`, không bị tính phí và không có log sử dụng.
+        assert_eq!(lr_sent_names(&h), ["A.xmp", "B.xmp", "C.xmp"], "{shown}");
+        assert!(dir.path().join("A_Converted.costyle").is_file() && dir.path().join("C_Converted.costyle").is_file());
+        assert!(!dir.path().join("B_Converted.costyle").exists(), "{shown}");
+        assert_eq!(
+            log_of(&h.app.tools.preset.log),
+            [
+                (LogKind::Success, "✅ A.xmp  ->  A_Converted.costyle".to_string()),
+                (LogKind::Error, format!("❌ B.xmp: {shown}")),
+                (LogKind::Success, "✅ C.xmp  ->  C_Converted.costyle".to_string()),
+            ]
+        );
+        let summary = format!("{}: 2/3\n{}", text("msg_c1x_done"), dir_text(dir.path()));
+        assert_eq!(info_dialog(&h), ("dlg_success", summary), "{shown}");
+        assert!(!h.app.tools.preset.busy);
+        h.settle(100);
+        let usage: Vec<String> =
+            h.server.requests_to("/log_usage.php").iter().map(|req| field(req, "details")).collect();
+        assert_eq!(usage, [r#"{"filename": "A.xmp"}"#, r#"{"filename": "C.xmp"}"#], "{shown}");
+        assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+        assert_eq!(h.app.session.account().gold, 10, "số dư theo phản hồi của file cuối: {shown}");
+    }
+}
+
+#[test]
+fn preset_lr_to_c1_stops_the_batch_when_the_server_answers_with_something_unreadable() {
+    let mut h = logged_in("preset_lr_abort", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp", "C.xmp"]);
+    serve_costyles(&mut h, &["A.xmp", "C.xmp"], 12);
+    h.set_script(|s| {
+        s.lr_by_file.insert("B.xmp".to_string(), "<html>Bad gateway</html>".to_string());
+    });
+
+    run_preset(&mut h, 1);
+
+    // A xong; B nhận phản hồi không đọc được nên cả lô dừng (các file sau gần như chắc chắn cũng lỗi), C không được gửi.
+    assert_eq!(lr_sent_names(&h), ["A.xmp", "B.xmp"]);
+    assert!(dir.path().join("A_Converted.costyle").is_file());
+    assert!(!dir.path().join("B_Converted.costyle").exists() && !dir.path().join("C_Converted.costyle").exists());
     let (title, body) = info_dialog(&h);
     assert_eq!(title, "dlg_error");
-    assert!(!body.is_empty() && !h.app.tools.lr.busy);
-
+    let prefix = fill(text("msg_preset_aborted"), &[("done", "1"), ("total", "3"), ("e", "")]);
+    assert!(body.starts_with(&prefix) && body.len() > prefix.len(), "{body}");
+    let lines = log_of(&h.app.tools.preset.log);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0], (LogKind::Success, "✅ A.xmp  ->  A_Converted.costyle".to_string()));
+    assert_eq!(lines[1].0, LogKind::Error);
+    assert!(lines[1].1.starts_with("❌ B.xmp: "), "{}", lines[1].1);
+    assert!(!h.app.tools.preset.busy && h.app.tools.preset.unsaved.is_empty());
     h.settle(100);
-    assert!(h.picks.lock().unwrap().save_calls.is_empty(), "không có kết quả thì không hỏi nơi lưu");
-    assert!(h.server.requests_to("/log_usage.php").is_empty(), "thất bại thì không ghi log sử dụng");
-    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+    assert_eq!(h.server.requests_to("/log_usage.php").len(), 1, "chỉ file đã được trừ phí mới có log sử dụng");
+    assert_eq!(h.app.session.account().gold, 11);
+}
+
+#[test]
+fn preset_lr_to_c1_skips_files_that_are_not_valid_utf8_without_sending_them() {
+    let mut h = logged_in("preset_lr_utf8", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp", "C.xmp"]);
+    serve_costyles(&mut h, &["A.xmp", "C.xmp"], 12);
+    // File không phải UTF-8: Python báo UnicodeDecodeError cho file đó và không gửi gì lên server.
+    fs::write(dir.path().join("B.xmp"), b"ab\xff\xfe").unwrap();
+
+    run_preset(&mut h, 2);
+
+    assert_eq!(lr_sent_names(&h), ["A.xmp", "C.xmp"]);
+    let reason = "'utf-8' codec can't decode byte 0xff in position 2: invalid start byte";
+    assert_eq!(
+        log_of(&h.app.tools.preset.log),
+        [
+            (LogKind::Success, "✅ A.xmp  ->  A_Converted.costyle".to_string()),
+            (LogKind::Error, fill(text("msg_c1x_read_fail"), &[("name", "B.xmp"), ("e", reason)])),
+            (LogKind::Success, "✅ C.xmp  ->  C_Converted.costyle".to_string()),
+        ]
+    );
+    // Tổng là số file nguồn trong thư mục (3), kể cả file không đọc được.
+    let summary = format!("{}: 2/3\n{}", text("msg_c1x_done"), dir_text(dir.path()));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    assert!(!dir.path().join("B_Converted.costyle").exists());
+    assert_eq!(h.server.requests_to("/log_usage.php").len(), 2);
+}
+
+#[test]
+fn preset_lr_to_c1_sends_nothing_when_no_file_can_be_read() {
+    let mut h = logged_in("preset_lr_none_readable", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp"]);
+    for name in ["A.xmp", "B.xmp"] {
+        fs::write(dir.path().join(name), b"\xff").unwrap();
+    }
+
+    h.app.click_preset_start();
+    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+
+    assert_eq!(info_dialog(&h), ("dlg_error", text("msg_c1x_nothing_readable").to_string()));
+    assert_eq!(h.app.tools.preset.log.lines().len(), 2, "mỗi file một dòng báo không đọc được");
+    assert!(!h.app.tools.preset.busy);
+    h.settle(100);
+    for path in ["/lr_xmp_to_c1.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
     assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
 }
 
 #[test]
-fn lr_cancelling_the_save_dialog_keeps_the_paid_result_so_it_can_be_saved_again() {
-    let mut h = logged_in("lr_cancel", json!({"lr_c1": 1}));
-    let (dir, file) = lr_fixture(&mut h);
-    h.set_script(|s| s.lr_convert = ok_lr(COSTYLE, 11, 1));
+fn preset_lr_to_c1_keeps_a_paid_result_it_cannot_write_and_saves_it_again_without_the_server() {
+    let mut h = logged_in("preset_lr_unsaved", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp"]);
+    serve_costyles(&mut h, &["A.xmp", "B.xmp"], 12);
+    // Một thư mục chiếm chỗ tên file kết quả của A nên không ghi được (khác với quyền ghi: chạy bằng root vẫn lỗi).
+    let blocker = dir.path().join("A_Converted.costyle");
+    fs::create_dir_all(&blocker).unwrap();
 
-    // Kịch bản trống: người dùng bấm Huỷ ở hộp "Lưu".
-    h.app.click_lr_convert();
-    h.pump_until("kết quả chờ lưu", |a| a.tools.lr.unsaved.is_some() && !a.tools.lr.busy);
-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
-    assert_eq!(h.app.dialog, None, "huỷ hộp Lưu thì không có hộp thoại nào");
-    assert_eq!(h.picks.lock().unwrap().save_calls.len(), 1);
-    assert_eq!(h.app.tools.lr.unsaved, Some(Unsaved { source: file, content: COSTYLE.to_string() }));
-    assert_eq!(h.app.session.account().gold, 11, "phí đã bị trừ");
+    run_preset(&mut h, 2);
+
+    // B ghi được; A đã bị server trừ phí nên kết quả được giữ lại, và log sử dụng của cả hai vẫn được ghi.
+    assert_eq!(fs::read_to_string(dir.path().join("B_Converted.costyle")).unwrap(), on_disk(&costyle_of("B.xmp")));
+    assert!(blocker.is_dir());
+    let lines = log_of(&h.app.tools.preset.log);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].0, LogKind::Error);
+    let write_fail = fill(text("msg_c1x_write_fail"), &[("name", "A.xmp"), ("e", "")]);
+    assert!(lines[0].1.starts_with(&write_fail), "{}", lines[0].1);
+    assert_eq!(lines[1], (LogKind::Success, "✅ B.xmp  ->  B_Converted.costyle".to_string()));
+    let summary = format!("{}: 1/2\n{}\n\n⚠ {}", text("msg_c1x_done"), dir_text(dir.path()), text("msg_lr_unsaved"));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    assert_eq!(h.app.session.account().gold, 10, "phí của cả hai file đã bị trừ");
+    assert_eq!(h.server.requests_to("/log_usage.php").len(), 2);
+    {
+        let unsaved = &h.app.tools.preset.unsaved;
+        assert_eq!(unsaved.len(), 1);
+        assert_eq!(unsaved[0].folder, dir.path());
+        assert_eq!(unsaved[0].name, "A_Converted.costyle");
+        assert_eq!(unsaved[0].content, costyle_of("A.xmp"));
+        assert!(unsaved[0].backup_dir.starts_with(dir.path()));
+    }
 
     // Trang báo kết quả chưa được lưu và có nút lưu lại.
-    h.app.page = Page::LrC1;
+    h.app.page = Page::Preset;
     let shown = h.render(3);
     assert_has(&shown, text("msg_lr_unsaved"), "thông báo chưa lưu");
     assert_has(&shown, text("btn_lr_save_again"), "nút lưu lại");
 
-    // "LƯU LẠI KẾT QUẢ": hỏi lại nơi lưu và ghi file mà không gọi server lần nào nữa.
-    let target = dir.path().join("Again.costyle");
-    h.picks.lock().unwrap().saves.push_back(Some(target.clone()));
-    h.app.save_lr_result();
-    assert_eq!(fs::read_to_string(&target).unwrap(), on_disk(COSTYLE));
-    assert!(h.app.tools.lr.unsaved.is_none() && !h.app.tools.lr.busy);
-    assert_eq!(info_dialog(&h).0, "dlg_success");
-    assert_eq!(h.picks.lock().unwrap().save_calls[1].0, "Look_Converted.costyle");
+    // Lưu lại khi vẫn bị chặn: báo lỗi và vẫn giữ kết quả.
+    h.app.dialog = None;
+    h.app.click_preset_save_again();
+    let (title, body) = info_dialog(&h);
+    assert_eq!(title, "dlg_error");
+    assert!(body.starts_with("A_Converted.costyle: "), "{body}");
+    assert_eq!(h.app.tools.preset.unsaved.len(), 1);
+
+    // Hết bị chặn: ghi file mà không gọi server lần nào nữa.
+    h.app.dialog = None;
+    fs::remove_dir_all(&blocker).unwrap();
+    h.app.click_preset_save_again();
+    assert_eq!(fs::read_to_string(&blocker).unwrap(), on_disk(&costyle_of("A.xmp")));
+    assert!(h.app.tools.preset.unsaved.is_empty());
+    let saved = fill(text("msg_preset_saved_again"), &[("n", "1")]);
+    assert_eq!(info_dialog(&h), ("dlg_success", format!("{saved}\n{}", dir_text(dir.path()))));
     let shown = h.render(3);
     assert_lacks(&shown, text("msg_lr_unsaved"), "thông báo chưa lưu sau khi đã lưu");
     h.settle(100);
-    assert_eq!(h.server.requests_to("/lr_xmp_to_c1.php").len(), 1);
-    assert_eq!(h.server.requests_to("/log_usage.php").len(), 1);
+    assert_eq!(lr_sent_names(&h), ["A.xmp", "B.xmp"]);
+    assert_eq!(h.server.requests_to("/log_usage.php").len(), 2);
 
     // Không còn gì để lưu: nút lưu lại không làm gì.
     h.app.dialog = None;
-    h.app.save_lr_result();
-    assert_eq!(h.picks.lock().unwrap().save_calls.len(), 2);
+    h.app.click_preset_save_again();
     assert_eq!(h.app.dialog, None);
 }
 
 #[test]
-fn lr_save_failure_reports_the_error_and_keeps_the_result() {
-    let mut h = logged_in("lr_save_fail", json!({"lr_c1": 1}));
-    let (dir, _file) = lr_fixture(&mut h);
-    h.set_script(|s| s.lr_convert = ok_lr(COSTYLE, 11, 1));
-    // Thư mục đích không tồn tại nên không ghi được.
-    h.picks.lock().unwrap().saves.push_back(Some(dir.path().join("khong_co").join("Style.costyle")));
-
-    h.app.click_lr_convert();
-    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
-    let (title, body) = info_dialog(&h);
-    assert_eq!(title, "dlg_error");
-    assert!(!body.is_empty());
-    assert_eq!(log_of(&h.app.tools.lr.log), [(LogKind::Error, format!("❌ {body}"))]);
-    assert!(h.app.tools.lr.unsaved.is_some(), "kết quả đã trả phí phải được giữ lại");
-    assert!(!h.app.tools.lr.busy);
-
-    h.app.dialog = None;
-    let good = dir.path().join("Good.costyle");
-    h.picks.lock().unwrap().saves.push_back(Some(good.clone()));
-    h.app.save_lr_result();
-    assert_eq!(fs::read_to_string(&good).unwrap(), on_disk(COSTYLE));
-    assert!(h.app.tools.lr.unsaved.is_none());
-    assert_eq!(h.server.requests_to("/lr_xmp_to_c1.php").len(), 1);
-}
-
-#[test]
-fn lr_convert_stops_before_the_server_when_the_input_is_unusable() {
-    let mut h = logged_in("lr_input", json!({"lr_c1": 1}));
-    let (dir, file) = lr_fixture(&mut h);
-
-    // File không phải UTF-8: Python báo UnicodeDecodeError và không gửi gì lên server.
-    fs::write(&file, b"ab\xff\xfe").unwrap();
-    h.app.click_lr_convert();
-    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
-    assert_eq!(
-        info_dialog(&h),
-        ("dlg_error", "'utf-8' codec can't decode byte 0xff in position 2: invalid start byte".to_string())
-    );
-    assert!(!h.app.tools.lr.busy);
-
-    // Ô trống, file không có thật hay một thư mục: nút không làm gì (im lặng như Python).
-    let missing = dir_text(&dir.path().join("khong_co.xmp"));
-    for path in [String::new(), "   ".to_string(), missing, dir_text(dir.path())] {
-        h.app.dialog = None;
-        h.app.tools.lr.path = path;
-        h.app.click_lr_convert();
-        assert!(!h.app.tools.lr.busy && h.app.dialog.is_none());
-    }
-    h.settle(100);
-    assert!(h.server.requests_to("/lr_xmp_to_c1.php").is_empty());
-    assert!(h.server.requests_to("/log_usage.php").is_empty());
-}
-
-#[test]
-fn lr_empty_result_is_an_error_but_the_server_charge_is_still_recorded() {
-    let mut h = logged_in("lr_empty", json!({"lr_c1": 1}));
-    let (_dir, _file) = lr_fixture(&mut h);
+fn preset_lr_to_c1_empty_result_is_an_error_line_but_the_server_charge_is_still_recorded() {
+    let mut h = logged_in("preset_lr_empty", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp", "B.xmp"]);
     let missing_content =
-        json!({"status": "success", "new_gold": 11, "new_coin": 3, "gold_deducted": 1, "coin_deducted": 0});
-    for reply in [ok_lr("", 11, 1), missing_content.to_string()] {
-        h.app.dialog = None;
-        h.set_script(|s| s.lr_convert = reply);
-        h.app.click_lr_convert();
-        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
-        assert_eq!(info_dialog(&h), ("dlg_error", text("msg_conv_empty_result").to_string()));
-        assert!(!h.app.tools.lr.busy && h.app.tools.lr.unsaved.is_none());
-    }
-    // Python ghi ra file rỗng; bản này báo lỗi và không hỏi nơi lưu. Phí thì server đã trừ nên số dư và log vẫn ghi.
-    h.pump_until_requests("log_usage", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == 2);
-    assert!(h.picks.lock().unwrap().save_calls.is_empty());
-    assert_eq!(h.app.session.account().gold, 11);
-    assert_eq!(field(&h.server.requests_to("/log_usage.php")[1], "gold_deducted"), "1");
+        json!({"status": "success", "new_gold": 10, "new_coin": 3, "gold_deducted": 1, "coin_deducted": 0});
+    h.set_script(|s| {
+        s.lr_by_file.insert("A.xmp".to_string(), ok_lr("", 11, 1));
+        s.lr_by_file.insert("B.xmp".to_string(), missing_content.to_string());
+    });
+
+    run_preset(&mut h, 2);
+
+    // Python ghi ra file rỗng; bản này báo lỗi từng file và không ghi file nào. Phí thì server đã trừ nên số dư và log
+    // sử dụng vẫn được ghi.
+    let empty = text("msg_conv_empty_result");
+    assert_eq!(
+        log_of(&h.app.tools.preset.log),
+        [(LogKind::Error, format!("❌ A.xmp: {empty}")), (LogKind::Error, format!("❌ B.xmp: {empty}"))]
+    );
+    let summary = format!("{}: 0/2\n{}", text("msg_c1x_done"), dir_text(dir.path()));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    assert!(h.app.tools.preset.unsaved.is_empty());
+    assert!(!dir_listing(dir.path()).iter().any(|name| name.ends_with(".costyle")));
+    assert_eq!(h.app.session.account().gold, 10);
+    let usage = h.server.requests_to("/log_usage.php");
+    assert_eq!(usage.len(), 2);
+    assert_eq!(field(&usage[1], "gold_deducted"), "1");
 }
 
-// ----- C1 → XMP --------------------------------------------------------------------------------------------------
+#[test]
+fn preset_start_validates_the_folder_and_the_files_before_anything_else() {
+    let mut h = logged_in("preset_checks", json!({"lr_c1": 1, "c1_xmp": 2}));
+    let warning = |key: &'static str| ("dlg_warning", text(key).to_string());
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("Look.xmp");
+    write(&file, "x");
+    let empty = root.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    write(&empty.join("ghi_chu.txt"), "x");
+
+    for mode in PresetMode::ALL {
+        h.app.tools.preset.select_mode(mode);
+        // Thư mục nguồn không có thật, trống, chỉ có khoảng trắng hay là một file.
+        for folder in [dir_text(&root.path().join("none")), String::new(), "   ".to_string(), dir_text(&file)] {
+            h.app.dialog = None;
+            h.app.tools.preset.folder = folder;
+            h.app.click_preset_start();
+            assert_eq!(info_dialog(&h), warning("msg_preset_invalid_folder"), "{mode:?}");
+            assert!(!h.app.tools.preset.busy, "{mode:?}");
+        }
+        // Thư mục có thật nhưng không có file nguồn nào (file khác đuôi không tính).
+        h.app.dialog = None;
+        h.app.tools.preset.folder = dir_text(&empty);
+        h.app.click_preset_start();
+        assert_eq!(info_dialog(&h), warning("msg_c1x_no_cos"), "{mode:?}");
+        assert!(!h.app.tools.preset.busy, "{mode:?}");
+    }
+
+    h.settle(100);
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "tab Preset không bao giờ hỏi thư mục xuất");
+    for path in ["/lr_xmp_to_c1.php", "/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
+}
+
+// ----- C1 → XMP Mix --------------------------------------------------------------------------------------------------
 
 /// File XMP mẫu của Lightroom (LF; ghi ra đĩa với CRLF). Có đủ các thuộc tính mà bản chạy ở máy cần ghi vào; thêm một
 /// thuộc tính lạ (`crs:Name`) để thấy các byte còn lại của mẫu được giữ nguyên.
@@ -2077,7 +2228,8 @@ const TEMPLATE: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
 </x:xmpmeta>
 "#;
 
-/// `root/src` là thư mục nguồn, `root/out` là thư mục xuất (chế độ C1 → LR), `root/mau.xmp` là file XMP mẫu.
+/// `root/src` là thư mục nguồn, `root/out` là thư mục xuất của tab C1 → XMP Mix, `root/mau.xmp` là file XMP mẫu. Tab
+/// Preset chỉ dùng thư mục nguồn.
 struct C1xBox {
     root: tempfile::TempDir,
 }
@@ -2142,9 +2294,9 @@ fn source_on_disk(mode: C1Mode, name: &str) -> String {
     source_lf(mode, name).replace('\n', "\r\n")
 }
 
-/// Dựng thư mục nguồn có các file `names` (cộng một file của chế độ khác, phải bị bỏ qua), chọn chế độ `mode` và điền
-/// đường dẫn vào biểu mẫu. Giữ nguyên các ô tick/bù trừ mặc định.
-fn c1x_box(h: &mut Harness, mode: C1Mode, names: &[&str]) -> C1xBox {
+/// Dựng `root/src` có các file `names` của `mode` (cộng một file của kiểu khác, phải bị bỏ qua), thư mục xuất `root/out`
+/// và file XMP mẫu `root/mau.xmp`.
+fn make_box(mode: C1Mode, names: &[&str]) -> C1xBox {
     let b = C1xBox { root: tempfile::tempdir().unwrap() };
     fs::create_dir_all(b.src()).unwrap();
     fs::create_dir_all(b.out()).unwrap();
@@ -2154,17 +2306,22 @@ fn c1x_box(h: &mut Harness, mode: C1Mode, names: &[&str]) -> C1xBox {
     let other = if mode == C1Mode::LrToLr { "Z.cos" } else { "Z.xmp" };
     write(&b.src().join(other), "bỏ qua");
     fs::write(b.template(), TEMPLATE.replace('\n', "\r\n")).unwrap();
+    b
+}
+
+/// Dựng thư mục nguồn có các file `.cos` `names` cho tab C1 → XMP Mix và điền thư mục nguồn lẫn file mẫu vào biểu mẫu.
+/// Giữ nguyên các ô tick/bù trừ mặc định.
+fn c1x_box(h: &mut Harness, names: &[&str]) -> C1xBox {
+    let b = make_box(C1Mode::C1ToLr, names);
     let c1x = &mut h.app.tools.c1x;
-    c1x.select_mode(mode);
     c1x.folder = dir_text(&b.src());
     c1x.template = dir_text(&b.template());
     b
 }
 
-/// Đặt các ô bù trừ về giá trị dễ nhận ra.
-fn set_offsets(h: &mut Harness) -> C1Offsets {
-    let c1x = &mut h.app.tools.c1x;
-    c1x.offsets = C1OffsetText {
+/// Các giá trị bù trừ dễ nhận ra: dạng chữ của ô nhập và dạng số tương ứng.
+fn offset_values() -> (C1OffsetText, C1Offsets) {
+    let text = C1OffsetText {
         exposure: "0.3".into(),
         brightness: "-4".into(),
         temp: "50".into(),
@@ -2172,7 +2329,14 @@ fn set_offsets(h: &mut Harness) -> C1Offsets {
         shadows: "5".into(),
         saturation: "0".into(),
     };
-    C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 }
+    (text, C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 })
+}
+
+/// Đặt các ô bù trừ của tab C1 → XMP Mix về `offset_values`.
+fn set_offsets(h: &mut Harness) -> C1Offsets {
+    let (text, values) = offset_values();
+    h.app.tools.c1x.offsets = text;
+    values
 }
 
 /// Đặt các ô tick của chế độ C1 → LR: Exposure và Shadows bật, Brightness và Saturation tắt; White Balance và Rotation
@@ -2315,7 +2479,7 @@ fn only_deduction(h: &Harness) {
 fn c1x_c1_to_lr_without_white_balance_runs_on_this_machine_and_charges_through_deduct_balance() {
     let mut h = logged_in("c1x_lr_local", json!({"c1_xmp": 3}));
     let names = ["B.ARW.cos", "A_ARW.cos", "C.COS", "D.cos"];
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &names);
+    let b = c1x_box(&mut h, &names);
     set_offsets(&mut h);
     set_checks(&mut h, false, true);
     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
@@ -2361,7 +2525,7 @@ fn c1x_c1_to_lr_without_white_balance_runs_on_this_machine_and_charges_through_d
 fn c1x_c1_to_lr_with_white_balance_sends_one_batch_and_takes_only_temperature_and_tint_from_the_server() {
     let mut h = logged_in("c1x_lr_wb", json!({"c1_xmp": 3}));
     let names = ["A_ARW.cos", "B.ARW.cos", "C.COS", "D.cos"];
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["B.ARW.cos", "A_ARW.cos", "C.COS", "D.cos"]);
+    let b = c1x_box(&mut h, &["B.ARW.cos", "A_ARW.cos", "C.COS", "D.cos"]);
     let offsets = set_offsets(&mut h);
     let checks = set_checks(&mut h, true, true);
     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
@@ -2447,7 +2611,7 @@ fn c1x_c1_to_lr_with_white_balance_sends_one_batch_and_takes_only_temperature_an
 #[test]
 fn c1x_c1_to_lr_backs_up_an_xmp_that_already_exists_before_overwriting_it() {
     let mut h = logged_in("c1x_lr_backup", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A_ARW.cos", "B_ARW.cos"]);
+    let b = c1x_box(&mut h, &["A_ARW.cos", "B_ARW.cos"]);
     set_offsets(&mut h);
     set_checks(&mut h, false, true);
     // `A.xmp` đã có sẵn trong thư mục xuất (bản người dùng đã chỉnh tay); `B.xmp` thì chưa.
@@ -2481,167 +2645,38 @@ fn c1x_c1_to_lr_backs_up_an_xmp_that_already_exists_before_overwriting_it() {
     assert_eq!(info_dialog(&h), ("dlg_success", summary));
 }
 
-/// Hai chế độ ghi đè tại chỗ: tính ngay ở máy, trừ phí qua deduct_balance.php, sao lưu bản gốc rồi chỉ sửa các giá trị được
-/// chọn (mọi byte khác, kể cả dấu xuống dòng, giữ nguyên). Không hỏi thư mục xuất và không gửi gì lên server chuyển đổi.
-fn run_in_place(name: &str, mode: C1Mode) {
-    let ext = mode.source_ext();
-    let (a, b_name, d) = (format!("A{ext}"), format!("B{ext}"), format!("D{ext}"));
-    let mut h = logged_in(name, json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, mode, &[&a, &b_name, &d]);
-    // Chế độ này không cần file mẫu nên ô để trống vẫn bắt đầu được.
-    h.app.tools.c1x.template.clear();
-    set_offsets(&mut h);
-    // Ô tick giữ mặc định: ô bị khoá của chế độ đã được bỏ tick từ lúc chọn chế độ, Rotation mặc định tắt.
-    let checks = h.app.tools.c1x.checks;
-    assert_eq!(
-        (checks.wb, checks.brightness, checks.rotation),
-        (mode != C1Mode::C1ToC1, mode != C1Mode::LrToLr, false)
-    );
-    h.set_script(|s| s.deduct = ok_deduct(10, 3, 2, 0));
-
-    run_c1x(&mut h);
-    assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "chế độ này không hỏi thư mục xuất");
-    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty(), "tính ngay ở máy, không gửi file lên server");
-
-    // Bản gốc được sao lưu nguyên byte (chỉ file đã được ghi đè), rồi file nguồn bị sửa đúng chỗ.
-    let backups = backup_dirs(&b.src());
-    assert_eq!(backups.len(), 1);
-    let stamp = backups[0].file_name().unwrap().to_string_lossy().into_owned();
-    let parts: Vec<&str> = stamp.strip_prefix("backup_").unwrap().split('_').collect();
-    assert!(
-        parts.len() == 2
-            && parts[0].len() == 8
-            && parts[1].len() == 6
-            && parts.iter().all(|p| p.bytes().all(|c| c.is_ascii_digit())),
-        "tên thư mục sao lưu: {stamp}"
-    );
-    for file in [&a, &b_name] {
-        assert_eq!(
-            fs::read_to_string(backups[0].join(file)).unwrap(),
-            source_on_disk(mode, file),
-            "bản sao lưu của {file}"
-        );
-        assert_eq!(fs::read_to_string(b.src().join(file)).unwrap(), edited_in_place(mode, file), "{file} sau khi sửa");
-    }
-    assert!(!backups[0].join(&d).exists(), "file lỗi không được sao lưu");
-    assert_eq!(fs::read_to_string(b.src().join(&d)).unwrap(), source_on_disk(mode, &d), "file lỗi giữ nguyên");
-    let other = if mode == C1Mode::LrToLr { "Z.cos" } else { "Z.xmp" };
-    assert_eq!(fs::read_to_string(b.src().join(other)).unwrap(), "bỏ qua", "file của chế độ khác không bị đụng tới");
-    assert!(!backups[0].join(other).exists());
-
-    let lines = log_of(&h.app.tools.c1x.log);
-    assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &a)])));
-    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &b_name)])));
-    assert_eq!(lines[2].0, LogKind::Error);
-    let reason = match mode {
-        C1Mode::C1ToC1 => xml_error_prefix(),
-        _ => fill(text("msg_c1x_err_attr"), &[("what", "crs:Saturation")]),
-    };
-    assert!(lines[2].1.starts_with(&format!("❌ {d}: {reason}")), "{}", lines[2].1);
-    let summary = format!("{}: 2/3\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
-    assert_eq!(info_dialog(&h), ("dlg_success", summary));
-
-    only_deduction(&h);
-    assert_eq!(h.app.session.account().gold, 10);
-    let usage = only_usage_after(&h, "POST /deduct_balance.php");
-    assert_eq!(
-        field(&usage, "details"),
-        format!(r#"{{"mode": "{}", "file_count": 3, "success_count": 2}}"#, mode.code())
-    );
-    assert_eq!(field(&usage, "gold_deducted"), "2");
-}
-
-#[test]
-fn c1x_c1_to_c1_backs_up_the_originals_then_edits_them_in_place() {
-    run_in_place("c1x_c1c1", C1Mode::C1ToC1);
-}
-
-#[test]
-fn c1x_lr_to_lr_works_on_xmp_files_the_same_way() {
-    run_in_place("c1x_lrlr", C1Mode::LrToLr);
-}
-
-#[test]
-fn c1x_in_place_modes_leave_files_that_are_not_valid_utf8_alone() {
-    let mut h = logged_in("c1x_utf8", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToC1, &["A.cos"]);
-    // Có byte 0xFF giữa file: đọc kiểu "bỏ byte lạ" rồi ghi đè sẽ làm hỏng file gốc nên file này bị bỏ qua nguyên vẹn.
-    let broken = b"<IMG><VAR><DL/></VAR>\xff</IMG>".to_vec();
-    fs::write(b.src().join("B.cos"), &broken).unwrap();
-    set_offsets(&mut h);
-
-    run_c1x(&mut h);
-
-    let lines = log_of(&h.app.tools.c1x.log);
-    assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0].0, LogKind::Error);
-    assert!(lines[0].1.starts_with("❌ B.cos: Không đọc được file - "), "{}", lines[0].1);
-    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", "A.cos")])));
-    assert_eq!(fs::read(b.src().join("B.cos")).unwrap(), broken);
-    let backups = backup_dirs(&b.src());
-    assert_eq!(backups.len(), 1);
-    assert!(!backups[0].join("B.cos").exists());
-    // Tổng là số file nguồn trong thư mục (2); log sử dụng đếm số file đã đọc được (1).
-    let summary = format!("{}: 1/2\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
-    assert_eq!(info_dialog(&h), ("dlg_success", summary));
-    let usage = only_usage_after(&h, "POST /deduct_balance.php");
-    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_c1", "file_count": 1, "success_count": 1}"#);
-}
-
-#[test]
-fn c1x_local_run_is_free_when_the_price_is_zero() {
-    // Giá mặc định của c1_xmp là 1 nên phải đặt về 0 trong bảng giá của server.
-    let mut h = logged_in("c1x_free", json!({"c1_xmp": 0}));
-    let b = c1x_box(&mut h, C1Mode::C1ToC1, &["A.cos"]);
-    set_offsets(&mut h);
-
-    run_c1x(&mut h);
-
-    assert_eq!(fs::read_to_string(b.src().join("A.cos")).unwrap(), edited_in_place(C1Mode::C1ToC1, "A.cos"));
-    // Miễn phí: không gọi deduct_balance.php; log sử dụng ghi số vừa trừ bằng 0.
-    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
-    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
-    let usage = &h.server.requests_to("/log_usage.php")[0];
-    assert_eq!(field(usage, "gold_deducted"), "0");
-    assert_eq!(field(usage, "coin_deducted"), "0");
-    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
-}
-
 #[test]
 fn c1x_local_run_stops_when_the_payment_is_rejected_and_touches_no_file() {
-    // C1 → LR không tick White Balance cũng chạy ở máy; hai chế độ ghi đè tại chỗ thì luôn chạy ở máy.
-    for mode in [C1Mode::C1ToLr, C1Mode::C1ToC1, C1Mode::LrToLr] {
-        let mut h = logged_in("c1x_rejected", json!({"c1_xmp": 2}));
-        let name = format!("A{}", mode.source_ext());
-        let b = c1x_box(&mut h, mode, &[&name]);
-        set_offsets(&mut h);
-        if mode == C1Mode::C1ToLr {
-            set_checks(&mut h, false, true);
-            h.picks.lock().unwrap().folders.push_back(Some(b.out()));
-        }
-        h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
+    // Không tick White Balance thì tab C1 → XMP Mix cũng chạy ở máy và trừ phí qua deduct_balance.php.
+    let mut h = logged_in("c1x_rejected", json!({"c1_xmp": 2}));
+    let b = c1x_box(&mut h, &["A.cos"]);
+    set_offsets(&mut h);
+    set_checks(&mut h, false, true);
+    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+    h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
 
-        h.app.click_c1x_start();
-        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
-        h.pump_until("nút mở lại", |a| !a.tools.c1x.busy);
-        h.settle(100);
+    h.app.click_c1x_start();
+    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+    h.pump_until("nút mở lại", |a| !a.tools.c1x.busy);
+    h.settle(100);
 
-        assert_eq!(info_dialog(&h), ("title_payment_failed", "Không đủ số dư".to_string()), "{mode:?}");
-        assert_eq!(fs::read_to_string(b.src().join(&name)).unwrap(), source_on_disk(mode, &name), "{mode:?}");
-        assert!(backup_dirs(&b.src()).is_empty(), "{mode:?}: chưa trừ được phí thì không tạo thư mục sao lưu");
-        assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0, "{mode:?}: không tạo file nào");
-        assert!(h.app.tools.c1x.log.is_empty(), "{mode:?}");
-        assert!(h.server.requests_to("/log_usage.php").is_empty(), "thất bại thì không ghi log sử dụng");
-        assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
-        assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
-    }
+    assert_eq!(info_dialog(&h), ("title_payment_failed", "Không đủ số dư".to_string()));
+    assert_eq!(fs::read_to_string(b.src().join("A.cos")).unwrap(), source_on_disk(C1Mode::C1ToLr, "A.cos"));
+    assert!(
+        backup_dirs(&b.src()).is_empty() && backup_dirs(&b.out()).is_empty(),
+        "chưa trừ được phí thì không sao lưu"
+    );
+    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0, "không tạo file nào");
+    assert!(h.app.tools.c1x.log.is_empty());
+    assert!(h.server.requests_to("/log_usage.php").is_empty(), "thất bại thì không ghi log sử dụng");
+    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
 }
 
 #[test]
 fn c1x_start_validates_paths_and_files_before_anything_else() {
     let mut h = logged_in("c1x_checks", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+    let b = c1x_box(&mut h, &["A.cos"]);
     let warning = |key: &'static str| ("dlg_warning", text(key).to_string());
 
     // Thư mục nguồn không có thật, trống hay chỉ có khoảng trắng.
@@ -2670,12 +2705,16 @@ fn c1x_start_validates_paths_and_files_before_anything_else() {
     h.app.click_c1x_start();
     assert_eq!(info_dialog(&h), warning("msg_c1x_no_cos"));
 
-    // Hai chế độ ghi đè tại chỗ không cần file mẫu: ô mẫu sai thì vẫn qua được bước kiểm tra đường dẫn.
+    // Thư mục chỉ có file Lightroom (`.xmp`, `.lrtemplate`): tab này chỉ nhận file `.cos`.
     h.app.dialog = None;
-    h.app.tools.c1x.select_mode(C1Mode::C1ToC1);
-    h.app.tools.c1x.template = "không có".into();
+    let lr_only = b.root.path().join("lr_only");
+    fs::create_dir_all(&lr_only).unwrap();
+    write(&lr_only.join("A.xmp"), "x");
+    write(&lr_only.join("B.lrtemplate"), "x");
+    h.app.tools.c1x.folder = dir_text(&lr_only);
     h.app.click_c1x_start();
-    assert_eq!(info_dialog(&h), warning("msg_c1x_no_cos"), "qua kiểm tra đường dẫn rồi dừng ở bước thiếu file");
+    assert_eq!(info_dialog(&h), warning("msg_c1x_no_cos"));
+    assert!(!h.app.tools.c1x.busy);
 
     h.settle(100);
     assert!(h.picks.lock().unwrap().folder_calls.is_empty());
@@ -2687,7 +2726,7 @@ fn c1x_start_validates_paths_and_files_before_anything_else() {
 #[test]
 fn c1x_stops_quietly_or_with_an_error_before_anything_is_charged_when_the_form_cannot_be_used() {
     let mut h = logged_in("c1x_pre", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+    let b = c1x_box(&mut h, &["A.cos"]);
 
     // Huỷ hộp chọn thư mục xuất: dừng im lặng.
     h.app.click_c1x_start();
@@ -2726,7 +2765,7 @@ fn c1x_stops_quietly_or_with_an_error_before_anything_is_charged_when_the_form_c
 fn c1x_server_errors_are_reported_and_leave_the_disk_and_balance_alone() {
     // Mặc định tick White Balance nên C1 → LR hỏi server.
     let mut h = logged_in("c1x_err", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+    let b = c1x_box(&mut h, &["A.cos"]);
 
     // (phản hồi của server, nội dung báo lỗi)
     let cases = [
@@ -2767,7 +2806,7 @@ fn c1x_server_errors_are_reported_and_leave_the_disk_and_balance_alone() {
 #[test]
 fn c1x_failures_after_the_charge_keep_the_new_balance_but_log_no_usage() {
     let mut h = logged_in("c1x_after_charge", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+    let b = c1x_box(&mut h, &["A.cos"]);
 
     // `results` sai kiểu: server đã trừ phí nên số dư mới vẫn được áp; Python báo "'str' object is not iterable".
     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
@@ -2819,7 +2858,7 @@ fn c1x_failures_after_the_charge_keep_the_new_balance_but_log_no_usage() {
 #[test]
 fn c1x_hostile_or_unusable_server_items_never_touch_the_disk() {
     let mut h = logged_in("c1x_hostile", json!({"c1_xmp": 2}));
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos", "C.cos", "E.cos", "F.cos"]);
+    let b = c1x_box(&mut h, &["A.cos", "B.cos", "C.cos", "E.cos", "F.cos"]);
     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
     let no_wb = TEMPLATE.replace("   crs:Temperature=\"5500\"\n", "");
     let results = json!([
@@ -2864,7 +2903,7 @@ fn c1x_unreadable_source_files_are_skipped_and_still_count_in_the_total() {
     // Cả hai cách chạy: ở máy (không tick White Balance) và nhờ server (tick White Balance).
     for wb in [false, true] {
         let mut h = logged_in("c1x_unreadable", json!({"c1_xmp": 2}));
-        let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos"]);
+        let b = c1x_box(&mut h, &["A.cos", "B.cos"]);
         // Một thư mục tên `x.cos` cũng có đuôi hợp lệ nên được liệt kê, nhưng không đọc được.
         fs::create_dir_all(b.src().join("x.cos")).unwrap();
         set_checks(&mut h, wb, false);
@@ -2898,7 +2937,7 @@ fn c1x_unreadable_source_files_are_skipped_and_still_count_in_the_total() {
 fn c1x_nothing_readable_means_nothing_is_sent_or_charged() {
     for wb in [false, true] {
         let mut h = logged_in("c1x_none_readable", json!({"c1_xmp": 2}));
-        let b = c1x_box(&mut h, C1Mode::C1ToLr, &[]);
+        let b = c1x_box(&mut h, &[]);
         fs::create_dir_all(b.src().join("x.cos")).unwrap();
         set_checks(&mut h, wb, false);
         h.picks.lock().unwrap().folders.push_back(Some(b.out()));
@@ -2913,6 +2952,315 @@ fn c1x_nothing_readable_means_nothing_is_sent_or_charged() {
             assert!(h.server.requests_to(path).is_empty(), "{path} (wb={wb})");
         }
     }
+}
+
+// ----- Preset: C1 → C1 và LR → LR (sửa tại chỗ) ---------------------------------------------------------------------
+
+/// Chế độ xử lý lô của một chế độ sửa tại chỗ của tab Preset.
+fn engine_of(mode: PresetMode) -> C1Mode {
+    mode.batch_mode().expect("chế độ sửa tại chỗ")
+}
+
+/// Thư mục nguồn của một chế độ sửa tại chỗ của tab Preset: các file `names` (đuôi `.cos` hay `.xmp` tuỳ chế độ) cộng một
+/// file của kiểu kia phải bị bỏ qua. Đã chọn chế độ và điền ô thư mục nguồn; giữ nguyên các ô tick/bù trừ mặc định.
+fn preset_box(h: &mut Harness, mode: PresetMode, names: &[&str]) -> C1xBox {
+    let b = make_box(engine_of(mode), names);
+    let preset = &mut h.app.tools.preset;
+    preset.select_mode(mode);
+    preset.folder = dir_text(&b.src());
+    b
+}
+
+/// Đặt các ô bù trừ của tab Preset về giá trị dễ nhận ra (cùng giá trị với `set_offsets` của tab C1 → XMP Mix).
+fn set_preset_offsets(h: &mut Harness) -> C1Offsets {
+    let (text, values) = offset_values();
+    h.app.tools.preset.offsets = text;
+    values
+}
+
+/// Hai chế độ ghi đè tại chỗ: tính ngay ở máy, trừ phí qua deduct_balance.php, sao lưu bản gốc rồi chỉ sửa các giá trị được
+/// chọn (mọi byte khác, kể cả dấu xuống dòng, giữ nguyên). Chỉ cần thư mục nguồn: không hỏi thư mục xuất, không cần file
+/// XMP mẫu và không gửi gì lên server chuyển đổi.
+fn run_in_place(name: &str, mode: PresetMode) {
+    let engine = engine_of(mode);
+    let ext = engine.source_ext();
+    let (a, b_name, d) = (format!("A{ext}"), format!("B{ext}"), format!("D{ext}"));
+    let mut h = logged_in(name, json!({"c1_xmp": 2}));
+    let b = preset_box(&mut h, mode, &[&a, &b_name, &d]);
+    set_preset_offsets(&mut h);
+    // Ô tick giữ mặc định: ô bị khoá của chế độ đã được bỏ tick từ lúc chọn chế độ, Rotation mặc định tắt.
+    let checks = h.app.tools.preset.checks;
+    assert_eq!(
+        (checks.wb, checks.brightness, checks.rotation),
+        (mode != PresetMode::C1ToC1, mode != PresetMode::LrToLr, false)
+    );
+    h.set_script(|s| s.deduct = ok_deduct(10, 3, 2, 0));
+
+    run_preset(&mut h, 1);
+    assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "chế độ này không hỏi thư mục xuất");
+    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty(), "tính ngay ở máy, không gửi file lên server");
+    assert!(h.server.requests_to("/lr_xmp_to_c1.php").is_empty());
+
+    // Bản gốc được sao lưu nguyên byte (chỉ file đã được ghi đè), rồi file nguồn bị sửa đúng chỗ.
+    let backups = backup_dirs(&b.src());
+    assert_eq!(backups.len(), 1);
+    let stamp = backups[0].file_name().unwrap().to_string_lossy().into_owned();
+    let parts: Vec<&str> = stamp.strip_prefix("backup_").unwrap().split('_').collect();
+    assert!(
+        parts.len() == 2
+            && parts[0].len() == 8
+            && parts[1].len() == 6
+            && parts.iter().all(|p| p.bytes().all(|c| c.is_ascii_digit())),
+        "tên thư mục sao lưu: {stamp}"
+    );
+    for file in [&a, &b_name] {
+        assert_eq!(
+            fs::read_to_string(backups[0].join(file)).unwrap(),
+            source_on_disk(engine, file),
+            "bản sao lưu của {file}"
+        );
+        assert_eq!(
+            fs::read_to_string(b.src().join(file)).unwrap(),
+            edited_in_place(engine, file),
+            "{file} sau khi sửa"
+        );
+    }
+    assert!(!backups[0].join(&d).exists(), "file lỗi không được sao lưu");
+    assert_eq!(fs::read_to_string(b.src().join(&d)).unwrap(), source_on_disk(engine, &d), "file lỗi giữ nguyên");
+    let other = if engine == C1Mode::LrToLr { "Z.cos" } else { "Z.xmp" };
+    assert_eq!(fs::read_to_string(b.src().join(other)).unwrap(), "bỏ qua", "file của chế độ khác không bị đụng tới");
+    assert!(!backups[0].join(other).exists());
+
+    let lines = log_of(&h.app.tools.preset.log);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &a)])));
+    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &b_name)])));
+    assert_eq!(lines[2].0, LogKind::Error);
+    let reason = match engine {
+        C1Mode::C1ToC1 => xml_error_prefix(),
+        _ => fill(text("msg_c1x_err_attr"), &[("what", "crs:Saturation")]),
+    };
+    assert!(lines[2].1.starts_with(&format!("❌ {d}: {reason}")), "{}", lines[2].1);
+    let summary = format!("{}: 2/3\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    assert!(!h.app.tools.preset.busy);
+    assert!(!h.app.tools.c1x.busy && h.app.tools.c1x.log.is_empty(), "tab C1 → XMP Mix không bị ảnh hưởng");
+
+    // Phí tính MỘT lần cho cả lô qua deduct_balance.php (khoá c1_xmp), kể cả khi LR → C1 dùng khoá lr_c1.
+    only_deduction(&h);
+    assert_eq!(h.app.session.account().gold, 10);
+    let usage = only_usage_after(&h, "POST /deduct_balance.php");
+    assert_eq!(
+        field(&usage, "details"),
+        format!(r#"{{"mode": "{}", "file_count": 3, "success_count": 2}}"#, engine.code())
+    );
+    assert_eq!(field(&usage, "gold_deducted"), "2");
+}
+
+#[test]
+fn preset_c1_to_c1_backs_up_the_originals_then_edits_them_in_place() {
+    run_in_place("preset_c1c1", PresetMode::C1ToC1);
+}
+
+#[test]
+fn preset_lr_to_lr_works_on_xmp_files_the_same_way() {
+    run_in_place("preset_lrlr", PresetMode::LrToLr);
+}
+
+#[test]
+fn preset_in_place_modes_leave_files_that_are_not_valid_utf8_alone() {
+    let mut h = logged_in("preset_utf8", json!({"c1_xmp": 2}));
+    let b = preset_box(&mut h, PresetMode::C1ToC1, &["A.cos"]);
+    // Có byte 0xFF giữa file: đọc kiểu "bỏ byte lạ" rồi ghi đè sẽ làm hỏng file gốc nên file này bị bỏ qua nguyên vẹn.
+    let broken = b"<IMG><VAR><DL/></VAR>\xff</IMG>".to_vec();
+    fs::write(b.src().join("B.cos"), &broken).unwrap();
+    set_preset_offsets(&mut h);
+
+    run_preset(&mut h, 1);
+
+    let lines = log_of(&h.app.tools.preset.log);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].0, LogKind::Error);
+    assert!(lines[0].1.starts_with("❌ B.cos: Không đọc được file - "), "{}", lines[0].1);
+    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", "A.cos")])));
+    assert_eq!(fs::read(b.src().join("B.cos")).unwrap(), broken);
+    let backups = backup_dirs(&b.src());
+    assert_eq!(backups.len(), 1);
+    assert!(!backups[0].join("B.cos").exists());
+    // Tổng là số file nguồn trong thư mục (2); log sử dụng đếm số file đã đọc được (1).
+    let summary = format!("{}: 1/2\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
+    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+    let usage = only_usage_after(&h, "POST /deduct_balance.php");
+    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_c1", "file_count": 1, "success_count": 1}"#);
+}
+
+#[test]
+fn preset_in_place_run_is_free_when_the_price_is_zero() {
+    // Giá mặc định của c1_xmp là 1 nên phải đặt về 0 trong bảng giá của server.
+    let mut h = logged_in("preset_free", json!({"c1_xmp": 0}));
+    let b = preset_box(&mut h, PresetMode::C1ToC1, &["A.cos"]);
+    set_preset_offsets(&mut h);
+
+    run_preset(&mut h, 1);
+
+    assert_eq!(fs::read_to_string(b.src().join("A.cos")).unwrap(), edited_in_place(C1Mode::C1ToC1, "A.cos"));
+    // Miễn phí: không gọi deduct_balance.php; log sử dụng ghi số vừa trừ bằng 0.
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+    let usage = &h.server.requests_to("/log_usage.php")[0];
+    assert_eq!(field(usage, "gold_deducted"), "0");
+    assert_eq!(field(usage, "coin_deducted"), "0");
+    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
+}
+
+#[test]
+fn preset_in_place_run_stops_when_the_payment_is_rejected_and_touches_no_file() {
+    for mode in [PresetMode::C1ToC1, PresetMode::LrToLr] {
+        let engine = engine_of(mode);
+        let mut h = logged_in("preset_rejected", json!({"c1_xmp": 2}));
+        let name = format!("A{}", engine.source_ext());
+        let b = preset_box(&mut h, mode, &[&name]);
+        set_preset_offsets(&mut h);
+        h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
+
+        h.app.click_preset_start();
+        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+        h.pump_until("nút mở lại", |a| !a.tools.preset.busy);
+        h.settle(100);
+
+        assert_eq!(info_dialog(&h), ("title_payment_failed", "Không đủ số dư".to_string()), "{mode:?}");
+        assert_eq!(fs::read_to_string(b.src().join(&name)).unwrap(), source_on_disk(engine, &name), "{mode:?}");
+        assert!(backup_dirs(&b.src()).is_empty(), "{mode:?}: chưa trừ được phí thì không tạo thư mục sao lưu");
+        assert!(h.app.tools.preset.log.is_empty(), "{mode:?}");
+        assert!(h.server.requests_to("/log_usage.php").is_empty(), "thất bại thì không ghi log sử dụng");
+        assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
+    }
+}
+
+#[test]
+fn preset_in_place_modes_reject_a_bad_number_before_anything_is_charged() {
+    for mode in [PresetMode::C1ToC1, PresetMode::LrToLr] {
+        let mut h = logged_in("preset_bad_number", json!({"c1_xmp": 2}));
+        let name = format!("A{}", engine_of(mode).source_ext());
+        let b = preset_box(&mut h, mode, &[&name]);
+        h.app.tools.preset.offsets.exposure = "abc".into();
+
+        h.app.click_preset_start();
+
+        let field_name = text("chk_c1x_exposure").trim_end_matches(':');
+        let message = fill(text("msg_c1x_bad_number"), &[("field", field_name), ("text", "abc")]);
+        assert_eq!(info_dialog(&h), ("dlg_warning", message), "{mode:?}");
+        assert!(!h.app.tools.preset.busy, "{mode:?}");
+        h.settle(100);
+        assert!(backup_dirs(&b.src()).is_empty(), "{mode:?}");
+        for path in ["/deduct_balance.php", "/log_usage.php", "/c1_to_xmp.php"] {
+            assert!(h.server.requests_to(path).is_empty(), "{path} ({mode:?})");
+        }
+    }
+
+    // LR → C1 không có ô bù trừ nên số nhập sai ở đó không ảnh hưởng gì.
+    let mut h = logged_in("preset_bad_number_lr", json!({"lr_c1": 1}));
+    let dir = lr_box(&mut h, &["A.xmp"]);
+    h.app.tools.preset.offsets.exposure = "abc".into();
+    run_preset(&mut h, 1);
+    assert!(dir.path().join("A_Converted.costyle").is_file());
+}
+
+#[test]
+fn preset_modes_only_pick_up_their_own_kind_of_file() {
+    let mut h = logged_in("preset_kinds", json!({"lr_c1": 0, "c1_xmp": 0}));
+    let no_files = || ("dlg_warning", text("msg_c1x_no_cos").to_string());
+
+    // Thư mục chỉ có `.cos`: LR → C1 và LR → LR không có file nào của mình, C1 → C1 thì chạy được.
+    let cos_only = preset_box(&mut h, PresetMode::C1ToC1, &["A.cos"]);
+    fs::remove_file(cos_only.src().join("Z.xmp")).unwrap();
+    for mode in [PresetMode::LrToC1, PresetMode::LrToLr] {
+        h.app.dialog = None;
+        h.app.tools.preset.select_mode(mode);
+        h.app.click_preset_start();
+        assert_eq!(info_dialog(&h), no_files(), "{mode:?}");
+        assert!(!h.app.tools.preset.busy, "{mode:?}");
+    }
+    h.app.dialog = None;
+    h.app.tools.preset.select_mode(PresetMode::C1ToC1);
+    run_preset(&mut h, 1);
+    assert_eq!(info_dialog(&h).0, "dlg_success");
+    assert_eq!(
+        fs::read_to_string(cos_only.src().join("A.cos")).unwrap(),
+        source_on_disk(C1Mode::C1ToC1, "A.cos"),
+        "offset mặc định đều là 0 nên nội dung không đổi"
+    );
+
+    // Thư mục chỉ có `.xmp`/`.lrtemplate`: C1 → C1 không có file `.cos` nào.
+    let lr_dir = lr_box(&mut h, &["A.xmp", "B.lrtemplate"]);
+    h.app.dialog = None;
+    h.app.tools.preset.select_mode(PresetMode::C1ToC1);
+    h.app.tools.preset.folder = dir_text(lr_dir.path());
+    h.app.click_preset_start();
+    assert_eq!(info_dialog(&h), no_files());
+    assert!(!h.app.tools.preset.busy);
+}
+
+#[test]
+fn preset_page_shows_only_the_controls_of_the_selected_mode_and_a_busy_indicator() {
+    let mut h = logged_in("preset_page", json!({}));
+    h.app.page = Page::Preset;
+    // (chế độ, mô tả của chế độ, nút bắt đầu, có thẻ thông số không)
+    let cases = [
+        (PresetMode::LrToC1, "lbl_preset_lrc1", "btn_convert_lr", false),
+        (PresetMode::C1ToC1, "lbl_preset_c1c1", "btn_c1x_convert", true),
+        (PresetMode::LrToLr, "lbl_preset_lrlr", "btn_c1x_convert", true),
+    ];
+    for (mode, hint, start, has_params) in cases {
+        h.app.tools.preset.select_mode(mode);
+        let shown = h.render(3);
+        let what = format!("{mode:?}");
+        assert_has(&shown, text("lbl_preset_folder"), &what);
+        assert_has(&shown, text(hint), &what);
+        assert_has(&shown, text(start), &what);
+        let other_start = if start == "btn_convert_lr" { "btn_c1x_convert" } else { "btn_convert_lr" };
+        assert_lacks(&shown, text(other_start), &format!("nút của chế độ khác ({what})"));
+        // Cả ba chế độ chỉ cần thư mục nguồn: không bao giờ có ô file XMP mẫu hay ô Rotation.
+        assert_lacks(&shown, text("lbl_c1x_template"), &what);
+        assert_lacks(&shown, text("chk_c1x_rotation"), &what);
+        // Thẻ thông số chỉ có ở hai chế độ sửa tại chỗ.
+        for key in ["lbl_c1x_params", "chk_c1x_exposure", "chk_c1x_shadows", "lbl_c1x_tint"] {
+            if has_params {
+                assert_has(&shown, text(key), &format!("{key} ({what})"));
+            } else {
+                assert_lacks(&shown, text(key), &format!("{key} ({what})"));
+            }
+        }
+
+        // Đang chạy: chữ "Đang xử lý..." ở cả ba chế độ.
+        assert_lacks(&shown, text("lbl_working"), &format!("chữ đang xử lý khi rảnh ({what})"));
+        h.app.tools.preset.busy = true;
+        let busy = h.render(2);
+        assert_has(&busy, text("lbl_working"), &format!("chữ đang xử lý ({what})"));
+        h.app.tools.preset.busy = false;
+    }
+}
+
+#[test]
+fn preset_page_price_follows_the_selected_mode() {
+    // LR → C1 tính theo `lr_c1` (server trừ từng file); hai chế độ sửa tại chỗ theo `c1_xmp` (trừ một lần cho cả lô).
+    let mut h = logged_in("preset_price", json!({"lr_c1": 2, "c1_xmp": 5}));
+    let lr = format!("⚡ {}", cost_label(Lang::Vi, 2.0, "mixed"));
+    let local = format!("⚡ {}", cost_label(Lang::Vi, 5.0, "mixed"));
+    h.app.page = Page::Preset;
+    for (mode, shown, hidden) in
+        [(PresetMode::LrToC1, &lr, &local), (PresetMode::C1ToC1, &local, &lr), (PresetMode::LrToLr, &local, &lr)]
+    {
+        h.app.tools.preset.select_mode(mode);
+        let page = h.render(3);
+        assert_has(&page, shown, &format!("giá của {mode:?}"));
+        assert_lacks(&page, hidden, &format!("giá của chế độ kia ({mode:?})"));
+    }
+    // Tab C1 → XMP Mix luôn tính theo `c1_xmp`.
+    h.app.page = Page::C1Xmp;
+    let page = h.render(3);
+    assert_has(&page, &local, "giá của tab C1 → XMP Mix");
+    assert_lacks(&page, &lr, "giá của LR → C1 trên tab C1 → XMP Mix");
 }
 
 // ----- NLE Convert -----------------------------------------------------------------------------------------------
@@ -3832,25 +4180,42 @@ fn nle_does_nothing_for_guests_and_while_an_update_is_required() {
     assert!(h.server.requests_to("/capcut_to_fcp7.php").is_empty());
 }
 
-// ----- Dùng chung cho hai công cụ chuyển đổi -------------------------------------------------------------------------
+// ----- Dùng chung cho các công cụ chuyển đổi -------------------------------------------------------------------------
+
+/// Một thư mục nguồn dùng được cho `mode` của tab Preset (đã chọn chế độ và điền ô thư mục nguồn). Giữ giá trị trả về
+/// còn sống trong lúc test thì thư mục còn tồn tại.
+fn any_preset_box(h: &mut Harness, mode: PresetMode) -> tempfile::TempDir {
+    match mode.batch_mode() {
+        None => lr_box(h, &["A.xmp"]),
+        Some(engine) => preset_box(h, mode, &[&format!("A{}", engine.source_ext())]).root,
+    }
+}
 
 #[test]
 fn convert_tools_do_nothing_for_guests_and_while_an_update_is_required() {
     // Khách: chỉ có thông báo nhanh "cần đăng nhập".
     let mut h = Harness::new("conv_guest", Setup::default(), Script::default());
     h.pump_sync_done();
-    let (_dir, _file) = lr_fixture(&mut h);
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+    for mode in PresetMode::ALL {
+        let _dir = any_preset_box(&mut h, mode);
+        h.app.toast = None;
+        h.app.click_preset_start();
+        assert!(!h.app.tools.preset.busy, "{mode:?}");
+        assert_eq!(h.app.toast.as_ref().map(|t| t.text.as_str()), Some(text("msg_login_req")), "{mode:?}");
+        assert!(h.app.dialog.is_none(), "{mode:?}");
+    }
+    let b = c1x_box(&mut h, &["A.cos"]);
     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
-    h.app.click_lr_convert();
+    h.app.toast = None;
     h.app.click_c1x_start();
-    assert!(!h.app.tools.lr.busy && !h.app.tools.c1x.busy);
+    assert!(!h.app.tools.c1x.busy);
     assert_eq!(h.app.toast.as_ref().map(|t| t.text.as_str()), Some(text("msg_login_req")));
     assert!(h.app.dialog.is_none());
     assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "chưa đăng nhập thì không hỏi thư mục xuất");
     h.settle(100);
-    assert!(h.server.requests_to("/lr_xmp_to_c1.php").is_empty());
-    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+    for path in ["/lr_xmp_to_c1.php", "/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
 
     // Bị khoá cập nhật: mở hộp thoại cập nhật.
     let script = Script {
@@ -3860,66 +4225,82 @@ fn convert_tools_do_nothing_for_guests_and_while_an_update_is_required() {
     };
     let mut h = Harness::new("conv_lock", saved_setup(), script);
     h.pump_until("khoá cập nhật", |a| a.session.must_update() && !a.sync_busy);
-    let (_dir, _file) = lr_fixture(&mut h);
-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
-    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
-    for click in [PeaMarkApp::click_lr_convert, PeaMarkApp::click_c1x_start] {
+    for mode in PresetMode::ALL {
+        let _dir = any_preset_box(&mut h, mode);
         h.app.dialog = None;
-        click(&mut h.app);
-        assert_eq!(h.app.dialog, Some(Dialog::UpdateAvailable));
+        h.app.click_preset_start();
+        assert_eq!(h.app.dialog, Some(Dialog::UpdateAvailable), "{mode:?}");
     }
-    assert!(!h.app.tools.lr.busy && !h.app.tools.c1x.busy);
+    let b = c1x_box(&mut h, &["A.cos"]);
+    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+    h.app.dialog = None;
+    h.app.click_c1x_start();
+    assert_eq!(h.app.dialog, Some(Dialog::UpdateAvailable));
+    assert!(!h.app.tools.preset.busy && !h.app.tools.c1x.busy);
     assert!(h.picks.lock().unwrap().folder_calls.is_empty());
     h.settle(100);
-    assert!(h.server.requests_to("/lr_xmp_to_c1.php").is_empty());
-    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+    for path in ["/lr_xmp_to_c1.php", "/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
 }
 
 #[test]
-fn browse_file_buttons_use_the_python_filters_and_normalise_the_chosen_path() {
+fn browse_buttons_use_the_python_filters_and_normalise_the_chosen_path() {
     let mut h = logged_in("browse_file", json!({}));
     let dir = tempfile::tempdir().unwrap();
 
     // Huỷ hộp chọn: ô giữ nguyên.
-    h.app.tools.lr.path = "cũ".into();
-    h.app.browse_file(BrowseTarget::LrFile);
-    assert_eq!(h.app.tools.lr.path, "cũ");
+    h.app.tools.c1x.template = "cũ".into();
+    h.app.browse_file(BrowseTarget::C1xTemplate);
+    assert_eq!(h.app.tools.c1x.template, "cũ");
 
-    // Chọn file: ô nhận đường dẫn đã chuẩn hoá.
-    let messy = dir.path().join("a").join("..").join("Look.xmp");
+    // Chọn file: ô nhận đường dẫn đã chuẩn hoá. Chỉ còn một ô file (XMP mẫu của tab C1 → XMP Mix) với bộ lọc .xmp.
+    let messy = dir.path().join("a").join("..").join("mau.xmp");
     h.picks.lock().unwrap().files.push_back(Some(messy));
-    h.app.browse_file(BrowseTarget::LrFile);
-    assert_eq!(h.app.tools.lr.path, dir_text(&dir.path().join("Look.xmp")));
-
-    h.picks.lock().unwrap().files.push_back(Some(dir.path().join("mau.xmp")));
     h.app.browse_file(BrowseTarget::C1xTemplate);
     assert_eq!(h.app.tools.c1x.template, dir_text(&dir.path().join("mau.xmp")));
 
     let everything = (text("lbl_all_files"), &["*"][..]);
-    let lr = types(&[(text("lbl_lr_files"), &["xmp", "lrtemplate"]), everything]);
     let xmp = types(&[(text("lbl_xmp_files"), &["xmp"]), everything]);
     assert_eq!(
         h.picks.lock().unwrap().file_calls,
         [
-            FileCall { title: None, file_name: None, types: lr.clone() },
-            FileCall { title: None, file_name: None, types: lr },
+            FileCall { title: None, file_name: None, types: xmp.clone() },
             FileCall { title: None, file_name: None, types: xmp },
         ]
     );
 
-    // Thư mục nguồn của C1 → XMP dùng hộp chọn thư mục như các tab khác.
-    h.picks.lock().unwrap().folders.push_back(Some(dir.path().to_path_buf()));
-    h.app.browse_dir(BrowseTarget::C1xFolder);
+    // Thư mục nguồn của hai tab dùng hộp chọn thư mục như các tab khác, cũng được chuẩn hoá; huỷ thì giữ nguyên.
+    let messy_dir = dir.path().join("a").join("..");
+    for target in [BrowseTarget::C1xFolder, BrowseTarget::PresetFolder] {
+        h.picks.lock().unwrap().folders.push_back(Some(messy_dir.clone()));
+        h.app.browse_dir(target);
+    }
     assert_eq!(h.app.tools.c1x.folder, dir_text(dir.path()));
+    assert_eq!(h.app.tools.preset.folder, dir_text(dir.path()));
+    h.app.browse_dir(BrowseTarget::PresetFolder);
+    assert_eq!(h.app.tools.preset.folder, dir_text(dir.path()));
+    // Ô file mẫu không có hộp chọn thư mục.
+    h.app.browse_dir(BrowseTarget::C1xTemplate);
+    assert_eq!(h.app.tools.c1x.template, dir_text(&dir.path().join("mau.xmp")));
 }
 
 #[test]
-fn conversion_pages_show_progress_while_busy_and_hide_the_template_in_place() {
+fn c1x_mix_page_has_a_single_flow_and_shows_progress_while_busy() {
     let mut h = logged_in("conv_pages", json!({}));
 
     h.app.page = Page::C1Xmp;
     let idle = h.render(3);
-    assert_has(&idle, text("lbl_c1x_template"), "ô file mẫu ở chế độ C1 → LR");
+    // Một luồng duy nhất: mô tả luồng, thư mục nguồn, file XMP mẫu, thông số và nút bắt đầu; không có thanh chọn chế độ.
+    for key in
+        ["lbl_c1x_flow", "lbl_c1x_folder", "lbl_c1x_template", "lbl_c1x_params", "chk_c1x_rotation", "btn_c1x_convert"]
+    {
+        assert_has(&idle, text(key), key);
+    }
+    for key in ["lbl_c1x_mode", "mode_preset_lrc1", "mode_preset_c1c1", "mode_preset_lrlr", "lbl_preset_folder"] {
+        assert_lacks(&idle, text(key), key);
+    }
+    assert_lacks(&idle, text("btn_convert_lr"), "nút của tab Preset");
     assert_lacks(&idle, text("lbl_working"), "chữ đang xử lý khi rảnh");
 
     // Đang đọc file: "Đang xử lý..."; đọc xong và đang gửi: nêu số file.
@@ -3932,16 +4313,8 @@ fn conversion_pages_show_progress_while_busy_and_hide_the_template_in_place() {
     h.app.tools.c1x.busy = false;
     h.app.tools.c1x.sending = None;
 
-    // Chế độ ghi đè tại chỗ không cần file mẫu nên ô đó ẩn đi.
-    h.app.tools.c1x.select_mode(C1Mode::C1ToC1);
+    // Tab Preset đang chạy không làm tab Mix hiện chữ đang xử lý (hai tab có trạng thái riêng).
+    h.app.tools.preset.busy = true;
     let shown = h.render(2);
-    assert_lacks(&shown, text("lbl_c1x_template"), "ô file mẫu ở chế độ ghi đè tại chỗ");
-    assert_has(&shown, text("lbl_c1x_mode_c1c1"), "mô tả chế độ C1 → C1");
-
-    h.app.page = Page::LrC1;
-    let idle = h.render(3);
-    assert_lacks(&idle, text("lbl_working"), "chữ đang xử lý khi rảnh");
-    h.app.tools.lr.busy = true;
-    let shown = h.render(2);
-    assert_has(&shown, text("lbl_working"), "chữ đang xử lý");
+    assert_lacks(&shown, text("lbl_working"), "chữ đang xử lý của tab Preset trên tab Mix");
 }
