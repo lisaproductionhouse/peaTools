@@ -1,5 +1,8 @@
-//! Khối thực thi ở cuối mỗi màn hình: nút chính (+ các nút phụ) + chi phí + trạng thái tác vụ
-//! (gợi ý còn thiếu / thanh tiến độ / kết quả / lỗi / đã huỷ).
+//! Khối thực thi ở cuối mỗi màn hình. Hàng chính: trạng thái nghỉ (gợi ý còn thiếu / sẵn sàng)
+//! bên trái, nút chính (+ các nút phụ) bên phải. Khi đang chạy / xong / lỗi / huỷ thì hiện thêm
+//! khối trạng thái bên dưới (thanh tiến độ / kết quả / lỗi / đã huỷ).
+//!
+//! Chi phí không hiện ở đây — badge chi phí chỉ nằm ở tiêu đề màn hình (`screen_view`).
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -8,10 +11,9 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{Cost, JobKind, JobProgress, JobReport, Lang};
+use crate::domain::{JobKind, JobProgress, JobReport, Lang};
 use crate::i18n::{self, Strings, fill, format_duration};
 use crate::jobs::JobStatus;
-use crate::ui::cost_badge::CostBadge;
 
 use super::{ClickHandler, Tone};
 
@@ -60,7 +62,6 @@ impl RunAction {
 pub struct RunPanel {
     label: SharedString,
     primary_icon: Lucide,
-    cost: Cost,
     lang: Lang,
     status: JobStatus,
     hint: Option<SharedString>,
@@ -72,11 +73,10 @@ pub struct RunPanel {
 }
 
 impl RunPanel {
-    pub fn new(label: impl Into<SharedString>, cost: Cost, lang: Lang, status: JobStatus) -> Self {
+    pub fn new(label: impl Into<SharedString>, lang: Lang, status: JobStatus) -> Self {
         Self {
             label: label.into(),
             primary_icon: Lucide::Play,
-            cost,
             lang,
             status,
             hint: None,
@@ -164,27 +164,28 @@ impl RenderOnce for RunPanel {
             })
             .collect();
 
+        // Trạng thái nghỉ (lý do còn thiếu / "Sẵn sàng") nằm ngay trong hàng nút để cả thanh chỉ
+        // cao một hàng. Đang chạy / xong / lỗi / huỷ cần nhiều chỗ hơn nên vẫn hiện thành khối
+        // riêng bên dưới.
+        let idle_status =
+            matches!(self.status, JobStatus::Idle).then(|| idle_hint(self.hint.as_ref(), t, cx));
+        let status_area = match &self.status {
+            JobStatus::Idle => None,
+            JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
+            JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
+            JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
+            JobStatus::Cancelled => Some(cancelled_block(t, on_reset, cx)),
+        };
+
         let action_row = h_flex()
             .w_full()
-            .flex_wrap()
-            .gap_4()
+            .gap_3()
             .items_center()
-            .justify_between()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(t.run_cost),
-                    )
-                    .child(CostBadge::new(self.cost, self.lang)),
-            )
+            .child(div().flex_1().min_w_0().children(idle_status))
             .child(
                 h_flex()
                     .flex_wrap()
+                    .justify_end()
                     .gap_2()
                     .items_center()
                     .child(
@@ -204,18 +205,11 @@ impl RenderOnce for RunPanel {
                     .children(extras),
             );
 
-        let status_area = match &self.status {
-            JobStatus::Idle => Some(idle_hint(self.hint.as_ref(), t, cx)),
-            JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
-            JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
-            JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
-            JobStatus::Cancelled => Some(cancelled_block(t, on_reset, cx)),
-        };
-
         v_flex()
             .w_full()
-            .gap_4()
-            .p_5()
+            .gap_3()
+            .px_4()
+            .py_3()
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(theme.primary.opacity(0.3))
@@ -225,7 +219,7 @@ impl RenderOnce for RunPanel {
     }
 }
 
-/// Dòng trạng thái khi chưa chạy: lý do còn thiếu hoặc "Sẵn sàng".
+/// Trạng thái khi chưa chạy (bên trái hàng nút): lý do còn thiếu hoặc "Sẵn sàng".
 fn idle_hint(hint: Option<&SharedString>, t: &'static Strings, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (icon, color, text) = match hint {

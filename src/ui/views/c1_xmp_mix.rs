@@ -7,11 +7,12 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, MixRequest, Screen};
+use crate::domain::{JobRequest, MixRequest};
 use crate::i18n::{self, Strings};
 use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{
     Card, ParamTable, PathPicker, RunPanel, Tone, field, hint, note, pick_path,
 };
@@ -177,10 +178,7 @@ fn is_xmp(path: &Path) -> bool {
 
 impl Render for C1XmpMixView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::C1XmpMix))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -190,11 +188,11 @@ impl Render for C1XmpMixView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.sources_card(t, running, cx))
             .child(self.params_card(t, cx))
             .child(
-                RunPanel::new(t.mix_run, cost, lang, status)
+                RunPanel::new(t.mix_run, lang, status)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {

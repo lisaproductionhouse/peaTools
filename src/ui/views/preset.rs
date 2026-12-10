@@ -8,11 +8,12 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, PresetMode, PresetRequest, Screen};
+use crate::domain::{JobRequest, PresetMode, PresetRequest};
 use crate::i18n::{self, Strings};
 use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, Tone, hint, note, pick_path};
 
 pub struct PresetView {
@@ -169,10 +170,7 @@ impl PresetView {
 
 impl Render for PresetView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::Preset))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -182,13 +180,13 @@ impl Render for PresetView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.mode_card(t, cx))
             .child(self.source_card(t, running, cx))
             // Bảng bù trừ chỉ hiện ở C1→C1 và LR→LR.
             .children(self.mode.has_offsets().then(|| self.offsets_card(t, cx)))
             .child(
-                RunPanel::new(t.preset_run, cost, lang, status)
+                RunPanel::new(t.preset_run, lang, status)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {

@@ -17,12 +17,13 @@ use gpui_kit::*;
 
 use crate::domain::{
     CapacityKind, CapacityMode, CapacityPlan, CapacityScanRequest, JobPayload, JobReport,
-    JobRequest, Screen, SizedItem, parse_extensions, parse_gb, plan_capacity,
+    JobRequest, SizedItem, parse_extensions, parse_gb, plan_capacity,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{
     ActionStyle, Card, Choice, ChoiceList, RunAction, RunPanel, dropped_dirs, empty_state, field,
     hint, list_frame, list_header, list_row, pick_path,
@@ -619,10 +620,7 @@ fn result_row(position: usize, item: &SizedItem, cx: &App) -> AnyElement {
 
 impl Render for CapacityView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::Storage))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -634,7 +632,7 @@ impl Render for CapacityView {
         let plan = self.plan(limit, &from);
         let has_selection = plan.as_ref().is_some_and(|plan| !plan.selected.is_empty());
 
-        let panel = RunPanel::new(t.cap_scan, cost, lang, status)
+        let panel = RunPanel::new(t.cap_scan, lang, status)
             .primary_icon(Lucide::ScanSearch)
             .blocker(self.sources.is_empty().then_some(t.hint_add_source))
             .on_run(cx.listener(|this, _, _, cx| this.scan(cx)))
@@ -657,7 +655,7 @@ impl Render for CapacityView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.sources_card(t, running, cx))
             .child(self.scan_card(t, running, cx))
             .child(self.algo_card(t, running, limit.is_some(), cx))

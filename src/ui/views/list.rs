@@ -7,11 +7,12 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::*;
 
-use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListRequest, Screen};
+use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListRequest};
 use crate::i18n::{self, Strings, fill};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::{Processor, write_text};
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{
     ActionStyle, Card, Choice, ChoiceList, ExtensionPicker, PathPicker, RunAction, RunPanel, Tone,
     dropped_dirs, note, pick_new_path, pick_path,
@@ -292,10 +293,7 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 impl Render for ListView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::List))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -311,7 +309,7 @@ impl Render for ListView {
             None
         };
 
-        let panel = RunPanel::new(t.list_export, cost, lang, status)
+        let panel = RunPanel::new(t.list_export, lang, status)
             .primary_icon(Lucide::FileDown)
             .blocker(blocker)
             .on_run(cx.listener(|this, _, _, cx| this.export(cx)))
@@ -334,7 +332,7 @@ impl Render for ListView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.project_card(t, running, cx))
             .child(
                 Card::new(t.ext_title)

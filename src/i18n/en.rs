@@ -69,7 +69,6 @@ pub static STRINGS: Strings = Strings {
     stepper_inc: "Increase",
 
     // — Khối chạy tác vụ —
-    run_cost: "Cost per run",
     run_ready: "Ready",
     run_running: "Processing…",
     run_dismiss: "Dismiss",

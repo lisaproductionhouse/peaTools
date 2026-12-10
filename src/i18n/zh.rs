@@ -69,7 +69,6 @@ pub static STRINGS: Strings = Strings {
     stepper_inc: "增加",
 
     // — Khối chạy tác vụ —
-    run_cost: "每次运行费用",
     run_ready: "就绪",
     run_running: "处理中…",
     run_dismiss: "关闭",

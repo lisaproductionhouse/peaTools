@@ -13,12 +13,13 @@ use gpui_kit::*;
 
 use crate::domain::{
     CleanAction, CleanRequest, JobPayload, JobReport, JobRequest, JunkItem, JunkKind,
-    ScanJunkRequest, Screen,
+    ScanJunkRequest,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{
     ActionStyle, Card, PathPicker, RunAction, RunPanel, Tone, dropped_dirs, empty_state,
     list_frame, list_header, list_row, note, pick_path,
@@ -386,10 +387,7 @@ impl CleanupView {
 
 impl Render for CleanupView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::Cleanup))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -398,7 +396,7 @@ impl Render for CleanupView {
         let has_selection = !self.selected.is_empty();
         let needs_selection = self.scanned && !self.items.is_empty() && !has_selection;
 
-        let panel = RunPanel::new(t.clean_scan, cost, lang, status)
+        let panel = RunPanel::new(t.clean_scan, lang, status)
             .primary_icon(Lucide::ScanSearch)
             .blocker(
                 self.project_dir
@@ -441,7 +439,7 @@ impl Render for CleanupView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.project_card(t, running, cx))
             .child(self.kind_card(t, cx))
             .child(panel)

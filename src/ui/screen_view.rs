@@ -1,5 +1,6 @@
 //! Vùng nội dung: tiêu đề màn hình (kèm badge chi phí) + thân màn hình.
 //! Mỗi màn hình chức năng là một view riêng (xem `views/`); ở đây chỉ chọn view theo `current`.
+//! Khoảng cách của vùng nội dung lấy từ `layout` để chỉnh mật độ ở một chỗ.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::scroll::ScrollableElement;
@@ -11,6 +12,7 @@ use crate::domain::{Cost, Lang, Screen};
 use crate::i18n;
 
 use super::cost_badge::CostBadge;
+use super::layout;
 use super::shell::AppShell;
 
 /// Biểu tượng của từng màn hình (dùng cho sidebar và tiêu đề).
@@ -66,14 +68,14 @@ impl AppShell {
                 v_flex()
                     .id("content-scroll")
                     .size_full()
-                    .p_6()
+                    .p(layout::CONTENT_PADDING)
                     .overflow_y_scrollbar()
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(px(1120.))
+                            .max_w(layout::CONTENT_MAX_WIDTH)
                             .mx_auto()
-                            .gap_5()
+                            .gap(layout::HEADER_GAP)
                             .child(screen_header(screen, cost, lang, cx))
                             .child(body),
                     ),
@@ -83,28 +85,28 @@ impl AppShell {
 }
 
 /// Tiêu đề màn hình: icon, tên, mô tả và badge chi phí (lấy từ state; Cài đặt thì không có badge).
+/// Đây là nơi duy nhất hiện chi phí của màn hình — khối thực thi bên dưới không lặp lại badge.
 fn screen_header(screen: Screen, cost: Cost, lang: Lang, cx: &App) -> AnyElement {
     let t = i18n::strings(lang);
     let theme = cx.theme();
 
     h_flex()
         .w_full()
-        .gap_4()
+        .gap_3()
         .items_center()
         .justify_between()
         .child(
             h_flex()
-                .gap_4()
+                .gap_3()
                 .items_center()
                 .min_w_0()
                 .child(icon_tile(screen_icon(screen), cx))
                 .child(
                     v_flex()
-                        .gap_1()
                         .min_w_0()
                         .child(
                             div()
-                                .text_2xl()
+                                .text_lg()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(t.nav_label(screen)),
                         )
@@ -131,9 +133,9 @@ fn icon_tile(icon: Lucide, cx: &App) -> AnyElement {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(44.))
-        .rounded(px(12.))
+        .size(px(36.))
+        .rounded(px(10.))
         .bg(primary.opacity(0.12))
-        .child(Icon::new(icon).large().text_color(primary))
+        .child(Icon::new(icon).with_size(px(20.)).text_color(primary))
         .into_any_element()
 }

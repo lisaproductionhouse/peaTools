@@ -75,7 +75,6 @@ pub struct Strings {
     pub stepper_dec: &'static str,
     pub stepper_inc: &'static str,
     // — Khối chạy tác vụ —
-    pub run_cost: &'static str,
     pub run_ready: &'static str,
     pub run_running: &'static str,
     pub run_dismiss: &'static str,

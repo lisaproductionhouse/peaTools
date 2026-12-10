@@ -10,13 +10,14 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_fle
 use gpui_kit::*;
 
 use crate::domain::{
-    ConflictPolicy, FilterSource, JobPayload, JobReport, JobRequest, LogEntry, LogStatus, Screen,
+    ConflictPolicy, FilterSource, JobPayload, JobReport, JobRequest, LogEntry, LogStatus,
     TransferMode, TransferRequest,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::{Processor, sample_file_log};
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{
     Card, ExtensionPicker, PathPicker, RunPanel, Tone, dropped_dirs, empty_state, field, hint,
     list_frame, list_header, list_row, note, pick_path,
@@ -431,10 +432,7 @@ fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
 
 impl Render for FilesView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::Files))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -452,7 +450,7 @@ impl Render for FilesView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.source_card(t, running, cx))
             .child(self.filter_card(t, running, cx))
             .child(
@@ -462,7 +460,7 @@ impl Render for FilesView {
             )
             .child(self.options_card(t, cx))
             .child(
-                RunPanel::new(t.files_start, cost, lang, status)
+                RunPanel::new(t.files_start, lang, status)
                     .primary_icon(Lucide::Play)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.start(cx)))

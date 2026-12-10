@@ -14,13 +14,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::domain::{
-    COMMON_FPS, FrameFormat, JobRequest, NleFormat, NleRequest, Screen, parse_fps,
-};
+use crate::domain::{COMMON_FPS, FrameFormat, JobRequest, NleFormat, NleRequest, parse_fps};
 use crate::i18n::{self, Strings};
 use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
+use crate::ui::layout;
 use crate::ui::widgets::{Card, PathPicker, RunPanel, Tone, field, hint, note, pick_path};
 
 type FormatItems = Vec<SharedString>;
@@ -369,10 +368,7 @@ fn format_from_label(label: &SharedString) -> Option<NleFormat> {
 
 impl Render for NleConvertView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (lang, cost) = {
-            let state = self.state.read(cx);
-            (state.lang(), state.cost_of(Screen::NleConvert))
-        };
+        let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
             let job = self.job.read(cx);
@@ -383,12 +379,12 @@ impl Render for NleConvertView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .child(self.formats_card(t, running, cx))
             .child(self.project_card(t, running, cx))
             .child(self.config_card(t, running, fps, cx))
             .child(
-                RunPanel::new(t.nle_run, cost, lang, status)
+                RunPanel::new(t.nle_run, lang, status)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {

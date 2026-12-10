@@ -3,6 +3,7 @@
 mod actions;
 mod brand;
 mod cost_badge;
+mod layout;
 mod notices;
 mod screen_view;
 mod shell;

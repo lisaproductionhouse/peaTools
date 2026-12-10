@@ -1,4 +1,5 @@
 //! Badge chi phí động: `⚡ 5 Gold/Xu` hoặc `MIỄN PHÍ`.
+//! Chỉ hiện ở tiêu đề màn hình — khối thực thi phía dưới không lặp lại badge này.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex};
@@ -36,7 +37,7 @@ impl RenderOnce for CostBadge {
             .gap_1p5()
             .items_center()
             .px_3()
-            .py_1()
+            .py_0p5()
             .rounded_full()
             .border_1()
             .border_color(accent.opacity(0.4))

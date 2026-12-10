@@ -12,6 +12,7 @@ use crate::domain::{Account, Appearance, Lang, XuExpiry};
 use crate::i18n::{self, Strings, format_amount};
 use crate::state::AppState;
 use crate::ui::actions;
+use crate::ui::layout;
 use crate::ui::widgets::{Card, field, hint};
 
 pub struct SettingsView {
@@ -239,7 +240,7 @@ impl Render for SettingsView {
 
         v_flex()
             .w_full()
-            .gap_5()
+            .gap(layout::SECTION_GAP)
             .children(account.map(|account| self.account_card(&account, t, cx)))
             .child(self.system_card(lang, appearance, autostart, minimize_to_tray, t, cx))
     }
