@@ -1,5 +1,5 @@
-//! Khối thực thi ở cuối mỗi màn hình: nút chính + chi phí + trạng thái tác vụ
-//! (lý do chưa chạy được / thanh tiến độ / kết quả / lỗi / đã huỷ).
+//! Khối thực thi ở cuối mỗi màn hình: nút chính (+ các nút phụ) + chi phí + trạng thái tác vụ
+//! (gợi ý còn thiếu / thanh tiến độ / kết quả / lỗi / đã huỷ).
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -8,43 +8,107 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::Cost;
-use crate::domain::{JobKind, JobProgress, JobReport, Lang};
-use crate::i18n::{self, Strings, format_duration};
+use crate::domain::{Cost, JobKind, JobProgress, JobReport, Lang};
+use crate::i18n::{self, Strings, fill, format_duration};
 use crate::jobs::JobStatus;
 use crate::ui::cost_badge::CostBadge;
 
 use super::{ClickHandler, Tone};
 
+/// Kiểu của nút phụ cạnh nút chính.
+#[derive(Clone, Copy)]
+pub enum ActionStyle {
+    Secondary,
+    Danger,
+}
+
+/// Nút phụ (vd. `SAO CHÉP`, `XÓA VĨNH VIỄN`).
+pub struct RunAction {
+    id: &'static str,
+    label: SharedString,
+    icon: Lucide,
+    style: ActionStyle,
+    enabled: bool,
+    on_click: ClickHandler,
+}
+
+impl RunAction {
+    pub fn new(
+        id: &'static str,
+        label: impl Into<SharedString>,
+        icon: Lucide,
+        style: ActionStyle,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            icon,
+            style,
+            enabled: true,
+            on_click: Box::new(on_click),
+        }
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+}
+
 #[derive(IntoElement)]
 pub struct RunPanel {
     label: SharedString,
+    primary_icon: Lucide,
     cost: Cost,
     lang: Lang,
     status: JobStatus,
-    blocker: Option<SharedString>,
+    hint: Option<SharedString>,
+    can_run: bool,
     on_run: Option<ClickHandler>,
     on_cancel: Option<ClickHandler>,
     on_reset: Option<ClickHandler>,
+    actions: Vec<RunAction>,
 }
 
 impl RunPanel {
     pub fn new(label: impl Into<SharedString>, cost: Cost, lang: Lang, status: JobStatus) -> Self {
         Self {
             label: label.into(),
+            primary_icon: Lucide::Play,
             cost,
             lang,
             status,
-            blocker: None,
+            hint: None,
+            can_run: true,
             on_run: None,
             on_cancel: None,
             on_reset: None,
+            actions: Vec::new(),
         }
     }
 
-    /// Lý do chưa chạy được (`None` = sẵn sàng).
+    pub fn primary_icon(mut self, icon: Lucide) -> Self {
+        self.primary_icon = icon;
+        self
+    }
+
+    /// Lý do chưa chạy được: vừa khoá nút chính vừa hiện gợi ý (`None` = sẵn sàng).
     pub fn blocker(mut self, reason: Option<&'static str>) -> Self {
-        self.blocker = reason.map(SharedString::from);
+        self.hint = reason.map(SharedString::from);
+        self.can_run = reason.is_none();
+        self
+    }
+
+    /// Chỉ đổi dòng gợi ý khi nghỉ (không đổi trạng thái nút).
+    pub fn hint(mut self, hint: Option<&'static str>) -> Self {
+        self.hint = hint.map(SharedString::from);
+        self
+    }
+
+    /// Thêm nút phụ, xếp sau nút chính.
+    pub fn action(mut self, action: RunAction) -> Self {
+        self.actions.push(action);
         self
     }
 
@@ -78,10 +142,27 @@ impl RenderOnce for RunPanel {
         let t = i18n::strings(self.lang);
         let theme = cx.theme();
         let running = matches!(self.status, JobStatus::Running(_));
-        let can_run = self.blocker.is_none() && !running;
+        let can_run = self.can_run && !running;
         let on_run = self.on_run.take();
         let on_cancel = self.on_cancel.take();
         let on_reset = self.on_reset.take();
+
+        let extras: Vec<Button> = std::mem::take(&mut self.actions)
+            .into_iter()
+            .map(|action| {
+                let on_click = action.on_click;
+                let button = Button::new(action.id)
+                    .large()
+                    .icon(action.icon)
+                    .label(action.label)
+                    .disabled(!action.enabled || running)
+                    .on_click(move |event, window, cx| on_click(event, window, cx));
+                match action.style {
+                    ActionStyle::Secondary => button.outline(),
+                    ActionStyle::Danger => button.danger(),
+                }
+            })
+            .collect();
 
         let action_row = h_flex()
             .w_full()
@@ -102,22 +183,29 @@ impl RenderOnce for RunPanel {
                     .child(CostBadge::new(self.cost, self.lang)),
             )
             .child(
-                Button::new("run")
-                    .primary()
-                    .large()
-                    .icon(Lucide::Play)
-                    .label(self.label.clone())
-                    .disabled(!can_run)
-                    .loading(running)
-                    .on_click(move |event, window, cx| {
-                        if let Some(handler) = &on_run {
-                            handler(event, window, cx);
-                        }
-                    }),
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Button::new("run")
+                            .primary()
+                            .large()
+                            .icon(self.primary_icon)
+                            .label(self.label.clone())
+                            .disabled(!can_run)
+                            .loading(running)
+                            .on_click(move |event, window, cx| {
+                                if let Some(handler) = &on_run {
+                                    handler(event, window, cx);
+                                }
+                            }),
+                    )
+                    .children(extras),
             );
 
         let status_area = match &self.status {
-            JobStatus::Idle => Some(idle_hint(self.blocker.as_ref(), t, cx)),
+            JobStatus::Idle => Some(idle_hint(self.hint.as_ref(), t, cx)),
             JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
             JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
             JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
@@ -137,10 +225,10 @@ impl RenderOnce for RunPanel {
     }
 }
 
-/// Dòng gợi ý khi chưa chạy: lý do còn thiếu hoặc "đã sẵn sàng".
-fn idle_hint(blocker: Option<&SharedString>, t: &'static Strings, cx: &App) -> AnyElement {
+/// Dòng trạng thái khi chưa chạy: lý do còn thiếu hoặc "Sẵn sàng".
+fn idle_hint(hint: Option<&SharedString>, t: &'static Strings, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let (icon, color, text) = match blocker {
+    let (icon, color, text) = match hint {
         Some(reason) => (Lucide::Info, theme.muted_foreground, reason.clone()),
         None => (
             Lucide::CircleCheck,
@@ -234,25 +322,29 @@ fn done_block(
         JobKind::PresetConvert => t.done_preset_convert,
         JobKind::PresetAdjust => t.done_preset_adjust,
         JobKind::C1XmpMix => t.done_mix,
+        JobKind::ListFiles => t.done_list,
+        JobKind::Transfer => t.done_transfer,
+        JobKind::ScanJunk => t.done_scan_junk,
+        JobKind::CleanMove => t.done_clean_move,
+        JobKind::CleanDelete => t.done_clean_delete,
+        JobKind::ScanCapacity => t.done_scan_capacity,
     };
+    let items = |n: u32| fill(t.report_items, &[("n", n.to_string())]);
 
-    let mut rows = vec![key_value(
-        t.report_processed,
-        t.report_items.replace("{n}", &report.processed.to_string()),
-        cx,
-    )];
+    let mut rows = vec![key_value(t.report_processed, items(report.processed), cx)];
     if report.skipped > 0 {
-        rows.push(key_value(
-            t.report_skipped,
-            t.report_items.replace("{n}", &report.skipped.to_string()),
-            cx,
-        ));
+        rows.push(key_value(t.report_skipped, items(report.skipped), cx));
     }
     if let Some(dir) = &report.output_dir {
         rows.push(key_value(t.report_output, dir.display().to_string(), cx));
     }
     if let Some(dir) = &report.backup_dir {
-        rows.push(key_value(t.report_backup, dir.display().to_string(), cx));
+        let label = if report.kind == JobKind::CleanMove {
+            t.report_moved_to
+        } else {
+            t.report_backup
+        };
+        rows.push(key_value(label, dir.display().to_string(), cx));
     }
     rows.push(key_value(
         t.report_elapsed,

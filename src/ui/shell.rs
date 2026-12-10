@@ -12,7 +12,11 @@ use crate::services::Processor;
 use crate::state::{AppState, StateEvent};
 
 use super::actions;
-use super::views::{C1XmpMixView, NleConvertView, PresetView, SettingsView};
+use super::notices::NoticePanel;
+use super::views::{
+    C1XmpMixView, CapacityView, CleanupView, FilesView, ListView, NleConvertView, PresetView,
+    SettingsView,
+};
 
 pub struct AppShell {
     pub(super) state: Entity<AppState>,
@@ -23,7 +27,13 @@ pub struct AppShell {
     pub(super) nle_view: Entity<NleConvertView>,
     pub(super) preset_view: Entity<PresetView>,
     pub(super) mix_view: Entity<C1XmpMixView>,
+    pub(super) list_view: Entity<ListView>,
+    pub(super) files_view: Entity<FilesView>,
+    pub(super) cleanup_view: Entity<CleanupView>,
+    pub(super) capacity_view: Entity<CapacityView>,
     pub(super) settings_view: Entity<SettingsView>,
+    /// Nội dung bảng thông báo (hiện trong popover của chuông).
+    pub(super) notice_panel: Entity<NoticePanel>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -54,18 +64,28 @@ impl AppShell {
         let nle_view =
             cx.new(|cx| NleConvertView::new(state.clone(), processor.clone(), window, cx));
         let preset_view = cx.new(|cx| PresetView::new(state.clone(), processor.clone(), cx));
-        let mix_view = cx.new(|cx| C1XmpMixView::new(state.clone(), processor, cx));
+        let mix_view = cx.new(|cx| C1XmpMixView::new(state.clone(), processor.clone(), cx));
+        let list_view = cx.new(|cx| ListView::new(state.clone(), processor.clone(), window, cx));
+        let files_view = cx.new(|cx| FilesView::new(state.clone(), processor.clone(), window, cx));
+        let cleanup_view = cx.new(|cx| CleanupView::new(state.clone(), processor.clone(), cx));
+        let capacity_view = cx.new(|cx| CapacityView::new(state.clone(), processor, window, cx));
         let settings_view = cx.new(|cx| SettingsView::new(state.clone(), cx));
+        let notice_panel = cx.new(|cx| NoticePanel::new(state.clone(), cx));
 
         Self {
             state,
             current: Screen::default(),
             sidebar_collapsed: false,
-            notices_open: true,
+            notices_open: false,
             nle_view,
             preset_view,
             mix_view,
+            list_view,
+            files_view,
+            cleanup_view,
+            capacity_view,
             settings_view,
+            notice_panel,
             _subscriptions: vec![observe_state, toast_on_sync],
         }
     }
@@ -95,18 +115,16 @@ impl AppShell {
         cx.notify();
     }
 
-    pub(super) fn toggle_notices(&mut self, cx: &mut Context<Self>) {
-        self.notices_open = !self.notices_open;
+    /// Mở / đóng bảng thông báo. Đóng bảng = coi như đã đọc hết → chuông hết số.
+    pub(super) fn set_notices_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.notices_open == open {
+            return;
+        }
+        self.notices_open = open;
+        if !open {
+            self.state.update(cx, |state, cx| state.mark_all_read(cx));
+        }
         cx.notify();
-    }
-
-    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.state.update(cx, |state, cx| state.refresh(cx));
-    }
-
-    pub(super) fn dismiss_notice(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.state
-            .update(cx, |state, cx| state.dismiss_notice(id, cx));
     }
 
     pub(super) fn sign_in(&mut self, cx: &mut Context<Self>) {

@@ -1,6 +1,8 @@
-//! Ô chọn thư mục / tệp: hiển thị đường dẫn đã chọn + nút mở hộp thoại của hệ điều hành.
+//! Ô chọn thư mục / tệp: hiển thị đường dẫn, nút mở hộp thoại của hệ điều hành và
+//! hỗ trợ kéo-thả từ Explorer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -10,6 +12,8 @@ use gpui_kit::*;
 
 use super::ClickHandler;
 
+type DropHandler = Rc<dyn Fn(&ExternalPaths, &mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct PathPicker {
     id: ElementId,
@@ -18,9 +22,12 @@ pub struct PathPicker {
     placeholder: SharedString,
     browse_label: SharedString,
     clear_tooltip: SharedString,
+    tag: Option<SharedString>,
     disabled: bool,
     on_pick: Option<ClickHandler>,
     on_clear: Option<ClickHandler>,
+    secondary: Option<(SharedString, ClickHandler)>,
+    on_drop: Option<DropHandler>,
 }
 
 impl PathPicker {
@@ -32,9 +39,12 @@ impl PathPicker {
             placeholder: SharedString::default(),
             browse_label: SharedString::default(),
             clear_tooltip: SharedString::default(),
+            tag: None,
             disabled: false,
             on_pick: None,
             on_clear: None,
+            secondary: None,
+            on_drop: None,
         }
     }
 
@@ -50,6 +60,12 @@ impl PathPicker {
 
     pub fn clear_tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.clear_tooltip = text.into();
+        self
+    }
+
+    /// Nhãn nhỏ cạnh đường dẫn (vd. `TXT`, `Thư mục`).
+    pub fn tag(mut self, tag: Option<&'static str>) -> Self {
+        self.tag = tag.map(SharedString::from);
         self
     }
 
@@ -73,14 +89,36 @@ impl PathPicker {
         self.on_clear = Some(Box::new(handler));
         self
     }
+
+    /// Nút chọn thứ hai (vd. "Chọn thư mục" bên cạnh "Chọn file .txt").
+    pub fn secondary(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.secondary = Some((label.into(), Box::new(handler)));
+        self
+    }
+
+    /// Cho phép kéo-thả file / thư mục từ Explorer vào ô này.
+    pub fn on_drop(
+        mut self,
+        handler: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_drop = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl RenderOnce for PathPicker {
     fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let primary = theme.primary;
         let disabled = self.disabled;
         let on_pick = self.on_pick.take();
         let on_clear = self.on_clear.take();
+        let secondary = self.secondary.take();
+        let on_drop = self.on_drop.take().filter(|_| !disabled);
         let can_clear = self.path.is_some() && !disabled;
 
         let text = match &self.path {
@@ -90,43 +128,61 @@ impl RenderOnce for PathPicker {
                 .child(self.placeholder.clone()),
         };
 
+        let field = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h(px(34.))
+            .gap_2()
+            .items_center()
+            .px_3()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.input)
+            .bg(theme.background)
+            .child(
+                Icon::new(self.icon)
+                    .small()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(text.flex_1().min_w_0().truncate().text_sm())
+            .children(self.tag.clone().filter(|_| self.path.is_some()).map(|tag| {
+                div()
+                    .flex_none()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(theme.muted)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(tag)
+            }))
+            .when(can_clear, |this| {
+                this.child(
+                    Button::new((self.id.clone(), "clear"))
+                        .ghost()
+                        .xsmall()
+                        .icon(Lucide::X)
+                        .tooltip(self.clear_tooltip.clone())
+                        .on_click(move |event, window, cx| {
+                            if let Some(handler) = &on_clear {
+                                handler(event, window, cx);
+                            }
+                        }),
+                )
+            })
+            // Kéo-thả: viền đổi màu khi đang kéo file ngang qua ô.
+            .when_some(on_drop, |this, handler| {
+                this.on_drop::<ExternalPaths>(move |paths, window, cx| handler(paths, window, cx))
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                        style.border_color(primary).bg(primary.opacity(0.08))
+                    })
+            });
+
         h_flex()
             .w_full()
             .gap_2()
             .items_center()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(34.))
-                    .gap_2()
-                    .items_center()
-                    .px_3()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.input)
-                    .bg(theme.background)
-                    .child(
-                        Icon::new(self.icon)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(text.flex_1().min_w_0().truncate().text_sm())
-                    .when(can_clear, |this| {
-                        this.child(
-                            Button::new((self.id.clone(), "clear"))
-                                .ghost()
-                                .xsmall()
-                                .icon(Lucide::X)
-                                .tooltip(self.clear_tooltip.clone())
-                                .on_click(move |event, window, cx| {
-                                    if let Some(handler) = &on_clear {
-                                        handler(event, window, cx);
-                                    }
-                                }),
-                        )
-                    }),
-            )
+            .child(field)
             .child(
                 Button::new((self.id.clone(), "pick"))
                     .outline()
@@ -139,6 +195,14 @@ impl RenderOnce for PathPicker {
                         }
                     }),
             )
+            .children(secondary.map(|(label, handler)| {
+                Button::new((self.id.clone(), "pick2"))
+                    .outline()
+                    .icon(Lucide::File)
+                    .label(label)
+                    .disabled(disabled)
+                    .on_click(move |event, window, cx| handler(event, window, cx))
+            }))
     }
 }
 
@@ -156,17 +220,64 @@ pub fn pick_path<V: 'static>(
         multiple: false,
         prompt: Some(prompt.to_owned().into()),
     });
+    await_path(
+        receiver,
+        |paths: Vec<PathBuf>| paths.into_iter().next(),
+        cx,
+        on_picked,
+    );
+}
 
+/// Mở hộp thoại "Lưu thành…" của hệ điều hành; `directory` là thư mục mở sẵn.
+pub fn pick_new_path<V: 'static>(
+    directory: &Path,
+    suggested_name: &str,
+    cx: &mut Context<V>,
+    on_picked: impl FnOnce(&mut V, PathBuf, &mut Context<V>) + 'static,
+) {
+    let receiver = cx.prompt_for_new_path(directory, Some(suggested_name));
+    await_path(receiver, Some, cx, on_picked);
+}
+
+/// Chờ hộp thoại của hệ điều hành trả về rồi gọi `on_picked` trên luồng giao diện.
+/// `to_path` đổi kết quả thô (một hoặc nhiều đường dẫn) thành đúng một đường dẫn.
+fn await_path<V, R, P, E1, E2>(
+    receiver: R,
+    to_path: impl FnOnce(P) -> Option<PathBuf> + 'static,
+    cx: &mut Context<V>,
+    on_picked: impl FnOnce(&mut V, PathBuf, &mut Context<V>) + 'static,
+) where
+    V: 'static,
+    R: std::future::Future<Output = Result<Result<Option<P>, E1>, E2>> + 'static,
+{
     cx.spawn(async move |this, cx| {
         let picked = receiver
             .await
             .ok()
             .and_then(Result::ok)
             .flatten()
-            .and_then(|paths| paths.into_iter().next());
+            .and_then(to_path);
         if let Some(path) = picked {
             this.update(cx, |this, cx| on_picked(this, path, cx)).ok();
         }
     })
     .detach();
+}
+
+/// Các thư mục được thả vào: thư mục giữ nguyên, file được đổi thành thư mục chứa nó; bỏ trùng.
+pub fn dropped_dirs(dropped: &ExternalPaths) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for path in dropped.paths() {
+        let dir = if path.is_dir() {
+            Some(path.clone())
+        } else {
+            path.parent().map(Path::to_path_buf)
+        };
+        if let Some(dir) = dir
+            && !dirs.contains(&dir)
+        {
+            dirs.push(dir);
+        }
+    }
+    dirs
 }

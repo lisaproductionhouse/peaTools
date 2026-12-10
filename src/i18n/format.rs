@@ -31,6 +31,32 @@ pub fn time_ago(lang: Lang, age: Duration) -> String {
     pattern.replace("{n}", &n.to_string())
 }
 
+/// Dung lượng dễ đọc: `0 B`, `12 KB`, `340 MB`, `1.50 GB` (1 KB = 1024 B).
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    match unit {
+        0 => format!("{bytes} B"),
+        _ if value >= 100.0 => format!("{value:.0} {}", UNITS[unit]),
+        _ if value >= 10.0 => format!("{value:.1} {}", UNITS[unit]),
+        _ => format!("{value:.2} {}", UNITS[unit]),
+    }
+}
+
+/// Điền các chỗ trống `{khoá}` trong chuỗi giao diện: `fill("{n} mục", &[("n", "3".into())])`.
+pub fn fill(pattern: &str, values: &[(&str, String)]) -> String {
+    values
+        .iter()
+        .fold(pattern.to_owned(), |text, (key, value)| {
+            text.replace(&format!("{{{key}}}"), value)
+        })
+}
+
 /// Thời lượng xử lý: `2.3 s` hoặc `1:05`.
 pub fn format_duration(elapsed: Duration) -> String {
     if elapsed < Duration::from_secs(60) {
@@ -70,6 +96,25 @@ mod tests {
             time_ago(Lang::En, Duration::from_secs(2 * 86_400)),
             "2 d ago"
         );
+    }
+
+    #[test]
+    fn formats_sizes_with_sensible_precision() {
+        assert_eq!(format_size(0), "0 B");
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(12 * 1024), "12.0 KB");
+        assert_eq!(format_size(340 * 1024 * 1024), "340 MB");
+        assert_eq!(format_size(1_610_612_736), "1.50 GB");
+    }
+
+    #[test]
+    fn fills_named_placeholders() {
+        let text = fill(
+            "Tổng {used} / {limit}",
+            &[("used", "3 GB".into()), ("limit", "4 GB".into())],
+        );
+        assert_eq!(text, "Tổng 3 GB / 4 GB");
+        assert_eq!(fill("{n} mục", &[("n", "7".into())]), "7 mục");
     }
 
     #[test]

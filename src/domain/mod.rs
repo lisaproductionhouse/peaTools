@@ -4,7 +4,12 @@
 //! cũng chỉ cần trả về đúng các kiểu này.
 
 mod account;
+mod capacity;
+mod cleanup;
+mod ext;
+mod files;
 mod jobs;
+mod list;
 mod nle;
 mod notice;
 mod params;
@@ -14,9 +19,18 @@ mod pricing;
 mod screen;
 
 pub use account::{Account, Session, Wallet, XuExpiry};
-pub use jobs::{
-    JobError, JobKind, JobProgress, JobReport, JobRequest, MixRequest, NleRequest, PresetRequest,
+pub use capacity::{
+    CapacityKind, CapacityMode, CapacityPlan, SizedItem, parse_gb, plan as plan_capacity,
 };
+pub use cleanup::{CleanAction, JunkItem, JunkKind};
+pub use ext::{RAW_EXTENSIONS, merge_extensions, parse_extensions};
+pub use files::{ConflictPolicy, FilterSource, LogEntry, LogStatus, TransferMode};
+pub use jobs::{
+    CapacityScanRequest, CleanRequest, JobError, JobKind, JobPayload, JobProgress, JobReport,
+    JobRequest, ListRequest, MixRequest, NleRequest, PresetRequest, ScanJunkRequest,
+    TransferRequest,
+};
+pub use list::ListFormat;
 pub use nle::{COMMON_FPS, FrameFormat, NleFormat, parse_fps};
 pub use notice::{LocalizedText, Notice, NoticeLevel};
 pub use params::{Adjustments, Param};

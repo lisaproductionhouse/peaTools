@@ -1,4 +1,4 @@
-//! Khu "Thông báo hệ thống" — danh sách thông báo từ server, có ẩn từng mục và làm mới.
+//! Bảng thông báo hệ thống — hiện trong popover khi bấm chuông trên thanh tiêu đề.
 
 use std::time::SystemTime;
 
@@ -11,14 +11,33 @@ use gpui_kit::*;
 
 use crate::domain::{Lang, Notice, NoticeLevel};
 use crate::i18n::{self, Strings};
+use crate::state::AppState;
 
-use super::shell::AppShell;
+pub struct NoticePanel {
+    state: Entity<AppState>,
+    _subscription: Subscription,
+}
 
-impl AppShell {
-    pub(super) fn render_notice_center(&self, cx: &Context<Self>) -> AnyElement {
-        let (lang, notices, syncing) = {
+impl NoticePanel {
+    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        let subscription = cx.observe(&state, |_, _, cx| cx.notify());
+        Self {
+            state,
+            _subscription: subscription,
+        }
+    }
+}
+
+impl Render for NoticePanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (lang, notices, unread, syncing) = {
             let state = self.state.read(cx);
-            (state.lang(), state.visible_notices(), state.is_syncing())
+            let notices = state.visible_notices();
+            let unread: Vec<bool> = notices
+                .iter()
+                .map(|notice| !state.is_read(notice.id))
+                .collect();
+            (state.lang(), notices, unread, state.is_syncing())
         };
         let t = i18n::strings(lang);
         let theme = cx.theme();
@@ -33,7 +52,7 @@ impl AppShell {
                     .gap_2()
                     .items_center()
                     .child(
-                        Icon::new(Lucide::Megaphone)
+                        Icon::new(Lucide::Bell)
                             .small()
                             .text_color(theme.muted_foreground),
                     )
@@ -53,42 +72,45 @@ impl AppShell {
                     .label(t.notices_refresh)
                     .loading(syncing)
                     .disabled(syncing)
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.update(cx, |state, cx| state.refresh(cx));
+                    })),
             );
 
         let rows: Vec<AnyElement> = notices
             .iter()
-            .map(|notice| notice_row(notice, lang, t, cx))
+            .zip(unread)
+            .map(|(notice, is_new)| notice_row(notice, is_new, lang, t, cx))
             .collect();
 
         v_flex()
             .w_full()
             .gap_3()
-            .p_4()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.muted.opacity(0.3))
             .child(header)
-            .children(rows)
-            .when(notices.is_empty(), |this| {
-                this.child(
-                    div()
-                        .py_2()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t.notices_empty),
-                )
+            .child(if rows.is_empty() {
+                div()
+                    .py_4()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(t.notices_empty)
+                    .into_any_element()
+            } else {
+                div()
+                    .id("notices-scroll")
+                    .max_h(px(380.))
+                    .overflow_y_scroll()
+                    .child(v_flex().w_full().gap_2().children(rows))
+                    .into_any_element()
             })
-            .into_any_element()
     }
 }
 
 fn notice_row(
     notice: &Notice,
+    is_new: bool,
     lang: Lang,
     t: &'static Strings,
-    cx: &Context<AppShell>,
+    cx: &Context<NoticePanel>,
 ) -> AnyElement {
     let theme = cx.theme();
     let (color, icon) = match notice.level {
@@ -109,8 +131,8 @@ fn notice_row(
         .p_3()
         .rounded(theme.radius)
         .border_1()
-        .border_color(color.opacity(0.3))
-        .bg(color.opacity(0.08))
+        .border_color(color.opacity(if is_new { 0.5 } else { 0.25 }))
+        .bg(color.opacity(if is_new { 0.12 } else { 0.06 }))
         .child(
             div()
                 .pt_0p5()
@@ -131,18 +153,21 @@ fn notice_row(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(notice.title.get(lang).to_string()),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(i18n::time_ago(lang, age)),
-                        ),
+                        .when(is_new, |this| {
+                            this.child(Tag::primary().small().child(t.notices_new))
+                        }),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
                         .child(notice.body.get(lang).to_string()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(i18n::time_ago(lang, age)),
                 ),
         )
         .child(
@@ -151,7 +176,10 @@ fn notice_row(
                 .xsmall()
                 .icon(Lucide::X)
                 .tooltip(t.notices_dismiss)
-                .on_click(cx.listener(move |this, _, _, cx| this.dismiss_notice(id, cx))),
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state
+                        .update(cx, |state, cx| state.dismiss_notice(id, cx));
+                })),
         )
         .into_any_element()
 }

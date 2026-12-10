@@ -25,4 +25,9 @@ impl Screen {
         Screen::Storage,
         Screen::Settings,
     ];
+
+    /// Màn hình cấu hình hệ thống (Cài đặt) không tính phí nên không hiện badge chi phí.
+    pub const fn shows_cost(self) -> bool {
+        !matches!(self, Screen::Settings)
+    }
 }

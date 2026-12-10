@@ -2,7 +2,9 @@
 //! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo) và `Processor` (xử lý file).
 //! Hiện dùng bản mock; khi nối logic thật chỉ cần viết thêm `impl` rồi đổi `Services::mock()`.
 
+mod export;
 mod mock;
+mod mock_data;
 mod processor;
 mod progress;
 
@@ -11,7 +13,9 @@ use std::sync::Arc;
 
 use crate::domain::{Account, Notice, Pricing};
 
+pub use export::write_text;
 pub use mock::MockBackend;
+pub use mock_data::sample_file_log;
 pub use processor::{MockProcessor, Processor};
 pub use progress::ProgressHandle;
 

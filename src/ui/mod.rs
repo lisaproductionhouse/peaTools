@@ -3,7 +3,7 @@
 mod actions;
 mod brand;
 mod cost_badge;
-mod notice_center;
+mod notices;
 mod screen_view;
 mod shell;
 mod sidebar;

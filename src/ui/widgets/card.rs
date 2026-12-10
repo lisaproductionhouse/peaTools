@@ -35,7 +35,6 @@ impl Card {
     }
 
     /// Phần phụ nằm bên phải tiêu đề (vd. một badge hoặc nút).
-    #[allow(dead_code)]
     pub fn aside(mut self, aside: impl IntoElement) -> Self {
         self.aside = Some(aside.into_any_element());
         self

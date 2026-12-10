@@ -3,11 +3,16 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use super::{FrameFormat, NleFormat, Param, PresetMode};
+use super::{
+    CapacityKind, CleanAction, ConflictPolicy, FilterSource, FrameFormat, JunkItem, JunkKind,
+    LogEntry, NleFormat, Param, PresetMode, SizedItem, TransferMode,
+};
 
-// Mock chưa đọc hết các trường này; bộ xử lý thật sẽ dùng chúng.
+// Mock chưa đọc hết các trường của các yêu cầu bên dưới; bộ xử lý thật sẽ dùng chúng.
+
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct NleRequest {
@@ -19,7 +24,6 @@ pub struct NleRequest {
     pub relink_video: bool,
 }
 
-// Mock chưa đọc hết các trường này; bộ xử lý thật sẽ dùng chúng.
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct PresetRequest {
@@ -29,7 +33,6 @@ pub struct PresetRequest {
     pub offsets: Vec<(Param, f64)>,
 }
 
-// Mock chưa đọc hết các trường này; bộ xử lý thật sẽ dùng chúng.
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct MixRequest {
@@ -39,11 +42,68 @@ pub struct MixRequest {
     pub params: Vec<(Param, f64)>,
 }
 
+/// Liệt kê tên file theo đuôi (màn hình List).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct ListRequest {
+    pub project_dir: PathBuf,
+    /// Đuôi không có dấu chấm, chữ thường.
+    pub extensions: Vec<String>,
+}
+
+/// Lọc & sao chép / di chuyển file (màn hình Files).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct TransferRequest {
+    pub source_dir: PathBuf,
+    pub dest_dir: PathBuf,
+    /// `None` = lấy toàn bộ file khớp đuôi.
+    pub filter: Option<FilterSource>,
+    /// Bật = so khớp cả đuôi file; tắt = chỉ so tên gốc.
+    pub exact_ext: bool,
+    pub extensions: Vec<String>,
+    pub on_conflict: ConflictPolicy,
+    pub mode: TransferMode,
+}
+
+/// Quét file rác (màn hình Dọn dẹp).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct ScanJunkRequest {
+    pub project_dir: PathBuf,
+    pub kind: JunkKind,
+}
+
+/// Dời / xóa các file rác đã chọn.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct CleanRequest {
+    pub project_dir: PathBuf,
+    pub action: CleanAction,
+    /// Đường dẫn tương đối so với `project_dir`.
+    pub items: Vec<String>,
+}
+
+/// Quét danh sách mục + dung lượng (màn hình Dung lượng).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct CapacityScanRequest {
+    pub sources: Vec<PathBuf>,
+    pub kind: CapacityKind,
+    /// Rỗng = dùng đuôi mặc định của loại đã chọn.
+    pub extensions: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub enum JobRequest {
     NleConvert(NleRequest),
     Preset(PresetRequest),
     C1XmpMix(MixRequest),
+    ListFiles(ListRequest),
+    Transfer(TransferRequest),
+    ScanJunk(ScanJunkRequest),
+    Clean(CleanRequest),
+    ScanCapacity(CapacityScanRequest),
 }
 
 /// Loại kết quả — giao diện dùng để chọn đúng câu chữ.
@@ -53,6 +113,12 @@ pub enum JobKind {
     PresetConvert,
     PresetAdjust,
     C1XmpMix,
+    ListFiles,
+    Transfer,
+    ScanJunk,
+    CleanMove,
+    CleanDelete,
+    ScanCapacity,
 }
 
 impl JobRequest {
@@ -62,6 +128,14 @@ impl JobRequest {
             JobRequest::Preset(request) if request.mode.has_offsets() => JobKind::PresetAdjust,
             JobRequest::Preset(_) => JobKind::PresetConvert,
             JobRequest::C1XmpMix(_) => JobKind::C1XmpMix,
+            JobRequest::ListFiles(_) => JobKind::ListFiles,
+            JobRequest::Transfer(_) => JobKind::Transfer,
+            JobRequest::ScanJunk(_) => JobKind::ScanJunk,
+            JobRequest::Clean(request) => match request.action {
+                CleanAction::MoveToDelete => JobKind::CleanMove,
+                CleanAction::DeletePermanently => JobKind::CleanDelete,
+            },
+            JobRequest::ScanCapacity(_) => JobKind::ScanCapacity,
         }
     }
 }
@@ -84,6 +158,18 @@ impl JobProgress {
     }
 }
 
+/// Dữ liệu kèm theo kết quả (danh sách tên, nhật ký, file rác...). Nằm trong `Arc` nên
+/// sao chép `JobReport` rất rẻ ngay cả khi có hàng nghìn dòng.
+#[derive(Clone, Debug, Default)]
+pub enum JobPayload {
+    #[default]
+    Empty,
+    Names(Vec<String>),
+    Log(Vec<LogEntry>),
+    Junk(Vec<JunkItem>),
+    Items(Vec<SizedItem>),
+}
+
 #[derive(Clone, Debug)]
 pub struct JobReport {
     pub kind: JobKind,
@@ -92,6 +178,7 @@ pub struct JobReport {
     pub output_dir: Option<PathBuf>,
     pub backup_dir: Option<PathBuf>,
     pub elapsed: Duration,
+    pub payload: Arc<JobPayload>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,15 +216,28 @@ mod tests {
     }
 
     #[test]
-    fn preset_kind_depends_on_mode() {
-        let request = |mode| {
+    fn kind_depends_on_mode_and_action() {
+        let preset = |mode| {
             JobRequest::Preset(PresetRequest {
                 mode,
                 source_dir: PathBuf::from("."),
                 offsets: Vec::new(),
             })
         };
-        assert_eq!(request(PresetMode::LrToC1).kind(), JobKind::PresetConvert);
-        assert_eq!(request(PresetMode::C1ToC1).kind(), JobKind::PresetAdjust);
+        assert_eq!(preset(PresetMode::LrToC1).kind(), JobKind::PresetConvert);
+        assert_eq!(preset(PresetMode::C1ToC1).kind(), JobKind::PresetAdjust);
+
+        let clean = |action| {
+            JobRequest::Clean(CleanRequest {
+                project_dir: PathBuf::from("."),
+                action,
+                items: Vec::new(),
+            })
+        };
+        assert_eq!(clean(CleanAction::MoveToDelete).kind(), JobKind::CleanMove);
+        assert_eq!(
+            clean(CleanAction::DeletePermanently).kind(),
+            JobKind::CleanDelete
+        );
     }
 }

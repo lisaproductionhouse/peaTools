@@ -23,6 +23,7 @@ pub struct AppState {
     pricing: Pricing,
     notices: Vec<Notice>,
     dismissed: HashSet<u64>,
+    read: HashSet<u64>,
     syncing: bool,
     autostart: bool,
     minimize_to_tray: bool,
@@ -40,6 +41,7 @@ impl AppState {
             pricing: Pricing::default(),
             notices: Vec::new(),
             dismissed: HashSet::new(),
+            read: HashSet::new(),
             syncing: false,
             autostart: false,
             minimize_to_tray: false,
@@ -93,11 +95,18 @@ impl AppState {
             .collect()
     }
 
+    /// Số thông báo chưa ẩn và chưa đọc (hiện trên chuông).
     pub fn unread_count(&self) -> usize {
         self.notices
             .iter()
-            .filter(|notice| !self.dismissed.contains(&notice.id))
+            .filter(|notice| {
+                !self.dismissed.contains(&notice.id) && !self.read.contains(&notice.id)
+            })
             .count()
+    }
+
+    pub fn is_read(&self, id: u64) -> bool {
+        self.read.contains(&id)
     }
 
     // ── Ghi ──────────────────────────────────────────────────────────────
@@ -128,6 +137,16 @@ impl AppState {
     pub fn set_minimize_to_tray(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.minimize_to_tray != enabled {
             self.minimize_to_tray = enabled;
+            cx.notify();
+        }
+    }
+
+    /// Đánh dấu mọi thông báo hiện có là đã đọc (gọi khi đóng bảng thông báo).
+    pub fn mark_all_read(&mut self, cx: &mut Context<Self>) {
+        let before = self.read.len();
+        self.read
+            .extend(self.notices.iter().map(|notice| notice.id));
+        if self.read.len() != before {
             cx.notify();
         }
     }

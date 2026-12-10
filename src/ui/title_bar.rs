@@ -3,9 +3,10 @@
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Selectable, Sizable, TitleBar, h_flex};
+use gpui_kit::component::{Sizable, TitleBar, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -78,15 +79,24 @@ impl AppShell {
             .child(div().flex_none().child(language_switch))
             .child(div().flex_none().child(appearance_switch))
             .when(signed_in, |this| {
+                // Chuông + số thông báo chưa đọc; bấm vào mở bảng thông báo dạng popover.
                 this.child(
                     Badge::new().count(unread).child(
-                        Button::new("notices-bell")
-                            .ghost()
-                            .small()
-                            .icon(Lucide::Bell)
-                            .tooltip(t.notices_title)
-                            .selected(self.notices_open)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_notices(cx))),
+                        Popover::new("notices-popover")
+                            .anchor(Anchor::TopRight)
+                            .open(self.notices_open)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.set_notices_open(*open, cx);
+                            }))
+                            .trigger(
+                                Button::new("notices-bell")
+                                    .ghost()
+                                    .small()
+                                    .icon(Lucide::Bell)
+                                    .tooltip(t.notices_title),
+                            )
+                            .w(px(440.))
+                            .child(self.notice_panel.clone()),
                     ),
                 )
             });
