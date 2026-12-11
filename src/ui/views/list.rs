@@ -53,7 +53,8 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let extensions = cx.new(|cx| ExtensionPicker::new(state.clone(), window, cx));
+        let extensions =
+            cx.new(|cx| ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx));
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -169,7 +170,7 @@ impl ListView {
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         Card::new(t.card_project_dir)
             .icon(Lucide::FolderOpen)
-            .child(
+            .inline(
                 PathPicker::new("list-project", Lucide::Folder, self.project_dir.clone())
                     .placeholder(t.project_dir_placeholder)
                     .browse_label(t.btn_browse)
@@ -203,6 +204,7 @@ impl ListView {
             .description(t.list_card_format_desc)
             .child(
                 ChoiceList::new("list-format", items, self.format.index())
+                    .columns(2)
                     .disabled(running)
                     .on_select(cx.listener(|this, index: &usize, _, cx| {
                         if let Some(&format) = ListFormat::ALL.get(*index) {
@@ -334,11 +336,7 @@ impl Render for ListView {
             .w_full()
             .gap(layout::SECTION_GAP)
             .child(self.project_card(t, running, cx))
-            .child(
-                Card::new(t.ext_title)
-                    .icon(Lucide::ListFilter)
-                    .child(self.extensions.clone()),
-            )
+            .child(self.extensions.clone())
             .child(self.format_card(t, running, cx))
             .child(panel)
             .children(self.outcome_note(t, cx))

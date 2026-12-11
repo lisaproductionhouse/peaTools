@@ -228,7 +228,7 @@ impl CleanupView {
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         Card::new(t.card_project_dir)
             .icon(Lucide::FolderOpen)
-            .child(
+            .inline(
                 PathPicker::new("clean-project", Lucide::Folder, self.project_dir.clone())
                     .placeholder(t.project_dir_placeholder)
                     .browse_label(t.btn_browse)

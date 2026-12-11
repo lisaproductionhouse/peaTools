@@ -230,7 +230,7 @@ impl NleConvertView {
 
         Card::new(t.nle_card_project)
             .icon(Lucide::FolderOpen)
-            .child(
+            .inline(
                 PathPicker::new("nle-project", Lucide::Folder, self.project_dir.clone())
                     .placeholder(t.nle_project_placeholder)
                     .browse_label(t.btn_browse)

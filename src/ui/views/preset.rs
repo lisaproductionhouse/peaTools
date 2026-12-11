@@ -142,7 +142,7 @@ impl PresetView {
 
         Card::new(t.preset_card_source)
             .icon(Lucide::FolderOpen)
-            .child(
+            .inline(
                 PathPicker::new("preset-source", Lucide::Folder, self.source_dir.clone())
                     .placeholder(t.preset_source_placeholder)
                     .browse_label(t.btn_browse)

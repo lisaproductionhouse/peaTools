@@ -1,21 +1,29 @@
 //! Chọn nhiều đuôi file: các đuôi RAW (bật/tắt từng đuôi) + ô nhập "Đuôi khác".
 //! Dùng chung cho List và Files. Là một view riêng; màn hình cha gọi `extensions()`.
+//!
+//! Tự dựng thẻ của mình (màn hình cha chỉ chọn tiêu đề) để bố cục gọn: số đuôi đang chọn và
+//! "Chọn tất cả / Bỏ chọn" nằm trên hàng tiêu đề thẻ; nhãn, ô nhập và gợi ý "Đuôi khác" chung
+//! một hàng, hẹp thì tự xuống dòng.
 
+use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, h_flex};
 use gpui_kit::*;
 
 use crate::domain::{RAW_EXTENSIONS, merge_extensions, parse_extensions};
-use crate::i18n::{self, fill};
+use crate::i18n::{self, Strings, fill};
 use crate::state::AppState;
 
-use super::field::{field, hint};
+use super::card::Card;
+use super::field::hint;
 
 const RAW_COUNT: usize = RAW_EXTENSIONS.len();
 
 pub struct ExtensionPicker {
     state: Entity<AppState>,
+    /// Tiêu đề thẻ theo ngôn ngữ hiện tại (mỗi màn hình cha đặt tiêu đề riêng).
+    title: fn(&Strings) -> &'static str,
     selected: [bool; RAW_COUNT],
     custom: Entity<InputState>,
     disabled: bool,
@@ -23,8 +31,14 @@ pub struct ExtensionPicker {
 }
 
 impl ExtensionPicker {
-    /// Mặc định bật sẵn toàn bộ đuôi RAW.
-    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Mặc định bật sẵn toàn bộ đuôi RAW. `title` chọn tiêu đề thẻ từ bảng chuỗi của ngôn ngữ
+    /// hiện tại, vd. `|t| t.ext_title`.
+    pub fn new(
+        state: Entity<AppState>,
+        title: fn(&Strings) -> &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let custom = cx.new(|cx| InputState::new(window, cx).placeholder("jpg, png, mp4"));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -32,6 +46,7 @@ impl ExtensionPicker {
         ];
         Self {
             state,
+            title,
             selected: [true; RAW_COUNT],
             custom,
             disabled: false,
@@ -104,55 +119,63 @@ impl Render for ExtensionPicker {
                 .into_any_element()
         };
 
-        v_flex()
-            .w_full()
-            .gap_4()
+        // Số đuôi đang chọn + Chọn tất cả / Bỏ chọn: nằm trên hàng tiêu đề thẻ.
+        let summary = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(fill(t.ext_count, &[("n", total.to_string())])),
+            )
             .child(
                 h_flex()
-                    .w_full()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
+                    .gap_1()
                     .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(fill(t.ext_count, &[("n", total.to_string())])),
+                        Button::new("ext-all")
+                            .ghost()
+                            .xsmall()
+                            .label(t.ext_select_all)
+                            .disabled(disabled)
+                            .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
                     )
                     .child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                Button::new("ext-all")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(t.ext_select_all)
-                                    .disabled(disabled)
-                                    .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
-                            )
-                            .child(
-                                Button::new("ext-none")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(t.ext_clear_all)
-                                    .disabled(disabled)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.set_all(false, cx)),
-                                    ),
-                            ),
+                        Button::new("ext-none")
+                            .ghost()
+                            .xsmall()
+                            .label(t.ext_clear_all)
+                            .disabled(disabled)
+                            .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
                     ),
+            );
+
+        // "Đuôi khác": nhãn, ô nhập và gợi ý / xem trước chung một hàng; hẹp thì tự xuống dòng.
+        let custom_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_2()
+            .items_center()
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t.ext_other),
             )
+            .child(
+                div()
+                    .w(px(280.))
+                    .max_w_full()
+                    .child(Input::new(&self.custom).disabled(disabled)),
+            )
+            .child(custom_preview);
+
+        Card::new((self.title)(t))
+            .icon(Lucide::ListFilter)
+            .aside(summary)
             .child(h_flex().flex_wrap().gap_2().children(chips))
-            .child(field(
-                t.ext_other,
-                v_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .max_w(px(420.))
-                            .child(Input::new(&self.custom).disabled(disabled)),
-                    )
-                    .child(custom_preview),
-            ))
+            .child(custom_row)
     }
 }

@@ -51,7 +51,8 @@ impl FilesView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let extensions = cx.new(|cx| ExtensionPicker::new(state.clone(), window, cx));
+        let extensions =
+            cx.new(|cx| ExtensionPicker::new(state.clone(), |t| t.files_card_ext, window, cx));
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -172,7 +173,7 @@ impl FilesView {
     fn source_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         Card::new(t.files_card_source)
             .icon(Lucide::FolderOpen)
-            .child(
+            .inline(
                 PathPicker::new("files-source", Lucide::Folder, self.source_dir.clone())
                     .placeholder(t.files_source_placeholder)
                     .browse_label(t.btn_browse)
@@ -453,11 +454,7 @@ impl Render for FilesView {
             .gap(layout::SECTION_GAP)
             .child(self.source_card(t, running, cx))
             .child(self.filter_card(t, running, cx))
-            .child(
-                Card::new(t.files_card_ext)
-                    .icon(Lucide::ListFilter)
-                    .child(self.extensions.clone()),
-            )
+            .child(self.extensions.clone())
             .child(self.options_card(t, cx))
             .child(
                 RunPanel::new(t.files_start, lang, status)
