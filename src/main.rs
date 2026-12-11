@@ -55,12 +55,14 @@ fn main() {
             if let Some(titlebar) = options.titlebar.as_mut() {
                 titlebar.title = Some(i18n::APP_NAME.into());
             }
+            // Vừa laptop màn hình thấp (1366×768, 1920×1080 ở scale 150%). Màn hình nhỏ hơn
+            // nữa thì `Bounds::centered` tự thu cửa sổ cho vừa vùng hiển thị (trừ taskbar).
             options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(1280.), px(800.)),
+                size(px(1120.), px(720.)),
                 cx,
             )));
-            options.window_min_size = Some(size(px(1000.), px(640.)));
+            options.window_min_size = Some(size(px(880.), px(560.)));
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let state = cx.new(|_| AppState::new(services.backend.clone()));

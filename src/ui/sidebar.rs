@@ -46,7 +46,7 @@ impl AppShell {
         Sidebar::new("main-sidebar")
             .collapsible(SidebarCollapsible::Icon)
             .collapsed(collapsed)
-            .w(px(264.))
+            .w(px(224.))
             .header(SidebarHeader::new().child(toggle))
             .child(SidebarGroup::new(t.nav_group).child(menu))
             .footer(SidebarFooter::new().child(match &account {
@@ -98,10 +98,12 @@ fn account_card(
             .into_any_element();
     }
 
+    // Gọn cho sidebar hẹp: nút đăng xuất là nút icon ngay trên hàng email; số dư mỗi loại một
+    // dòng (đơn vị bên trái, số bên phải) nên số lớn không bị cắt chữ.
     v_flex()
         .w_full()
-        .gap_3()
-        .p_3()
+        .gap_2()
+        .p_2p5()
         .rounded(theme.radius_lg)
         .border_1()
         .border_color(theme.sidebar_border)
@@ -119,64 +121,65 @@ fn account_card(
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(account.email.clone()),
+                )
+                .child(
+                    Button::new("logout")
+                        .ghost()
+                        .small()
+                        .icon(Lucide::LogOut)
+                        .tooltip(t.logout)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.confirm_sign_out(window, cx)),
+                        ),
                 ),
         )
         .child(
             v_flex()
-                .gap_1p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(t.account_balance),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(wallet_chip(
-                            Lucide::Coins,
-                            account.wallet.gold,
-                            t.currency_gold,
-                            theme.yellow,
-                        ))
-                        .child(wallet_chip(
-                            Lucide::Gem,
-                            account.wallet.xu,
-                            t.currency_xu,
-                            theme.cyan,
-                        )),
-                ),
-        )
-        .child(
-            Button::new("logout")
-                .outline()
-                .small()
-                .w_full()
-                .icon(Lucide::LogOut)
-                .label(t.logout)
-                .on_click(cx.listener(|this, _, window, cx| this.confirm_sign_out(window, cx))),
+                .gap_1()
+                .child(wallet_row(
+                    Lucide::Coins,
+                    account.wallet.gold,
+                    t.currency_gold,
+                    theme.yellow,
+                    cx,
+                ))
+                .child(wallet_row(
+                    Lucide::Gem,
+                    account.wallet.xu,
+                    t.currency_xu,
+                    theme.cyan,
+                    cx,
+                )),
         )
         .into_any_element()
 }
 
-/// Ô số dư: `🪙 1,250 Gold`.
-fn wallet_chip(icon: Lucide, amount: u64, unit: &'static str, color: Hsla) -> AnyElement {
+/// Một dòng số dư: icon + đơn vị bên trái, số tiền bên phải (không bị cắt khi sidebar hẹp).
+fn wallet_row(icon: Lucide, amount: u64, unit: &'static str, color: Hsla, cx: &App) -> AnyElement {
     h_flex()
-        .flex_1()
-        .min_w_0()
+        .w_full()
         .gap_1p5()
         .items_center()
         .px_2()
-        .py_1p5()
+        .py_1()
         .rounded_md()
         .bg(color.opacity(0.14))
         .child(Icon::new(icon).small().text_color(color))
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .truncate()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(unit),
+        )
+        .child(
+            div()
+                .flex_none()
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("{} {unit}", i18n::format_amount(amount))),
+                .child(i18n::format_amount(amount)),
         )
         .into_any_element()
 }

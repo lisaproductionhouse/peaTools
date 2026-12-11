@@ -68,7 +68,7 @@ pub fn empty_state(icon: Lucide, text: impl Into<SharedString>, cx: &App) -> Any
         .items_center()
         .justify_center()
         .gap_2()
-        .py_8()
+        .py_6()
         .rounded(theme.radius)
         .border_1()
         .border_dashed()

@@ -41,7 +41,6 @@ pub static STRINGS: Strings = Strings {
     ago_days: "{n} 天前",
 
     // — Tài khoản —
-    account_balance: "余额",
     currency_gold: "Gold",
     currency_xu: "Xu",
     logout: "退出登录",

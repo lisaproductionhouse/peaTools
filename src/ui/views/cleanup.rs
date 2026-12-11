@@ -328,7 +328,7 @@ impl CleanupView {
                         .into_any_element(),
                 );
             }
-            list_frame("junk-list", px(360.), Some(header), rows, cx)
+            list_frame("junk-list", layout::LIST_MAX_HEIGHT, Some(header), rows, cx)
         };
 
         Card::new(t.clean_card_results)

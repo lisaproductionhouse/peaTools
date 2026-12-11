@@ -78,7 +78,7 @@ impl ParamTable {
             .w_full()
             .gap_3()
             .px_4()
-            .py_2p5()
+            .py_1p5()
             .items_center()
             .justify_between()
             .border_t_1()

@@ -50,7 +50,6 @@ pub struct Strings {
     pub ago_hours: &'static str,
     pub ago_days: &'static str,
     // — Tài khoản —
-    pub account_balance: &'static str,
     pub currency_gold: &'static str,
     pub currency_xu: &'static str,
     pub logout: &'static str,

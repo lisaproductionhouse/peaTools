@@ -18,3 +18,7 @@ pub const HEADER_GAP: Pixels = px(16.);
 /// Khoảng cách giữa các khối trong một màn hình: thẻ, khối thực thi, kết quả
 /// (trước đây `gap_5` = 20px).
 pub const SECTION_GAP: Pixels = px(12.);
+
+/// Chiều cao tối đa của khung danh sách có cuộn (nhật ký, file rác, kết quả…) để danh sách dài
+/// không đẩy khối thực thi ra khỏi màn hình thấp (trước đây 340/360px).
+pub const LIST_MAX_HEIGHT: Pixels = px(300.);

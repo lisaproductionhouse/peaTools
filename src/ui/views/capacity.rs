@@ -569,7 +569,13 @@ impl CapacityView {
                     .w_full()
                     .gap_4()
                     .child(summary)
-                    .child(list_frame("cap-results", px(360.), Some(header), rows, cx))
+                    .child(list_frame(
+                        "cap-results",
+                        layout::LIST_MAX_HEIGHT,
+                        Some(header),
+                        rows,
+                        cx,
+                    ))
                     .into_any_element()
             }
             _ => empty_state(Lucide::Inbox, t.cap_results_none, cx),

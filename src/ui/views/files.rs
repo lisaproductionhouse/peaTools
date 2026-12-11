@@ -353,7 +353,7 @@ impl FilesView {
                         .into_any_element(),
                 );
             }
-            list_frame("files-log", px(340.), Some(header), rows, cx)
+            list_frame("files-log", layout::LIST_MAX_HEIGHT, Some(header), rows, cx)
         };
 
         let mut card = Card::new(t.files_card_log).icon(Lucide::ListChecks);

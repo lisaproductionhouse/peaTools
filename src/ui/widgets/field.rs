@@ -15,7 +15,7 @@ pub fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
 /// Nhãn + điều khiển xếp dọc.
 pub fn field(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
     v_flex()
-        .gap_2()
+        .gap_1p5()
         .child(
             div()
                 .text_sm()
@@ -54,7 +54,7 @@ pub fn note(icon: Lucide, text: impl Into<SharedString>, tone: Tone, cx: &App) -
         .gap_2p5()
         .items_start()
         .px_3()
-        .py_2p5()
+        .py_2()
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(color.opacity(0.3))
