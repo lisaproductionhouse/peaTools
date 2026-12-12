@@ -1,13 +1,15 @@
 //! Thẻ (card) có tiêu đề — khối bố cục chính của các màn hình.
 //!
-//! Mật độ gọn: lề 16px, khoảng cách 12px, ô icon 28px. Thẻ chỉ có một điều khiển chính
-//! (vd. ô chọn thư mục) đặt điều khiển đó ngay trên hàng tiêu đề bằng [`Card::inline`]
-//! để bớt một hàng.
+//! Mật độ gọn: lề / khoảng cách lấy từ `layout` (`CARD_PADDING`, `CARD_GAP`), ô icon 28px.
+//! Thẻ chỉ có một điều khiển chính (vd. ô chọn thư mục) đặt điều khiển đó ngay trên hàng tiêu đề
+//! bằng [`Card::inline`] để bớt một hàng.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+use crate::ui::layout;
 
 /// Bề rộng tối thiểu của điều khiển trên hàng tiêu đề (xem [`Card::inline`]). Thẻ hẹp hơn mức
 /// này thì điều khiển tự xuống dòng ngay dưới tiêu đề, giống bố cục cũ.
@@ -125,8 +127,8 @@ impl RenderOnce for Card {
 
         v_flex()
             .w_full()
-            .gap_3()
-            .p_4()
+            .gap(layout::CARD_GAP)
+            .p(layout::CARD_PADDING)
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(theme.border)

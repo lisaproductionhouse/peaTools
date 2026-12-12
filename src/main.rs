@@ -27,7 +27,7 @@ use gpui_kit::*;
 use crate::domain::{Appearance, Lang};
 use crate::services::Services;
 use crate::state::AppState;
-use crate::ui::AppShell;
+use crate::ui::{AppShell, layout};
 
 fn main() {
     gpui_kit::application()
@@ -55,14 +55,14 @@ fn main() {
             if let Some(titlebar) = options.titlebar.as_mut() {
                 titlebar.title = Some(i18n::APP_NAME.into());
             }
-            // Vừa laptop màn hình thấp (1366×768, 1920×1080 ở scale 150%). Màn hình nhỏ hơn
-            // nữa thì `Bounds::centered` tự thu cửa sổ cho vừa vùng hiển thị (trừ taskbar).
+            // Khung chuẩn 960×640 (xem `ui::layout`). Màn hình nhỏ hơn nữa thì `Bounds::centered`
+            // tự thu cửa sổ cho vừa vùng hiển thị (trừ taskbar).
             options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(1120.), px(720.)),
+                layout::WINDOW_DEFAULT,
                 cx,
             )));
-            options.window_min_size = Some(size(px(880.), px(560.)));
+            options.window_min_size = Some(layout::WINDOW_MIN);
 
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let state = cx.new(|_| AppState::new(services.backend.clone()));

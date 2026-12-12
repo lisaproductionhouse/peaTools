@@ -13,6 +13,7 @@ use gpui_kit::*;
 use crate::domain::{Account, Cost, Screen};
 use crate::i18n::{self, Strings};
 
+use super::layout;
 use super::screen_view::screen_icon;
 use super::shell::AppShell;
 
@@ -46,7 +47,7 @@ impl AppShell {
         Sidebar::new("main-sidebar")
             .collapsible(SidebarCollapsible::Icon)
             .collapsed(collapsed)
-            .w(px(224.))
+            .w(layout::SIDEBAR_WIDTH)
             .header(SidebarHeader::new().child(toggle))
             .child(SidebarGroup::new(t.nav_group).child(menu))
             .footer(SidebarFooter::new().child(match &account {

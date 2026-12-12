@@ -17,6 +17,7 @@ use gpui_kit::*;
 use crate::domain::{JobKind, JobProgress, JobReport, Lang};
 use crate::i18n::{self, Strings, fill, format_duration};
 use crate::jobs::JobStatus;
+use crate::ui::layout;
 
 use super::{ClickHandler, Tone};
 
@@ -228,9 +229,9 @@ impl RenderOnce for RunPanel {
 
         v_flex()
             .w_full()
-            .gap_3()
-            .px_4()
-            .py_3()
+            .gap(layout::CARD_GAP)
+            .px(layout::BAR_PADDING_X)
+            .py(layout::BAR_PADDING_Y)
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(theme.primary.opacity(0.3))
