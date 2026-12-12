@@ -1,14 +1,10 @@
-//! Bảng 6 thông số: mỗi thông số có checkbox bật/tắt và bộ tăng giảm − / +.
-//! Dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
+//! Bảng 6 thông số: mỗi thông số một ô gồm checkbox bật/tắt và bộ tăng giảm − / +, xếp lưới
+//! `columns` cột (không có hàng tiêu đề). Dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
 //! Là một view riêng: màn hình cha giữ `Entity<ParamTable>` và đọc `active()` khi chạy.
-//!
-//! Hai kiểu bố cục: bảng một cột có hàng tiêu đề (mặc định) hoặc lưới nhiều cột (`columns(n)`),
-//! mỗi thông số là một ô riêng và không có hàng tiêu đề — gọn hơn khi cần tiết kiệm chiều cao.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex};
 use gpui_kit::*;
 
 use crate::domain::{Adjustments, Param};
@@ -51,8 +47,7 @@ impl ParamTable {
         }
     }
 
-    /// Xếp các thông số thành lưới `columns` cột (mỗi thông số một ô, không có hàng tiêu đề).
-    /// Mặc định 1 cột: bảng có hàng tiêu đề.
+    /// Xếp các thông số thành lưới `columns` cột (mặc định 1 cột).
     pub fn columns(mut self, columns: u16) -> Self {
         self.columns = columns.max(1);
         self
@@ -137,31 +132,6 @@ impl ParamTable {
             .child(t.param_locked)
     }
 
-    /// Một hàng của bảng một cột: checkbox (+ thẻ khoá) bên trái, bộ tăng giảm bên phải.
-    fn render_row(&self, param: Param, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let state = self.state_of(param);
-
-        h_flex()
-            .w_full()
-            .gap_3()
-            .px_4()
-            .py_1p5()
-            .items_center()
-            .justify_between()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(self.checkbox(param, state, cx))
-                    .when(state.locked, |this| this.child(self.lock_tag(t, cx))),
-            )
-            .child(self.stepper(param, state, t, cx))
-            .into_any_element()
-    }
-
     /// Một ô của lưới: checkbox bên trái; bên phải là bộ tăng giảm, hoặc thẻ khoá khi thông số
     /// không áp dụng được (bộ tăng giảm khi đó vô nghĩa nên không hiện).
     fn render_cell(&self, param: Param, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
@@ -192,48 +162,16 @@ impl ParamTable {
 impl Render for ParamTable {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = i18n::strings(self.state.read(cx).lang());
-        let theme = cx.theme();
-
-        // Lưới nhiều cột: mỗi thông số một ô, không có hàng tiêu đề.
-        if self.columns > 1 {
-            let cells: Vec<AnyElement> = Param::ALL
-                .into_iter()
-                .map(|param| self.render_cell(param, t, cx))
-                .collect();
-            return div()
-                .w_full()
-                .grid()
-                .grid_cols(self.columns)
-                .gap(layout::CARD_GAP)
-                .children(cells)
-                .into_any_element();
-        }
-
-        let rows: Vec<AnyElement> = Param::ALL
+        let cells: Vec<AnyElement> = Param::ALL
             .into_iter()
-            .map(|param| self.render_row(param, t, cx))
+            .map(|param| self.render_cell(param, t, cx))
             .collect();
 
-        v_flex()
+        div()
             .w_full()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .overflow_hidden()
-            .child(
-                h_flex()
-                    .w_full()
-                    .px_4()
-                    .py_2()
-                    .justify_between()
-                    .bg(theme.muted.opacity(0.5))
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.muted_foreground)
-                    .child(t.param_col_name)
-                    .child(t.param_col_value),
-            )
-            .children(rows)
-            .into_any_element()
+            .grid()
+            .grid_cols(self.columns)
+            .gap(layout::CARD_GAP)
+            .children(cells)
     }
 }

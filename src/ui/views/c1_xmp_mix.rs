@@ -1,10 +1,13 @@
 //! Màn hình C1 → XMP Mix — trích thông số từ từng file .cos, trộn vào XMP mẫu, xuất .xmp cho từng ảnh.
+//!
+//! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: mỗi nguồn dữ liệu một thẻ một hàng,
+//! 6 thông số xếp lưới 2 cột, thanh hành động ở chế độ gọn (`RunPanel::compact`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::*;
 
 use crate::domain::{JobRequest, MixRequest};
@@ -13,9 +16,7 @@ use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{
-    Card, ParamTable, PathPicker, RunPanel, Tone, field, hint, note, pick_path,
-};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
 
 pub struct C1XmpMixView {
     state: Entity<AppState>,
@@ -35,7 +36,7 @@ impl C1XmpMixView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let table = cx.new(|cx| ParamTable::new(state.clone(), cx));
+        let table = cx.new(|cx| ParamTable::new(state.clone(), cx).columns(2));
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -116,20 +117,11 @@ impl C1XmpMixView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
-    fn sources_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        let template_error = self.template_invalid.then(|| {
-            note(
-                Lucide::TriangleAlert,
-                t.mix_template_invalid,
-                Tone::Danger,
-                cx,
-            )
-        });
-
-        Card::new(t.mix_card_sources)
+    /// Thư mục .cos: ô chọn nằm ngay trên hàng tiêu đề thẻ.
+    fn cos_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+        Card::new(t.mix_card_cos)
             .icon(Lucide::FolderOpen)
-            .child(field(
-                t.mix_cos_folder,
+            .inline(
                 PathPicker::new("mix-cos", Lucide::Folder, self.cos_dir.clone())
                     .placeholder(t.mix_cos_placeholder)
                     .browse_label(t.btn_browse)
@@ -140,33 +132,45 @@ impl C1XmpMixView {
                         this.cos_dir = None;
                         cx.notify();
                     })),
-            ))
-            .child(
-                field(
-                    t.mix_template,
-                    PathPicker::new("mix-template", Lucide::FileText, self.template.clone())
-                        .placeholder(t.mix_template_placeholder)
-                        .browse_label(t.btn_browse)
-                        .clear_tooltip(t.path_clear)
-                        .disabled(running)
-                        .on_pick(cx.listener(|this, _, _, cx| this.pick_template(cx)))
-                        .on_clear(cx.listener(|this, _, _, cx| {
-                            this.template = None;
-                            this.template_invalid = false;
-                            cx.notify();
-                        })),
-                )
-                .children(template_error),
             )
             .into_any_element()
     }
 
+    /// File XMP mẫu: ô chọn cùng hàng tiêu đề; chọn nhầm file không phải .xmp thì báo lỗi ngay
+    /// dưới ô (một dòng chữ đỏ, chỉ hiện khi cần).
+    fn template_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+        let error = self.template_invalid.then(|| {
+            div()
+                .text_xs()
+                .text_color(cx.theme().danger)
+                .child(t.mix_template_invalid)
+        });
+
+        Card::new(t.mix_card_template)
+            .icon(Lucide::FileText)
+            .inline(
+                PathPicker::new("mix-template", Lucide::FileText, self.template.clone())
+                    .placeholder(t.mix_template_placeholder)
+                    .browse_label(t.btn_browse)
+                    .clear_tooltip(t.path_clear)
+                    .disabled(running)
+                    .on_pick(cx.listener(|this, _, _, cx| this.pick_template(cx)))
+                    .on_clear(cx.listener(|this, _, _, cx| {
+                        this.template = None;
+                        this.template_invalid = false;
+                        cx.notify();
+                    })),
+            )
+            .children(error)
+            .into_any_element()
+    }
+
+    /// Thông số trích xuất & bù trừ: lưới 2 cột; mẹo giữ Shift nằm ở phần phụ của hàng tiêu đề.
     fn params_card(&self, t: &'static Strings, cx: &App) -> AnyElement {
         Card::new(t.mix_card_params)
             .icon(Lucide::SlidersHorizontal)
-            .description(t.mix_params_hint)
+            .aside(hint(t.param_shift_hint, cx))
             .child(self.table.clone())
-            .child(hint(t.param_shift_hint, cx))
             .into_any_element()
     }
 }
@@ -189,10 +193,12 @@ impl Render for C1XmpMixView {
         v_flex()
             .w_full()
             .gap(layout::SECTION_GAP)
-            .child(self.sources_card(t, running, cx))
+            .child(self.cos_card(t, running, cx))
+            .child(self.template_card(t, running, cx))
             .child(self.params_card(t, cx))
             .child(
                 RunPanel::new(t.mix_run, lang, status)
+                    .compact(true)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {
