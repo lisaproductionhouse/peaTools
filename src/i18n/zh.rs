@@ -103,14 +103,11 @@ pub static STRINGS: Strings = Strings {
 
     // — Preset —
     preset_card_mode: "模式",
-    preset_card_mode_desc: "选择预设的处理方式。",
     preset_card_source: "源文件夹",
-    preset_source_placeholder: "尚未选择源文件夹",
-    preset_note_lr_c1: "将 Lightroom/Photoshop 预设转换为 Capture One（自动识别 .xmp 和 .lrtemplate）。",
-    preset_note_c1_c1: "直接对 .cos 文件进行补偿调整（自动将原文件备份到 backup_...）。",
-    preset_note_lr_lr: "直接对 .xmp 文件进行补偿调整（自动将原文件备份到 backup_...）。",
+    preset_source_lr_c1: "Lightroom 预设文件夹 (.xmp, .lrtemplate)",
+    preset_source_c1_c1: ".cos 文件所在文件夹 (自动备份原文件)",
+    preset_source_lr_lr: ".xmp 文件所在文件夹 (自动备份原文件)",
     preset_card_offsets: "参数补偿 (+/-)",
-    preset_offsets_hint: "勾选需要补偿的参数，再用 − / + 调整。",
     preset_run: "开始处理",
     hint_pick_source: "请先选择源文件夹。",
     hint_enable_param: "请至少启用一项参数补偿。",

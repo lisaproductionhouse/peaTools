@@ -1,11 +1,14 @@
 //! Màn hình Preset — chuyển đổi preset hoặc chỉnh bù trừ thông số hàng loạt.
+//!
+//! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: chế độ và thư mục nguồn mỗi thẻ một
+//! hàng, 6 thông số bù trừ xếp lưới 2 cột, thanh hành động ở chế độ gọn (`RunPanel::compact`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::domain::{JobRequest, PresetMode, PresetRequest};
@@ -14,7 +17,7 @@ use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, Tone, hint, note, pick_path};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
 
 pub struct PresetView {
     state: Entity<AppState>,
@@ -32,7 +35,7 @@ impl PresetView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let table = cx.new(|cx| ParamTable::new(state.clone(), cx));
+        let table = cx.new(|cx| ParamTable::new(state.clone(), cx).columns(2));
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -108,12 +111,12 @@ impl PresetView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
+    /// Chế độ xử lý: tiêu đề thẻ và ba tab chung một hàng.
     fn mode_card(&self, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
         Card::new(t.preset_card_mode)
             .icon(Lucide::Layers)
-            .description(t.preset_card_mode_desc)
-            .child(
-                gpui_kit::component::h_flex().child(
+            .inline(
+                h_flex().child(
                     TabBar::new("preset-mode")
                         .segmented()
                         .selected_index(self.mode.index())
@@ -132,19 +135,20 @@ impl PresetView {
             .into_any_element()
     }
 
+    /// Thư mục nguồn: ô chọn nằm ngay trên hàng tiêu đề. Gợi ý "thư mục gì" theo chế độ nằm trong
+    /// chính ô (placeholder) nên tự mất khi đã chọn — không cần dòng ghi chú riêng.
     fn source_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        // Ghi chú động theo chế độ.
-        let mode_note = match self.mode {
-            PresetMode::LrToC1 => t.preset_note_lr_c1,
-            PresetMode::C1ToC1 => t.preset_note_c1_c1,
-            PresetMode::LrToLr => t.preset_note_lr_lr,
+        let guide = match self.mode {
+            PresetMode::LrToC1 => t.preset_source_lr_c1,
+            PresetMode::C1ToC1 => t.preset_source_c1_c1,
+            PresetMode::LrToLr => t.preset_source_lr_lr,
         };
 
         Card::new(t.preset_card_source)
             .icon(Lucide::FolderOpen)
             .inline(
                 PathPicker::new("preset-source", Lucide::Folder, self.source_dir.clone())
-                    .placeholder(t.preset_source_placeholder)
+                    .placeholder(guide)
                     .browse_label(t.btn_browse)
                     .clear_tooltip(t.path_clear)
                     .disabled(running)
@@ -154,16 +158,15 @@ impl PresetView {
                         cx.notify();
                     })),
             )
-            .child(note(Lucide::Info, mode_note, Tone::Info, cx))
             .into_any_element()
     }
 
+    /// Thông số bù trừ: bảng xếp lưới 2 cột; mẹo giữ Shift nằm ở phần phụ của hàng tiêu đề.
     fn offsets_card(&self, t: &'static Strings, cx: &App) -> AnyElement {
         Card::new(t.preset_card_offsets)
             .icon(Lucide::SlidersHorizontal)
-            .description(t.preset_offsets_hint)
+            .aside(hint(t.param_shift_hint, cx))
             .child(self.table.clone())
-            .child(hint(t.param_shift_hint, cx))
             .into_any_element()
     }
 }
@@ -187,6 +190,7 @@ impl Render for PresetView {
             .children(self.mode.has_offsets().then(|| self.offsets_card(t, cx)))
             .child(
                 RunPanel::new(t.preset_run, lang, status)
+                    .compact(true)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {

@@ -103,14 +103,11 @@ pub static STRINGS: Strings = Strings {
 
     // — Preset —
     preset_card_mode: "Mode",
-    preset_card_mode_desc: "Choose how presets are processed.",
     preset_card_source: "Source folder",
-    preset_source_placeholder: "No source folder selected",
-    preset_note_lr_c1: "Converts Lightroom/Photoshop presets to Capture One (auto-detects .xmp and .lrtemplate).",
-    preset_note_c1_c1: "Applies offsets directly to .cos files (originals are backed up to backup_...).",
-    preset_note_lr_lr: "Applies offsets directly to .xmp files (originals are backed up to backup_...).",
+    preset_source_lr_c1: "Lightroom presets folder (.xmp, .lrtemplate)",
+    preset_source_c1_c1: "Folder of .cos files (originals backed up)",
+    preset_source_lr_lr: "Folder of .xmp files (originals backed up)",
     preset_card_offsets: "Offsets (+/-)",
-    preset_offsets_hint: "Tick the parameters to offset, then adjust them with − / +.",
     preset_run: "START PROCESSING",
     hint_pick_source: "Select a source folder to continue.",
     hint_enable_param: "Enable at least one offset.",

@@ -103,14 +103,11 @@ pub static STRINGS: Strings = Strings {
 
     // — Preset —
     preset_card_mode: "Chế độ",
-    preset_card_mode_desc: "Chọn kiểu xử lý preset.",
     preset_card_source: "Thư mục nguồn",
-    preset_source_placeholder: "Chưa chọn thư mục nguồn",
-    preset_note_lr_c1: "Chuyển Preset Lightroom/Photoshop sang Capture One (tự nhận diện .xmp và .lrtemplate).",
-    preset_note_c1_c1: "Chỉnh bù trừ trực tiếp các file .cos (tự sao lưu bản gốc vào backup_...).",
-    preset_note_lr_lr: "Chỉnh bù trừ trực tiếp các file .xmp (tự sao lưu bản gốc vào backup_...).",
+    preset_source_lr_c1: "Thư mục preset Lightroom (.xmp, .lrtemplate)",
+    preset_source_c1_c1: "Thư mục chứa file .cos (tự sao lưu bản gốc)",
+    preset_source_lr_lr: "Thư mục chứa file .xmp (tự sao lưu bản gốc)",
     preset_card_offsets: "Thông số bù trừ (+/-)",
-    preset_offsets_hint: "Tích chọn thông số cần bù trừ rồi dùng − / + để chỉnh.",
     preset_run: "BẮT ĐẦU XỬ LÝ",
     hint_pick_source: "Chọn thư mục nguồn để tiếp tục.",
     hint_enable_param: "Hãy bật ít nhất một thông số bù trừ.",
