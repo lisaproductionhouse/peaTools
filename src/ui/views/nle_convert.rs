@@ -1,10 +1,14 @@
 //! Màn hình NLE Convert — chuyển dữ liệu dự án giữa các phần mềm dựng phim.
+//!
+//! Bố cục dàn ngang để cả tab (kể cả thanh hành động ở mọi trạng thái) vừa khung hình thấp mà
+//! không phải cuộn: mỗi thẻ chỉ một hàng điều khiển ngay cạnh tiêu đề, cấu hình xếp 2 hàng,
+//! thanh hành động dùng chế độ gọn (`RunPanel::compact`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState, MaskPattern, NumberInput};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
@@ -20,7 +24,7 @@ use crate::jobs::JobController;
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, PathPicker, RunPanel, Tone, field, hint, note, pick_path};
+use crate::ui::widgets::{Card, PathPicker, RunPanel, pick_path};
 
 type FormatItems = Vec<SharedString>;
 
@@ -190,22 +194,25 @@ impl NleConvertView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
+    /// "Nguồn → Đích": tiêu đề thẻ, hai ô chọn phần mềm và nút đổi chỗ nằm chung một hàng.
     fn formats_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         Card::new(t.nle_card_formats)
-            .icon(Lucide::ArrowLeftRight)
-            .description(t.nle_card_formats_desc)
-            .child(
+            .icon(Lucide::ArrowRight)
+            .inline(
                 h_flex()
                     .w_full()
-                    .gap_3()
-                    .items_end()
-                    .child(div().flex_1().min_w_0().child(field(
-                        t.nle_source,
-                        Select::new(&self.source_select).w_full().disabled(running),
-                    )))
+                    .gap_1p5()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Select::new(&self.source_select).w_full().disabled(running)),
+                    )
                     .child(
                         Button::new("nle-swap")
-                            .outline()
+                            .ghost()
+                            .small()
                             .icon(Lucide::ArrowLeftRight)
                             .tooltip(t.nle_swap)
                             .disabled(running)
@@ -213,14 +220,18 @@ impl NleConvertView {
                                 this.swap_formats(window, cx);
                             })),
                     )
-                    .child(div().flex_1().min_w_0().child(field(
-                        t.nle_target,
-                        Select::new(&self.target_select).w_full().disabled(running),
-                    ))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Select::new(&self.target_select).w_full().disabled(running)),
+                    ),
             )
             .into_any_element()
     }
 
+    /// Thư mục dự án: ô chọn nằm ngay trên hàng tiêu đề. Gợi ý "chọn thư mục nào" nằm trong chính
+    /// ô (placeholder) nên tự biến mất khi đã chọn xong — không cần dòng ghi chú riêng.
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         let guide = if self.source == NleFormat::CapCut {
             t.nle_hint_capcut
@@ -232,7 +243,7 @@ impl NleConvertView {
             .icon(Lucide::FolderOpen)
             .inline(
                 PathPicker::new("nle-project", Lucide::Folder, self.project_dir.clone())
-                    .placeholder(t.nle_project_placeholder)
+                    .placeholder(guide)
                     .browse_label(t.btn_browse)
                     .clear_tooltip(t.path_clear)
                     .disabled(running)
@@ -242,10 +253,11 @@ impl NleConvertView {
                         cx.notify();
                     })),
             )
-            .child(note(Lucide::Info, guide, Tone::Info, cx))
             .into_any_element()
     }
 
+    /// Cấu hình: hàng 1 là FPS (nhãn + ô nhập + giá trị hay dùng), hàng 2 là Frame format và
+    /// Relink đặt cạnh nhau. Chỉ giữ thông báo FPS không hợp lệ, bỏ các dòng chú thích còn lại.
     fn config_card(
         &self,
         t: &'static Strings,
@@ -273,89 +285,68 @@ impl NleConvertView {
                         cx.listener(move |this, _, window, cx| this.set_fps(text, window, cx)),
                     )
             }));
-        let fps_note = if fps.is_none() {
-            div()
-                .text_xs()
-                .text_color(theme.danger)
-                .child(t.nle_fps_invalid)
-        } else {
-            hint(t.nle_fps_hint, cx)
-        };
-        let fps_block = field(
-            t.nle_fps,
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .w(px(200.))
-                        .child(NumberInput::new(&self.fps_input).disabled(running)),
-                )
-                .child(chips)
-                .child(fps_note),
-        )
-        .w(px(340.));
+        let fps_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .gap_y_2()
+            .child(row_field(
+                t.nle_fps,
+                div()
+                    .w(px(128.))
+                    .child(NumberInput::new(&self.fps_input).disabled(running)),
+            ))
+            .child(chips)
+            .children(fps.is_none().then(|| {
+                div()
+                    .text_xs()
+                    .text_color(theme.danger)
+                    .child(t.nle_fps_invalid)
+            }));
 
-        // Định dạng Frame: NDF | DF.
-        let frame_block = field(
-            t.nle_frame_format,
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex().child(
-                        TabBar::new("nle-frame-format")
-                            .segmented()
-                            .small()
-                            .selected_index(self.frame_format.index())
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                if let Some(&format) = FrameFormat::ALL.get(*index) {
-                                    this.frame_format = format;
-                                    cx.notify();
-                                }
-                            }))
-                            .children(
-                                FrameFormat::ALL
-                                    .iter()
-                                    .map(|format| Tab::new().label(format.label())),
-                            ),
-                    ),
-                )
-                .child(hint(t.nle_frame_hint, cx)),
-        )
-        .w(px(240.));
-
-        // Relink đường dẫn Video: bật / tắt.
-        let relink_block = field(
-            t.nle_relink,
-            h_flex()
-                .gap_3()
-                .items_center()
-                .child(
-                    Switch::new("nle-relink")
-                        .checked(self.relink_video)
-                        .disabled(running)
-                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                            this.relink_video = *checked;
-                            cx.notify();
-                        })),
-                )
-                .child(div().flex_1().min_w_0().child(hint(t.nle_relink_hint, cx))),
-        )
-        .flex_1()
-        .min_w(px(260.));
+        // Định dạng Frame (NDF | DF) và Relink đường dẫn Video (bật / tắt) cùng một hàng.
+        let options_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .gap_x_8()
+            .gap_y_2()
+            .child(row_field(
+                t.nle_frame_format,
+                h_flex().child(
+                    TabBar::new("nle-frame-format")
+                        .segmented()
+                        .small()
+                        .selected_index(self.frame_format.index())
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            if let Some(&format) = FrameFormat::ALL.get(*index) {
+                                this.frame_format = format;
+                                cx.notify();
+                            }
+                        }))
+                        .children(
+                            FrameFormat::ALL
+                                .iter()
+                                .map(|format| Tab::new().label(format.label())),
+                        ),
+                ),
+            ))
+            .child(row_field(
+                t.nle_relink,
+                Switch::new("nle-relink")
+                    .checked(self.relink_video)
+                    .disabled(running)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.relink_video = *checked;
+                        cx.notify();
+                    })),
+            ));
 
         Card::new(t.nle_card_config)
             .icon(Lucide::SlidersHorizontal)
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_x_8()
-                    .gap_y_5()
-                    .child(fps_block)
-                    .child(frame_block)
-                    .child(relink_block),
-            )
+            .child(fps_row)
+            .child(options_row)
             .into_any_element()
     }
 }
@@ -364,6 +355,22 @@ fn format_from_label(label: &SharedString) -> Option<NleFormat> {
     NleFormat::ALL
         .into_iter()
         .find(|format| format.label() == label.as_ref())
+}
+
+/// Nhãn + điều khiển cùng một hàng (nhãn bên trái) để các cấu hình nằm cạnh nhau thay vì xếp dọc.
+fn row_field(label: &'static str, control: impl IntoElement) -> Div {
+    h_flex()
+        .flex_none()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .flex_none()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label),
+        )
+        .child(control)
 }
 
 impl Render for NleConvertView {
@@ -385,6 +392,7 @@ impl Render for NleConvertView {
             .child(self.config_card(t, running, fps, cx))
             .child(
                 RunPanel::new(t.nle_run, lang, status)
+                    .compact(true)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {

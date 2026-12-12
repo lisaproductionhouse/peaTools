@@ -2,6 +2,9 @@
 //! bên trái, nút chính (+ các nút phụ) bên phải. Khi đang chạy / xong / lỗi / huỷ thì hiện thêm
 //! khối trạng thái bên dưới (thanh tiến độ / kết quả / lỗi / đã huỷ).
 //!
+//! Chế độ `compact`: mọi trạng thái nằm trong đúng một hàng (chiều cao thanh gần như không đổi),
+//! dành cho màn hình phải vừa khung hình thấp mà không cuộn.
+//!
 //! Chi phí không hiện ở đây — badge chi phí chỉ nằm ở tiêu đề màn hình (`screen_view`).
 
 use gpui_kit::assets::IconName as Lucide;
@@ -70,6 +73,7 @@ pub struct RunPanel {
     on_cancel: Option<ClickHandler>,
     on_reset: Option<ClickHandler>,
     actions: Vec<RunAction>,
+    compact: bool,
 }
 
 impl RunPanel {
@@ -85,6 +89,7 @@ impl RunPanel {
             on_cancel: None,
             on_reset: None,
             actions: Vec::new(),
+            compact: false,
         }
     }
 
@@ -109,6 +114,13 @@ impl RunPanel {
     /// Thêm nút phụ, xếp sau nút chính.
     pub fn action(mut self, action: RunAction) -> Self {
         self.actions.push(action);
+        self
+    }
+
+    /// Chế độ gọn: nghỉ / đang chạy / xong / lỗi / huỷ đều nằm trong đúng một hàng của thanh nên
+    /// chiều cao gần như không đổi. Chi tiết dài (đường dẫn kết quả...) rút thành tooltip của nút.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
         self
     }
 
@@ -167,14 +179,22 @@ impl RenderOnce for RunPanel {
         // Trạng thái nghỉ (lý do còn thiếu / "Sẵn sàng") nằm ngay trong hàng nút để cả thanh chỉ
         // cao một hàng. Đang chạy / xong / lỗi / huỷ cần nhiều chỗ hơn nên vẫn hiện thành khối
         // riêng bên dưới.
-        let idle_status =
-            matches!(self.status, JobStatus::Idle).then(|| idle_hint(self.hint.as_ref(), t, cx));
-        let status_area = match &self.status {
-            JobStatus::Idle => None,
-            JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
-            JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
-            JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
-            JobStatus::Cancelled => Some(cancelled_block(t, on_reset, cx)),
+        // Chế độ gọn: mọi trạng thái nằm trong chính hàng nút (xem `compact_status`).
+        let (idle_status, status_area, lead_buttons) = if self.compact {
+            let (status, buttons) =
+                compact_status(&self.status, self.hint.as_ref(), t, on_cancel, on_reset, cx);
+            (Some(status), None, buttons)
+        } else {
+            let idle_status = matches!(self.status, JobStatus::Idle)
+                .then(|| idle_hint(self.hint.as_ref(), t, cx));
+            let status_area = match &self.status {
+                JobStatus::Idle => None,
+                JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
+                JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
+                JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
+                JobStatus::Cancelled => Some(cancelled_block(t, on_reset, cx)),
+            };
+            (idle_status, status_area, Vec::new())
         };
 
         let action_row = h_flex()
@@ -188,6 +208,7 @@ impl RenderOnce for RunPanel {
                     .justify_end()
                     .gap_2()
                     .items_center()
+                    .children(lead_buttons)
                     .child(
                         Button::new("run")
                             .primary()
@@ -238,6 +259,163 @@ fn idle_hint(hint: Option<&SharedString>, t: &'static Strings, cx: &App) -> AnyE
         .text_color(color)
         .child(Icon::new(icon).small())
         .child(text)
+        .into_any_element()
+}
+
+/// Trạng thái ở chế độ `compact`: chữ / thanh tiến độ bên trái hàng nút, cùng các nút phụ
+/// (Huỷ / Mở thư mục / Đóng) đặt trước nút chính — để thanh luôn chỉ cao đúng một hàng.
+fn compact_status(
+    status: &JobStatus,
+    hint: Option<&SharedString>,
+    t: &'static Strings,
+    on_cancel: Option<ClickHandler>,
+    on_reset: Option<ClickHandler>,
+    cx: &App,
+) -> (AnyElement, Vec<Button>) {
+    let muted = cx.theme().muted_foreground;
+
+    match status {
+        JobStatus::Idle => (idle_hint(hint, t, cx), Vec::new()),
+        JobStatus::Running(progress) => {
+            let text = if progress.message.is_empty() {
+                t.run_running.to_string()
+            } else {
+                progress.message.clone()
+            };
+            let view = h_flex()
+                .w_full()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(120.))
+                        .child(Progress::new("run-progress").value(progress.percent())),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(format!("{}/{}", progress.done, progress.total)),
+                )
+                .child(div().flex_1().min_w_0().truncate().text_sm().child(text))
+                .into_any_element();
+            let cancel = Button::new("run-cancel")
+                .outline()
+                .small()
+                .icon(Lucide::Square)
+                .label(t.cancel)
+                .on_click(move |event, window, cx| {
+                    if let Some(handler) = &on_cancel {
+                        handler(event, window, cx);
+                    }
+                });
+            (view, vec![cancel])
+        }
+        JobStatus::Done(report) => {
+            let color = Tone::Success.color(cx);
+            let items = |n: u32| fill(t.report_items, &[("n", n.to_string())]);
+            let mut parts = vec![items(report.processed)];
+            if report.skipped > 0 {
+                parts.push(format!("{} {}", t.report_skipped, items(report.skipped)));
+            }
+            parts.push(format_duration(report.elapsed));
+
+            let view = h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .child(Icon::new(Lucide::CircleCheck).text_color(color))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(done_headline(&report.kind, t)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(parts.join(" · ")),
+                )
+                .into_any_element();
+
+            let mut buttons = Vec::new();
+            if let Some(dir) = report.output_dir.clone() {
+                buttons.push(
+                    Button::new("run-open")
+                        .outline()
+                        .small()
+                        .icon(Lucide::FolderOpen)
+                        .label(t.run_open_folder)
+                        .tooltip(dir.display().to_string())
+                        .on_click(move |_, _, cx| cx.open_with_system(&dir)),
+                );
+            }
+            buttons.push(dismiss_button(t, on_reset));
+            (view, buttons)
+        }
+        JobStatus::Failed(message) => (
+            compact_result(
+                Tone::Danger,
+                Lucide::CircleX,
+                t.run_failed,
+                Some(message.clone()),
+                cx,
+            ),
+            vec![dismiss_button(t, on_reset)],
+        ),
+        JobStatus::Cancelled => (
+            compact_result(
+                Tone::Warning,
+                Lucide::TriangleAlert,
+                t.run_cancelled,
+                None,
+                cx,
+            ),
+            vec![dismiss_button(t, on_reset)],
+        ),
+    }
+}
+
+/// Kết quả lỗi / huỷ ở chế độ gọn: icon + tiêu đề + (nếu có) chi tiết tối đa 2 dòng.
+fn compact_result(
+    tone: Tone,
+    icon: Lucide,
+    title: &'static str,
+    detail: Option<String>,
+    cx: &App,
+) -> AnyElement {
+    let color = tone.color(cx);
+    let muted = cx.theme().muted_foreground;
+
+    h_flex()
+        .w_full()
+        .gap_2()
+        .items_center()
+        .child(Icon::new(icon).text_color(color))
+        .child(
+            div()
+                .flex_none()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .children(detail.map(|text| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_h(px(40.))
+                .overflow_hidden()
+                .text_xs()
+                .text_color(muted)
+                .child(text)
+        }))
         .into_any_element()
 }
 
@@ -311,18 +489,7 @@ fn done_block(
 ) -> AnyElement {
     let theme = cx.theme();
     let color = Tone::Success.color(cx);
-    let headline = match report.kind {
-        JobKind::NleConvert => t.done_nle,
-        JobKind::PresetConvert => t.done_preset_convert,
-        JobKind::PresetAdjust => t.done_preset_adjust,
-        JobKind::C1XmpMix => t.done_mix,
-        JobKind::ListFiles => t.done_list,
-        JobKind::Transfer => t.done_transfer,
-        JobKind::ScanJunk => t.done_scan_junk,
-        JobKind::CleanMove => t.done_clean_move,
-        JobKind::CleanDelete => t.done_clean_delete,
-        JobKind::ScanCapacity => t.done_scan_capacity,
-    };
+    let headline = done_headline(&report.kind, t);
     let items = |n: u32| fill(t.report_items, &[("n", n.to_string())]);
 
     let mut rows = vec![key_value(t.report_processed, items(report.processed), cx)];
@@ -382,6 +549,22 @@ fn done_block(
                 .child(dismiss_button(t, on_reset)),
         )
         .into_any_element()
+}
+
+/// Câu tiêu đề kết quả theo loại tác vụ.
+fn done_headline(kind: &JobKind, t: &'static Strings) -> &'static str {
+    match kind {
+        JobKind::NleConvert => t.done_nle,
+        JobKind::PresetConvert => t.done_preset_convert,
+        JobKind::PresetAdjust => t.done_preset_adjust,
+        JobKind::C1XmpMix => t.done_mix,
+        JobKind::ListFiles => t.done_list,
+        JobKind::Transfer => t.done_transfer,
+        JobKind::ScanJunk => t.done_scan_junk,
+        JobKind::CleanMove => t.done_clean_move,
+        JobKind::CleanDelete => t.done_clean_delete,
+        JobKind::ScanCapacity => t.done_scan_capacity,
+    }
 }
 
 fn failed_block(
