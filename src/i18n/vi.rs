@@ -147,6 +147,7 @@ pub static STRINGS: Strings = Strings {
     ext_other_hint: "Cách nhau bởi dấu phẩy, ví dụ: jpg, png, mp4.",
     ext_count: "Đang chọn {n} đuôi file",
     hint_pick_ext: "Chọn ít nhất một đuôi file để tiếp tục.",
+    hint_enter_separator: "Nhập dấu phân cách để tiếp tục.",
     hint_pick_project_dir: "Chọn thư mục dự án để tiếp tục.",
     done_list: "Đã liệt kê xong.",
     done_transfer: "Đã xử lý xong các file.",
@@ -161,11 +162,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "Định dạng danh sách",
-    list_card_format_desc: "Chọn cách nối các tên file với nhau.",
-    list_fmt_lines: "Mỗi file 1 hàng (xuống dòng)",
-    list_fmt_comma: "Cách nhau bởi dấu phẩy (\", \")",
-    list_fmt_semicolon: "Cách nhau bởi dấu chấm phẩy (\"; \")",
-    list_fmt_space: "Một hàng, cách nhau bởi khoảng trắng (\" \")",
+    list_fmt_lines: "Xuống dòng",
+    list_fmt_custom: "Dấu phân cách",
     list_export: "XUẤT .TXT",
     list_copy: "SAO CHÉP",
     list_preview: "Xem trước",

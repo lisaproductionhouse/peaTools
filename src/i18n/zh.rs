@@ -147,6 +147,7 @@ pub static STRINGS: Strings = Strings {
     ext_other_hint: "用逗号分隔，例如：jpg, png, mp4。",
     ext_count: "已选择 {n} 个扩展名",
     hint_pick_ext: "请至少选择一个文件扩展名。",
+    hint_enter_separator: "请输入分隔符后继续。",
     hint_pick_project_dir: "请先选择项目文件夹。",
     done_list: "列出完成。",
     done_transfer: "文件处理完成。",
@@ -161,11 +162,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "列表格式",
-    list_card_format_desc: "选择文件名的连接方式。",
-    list_fmt_lines: "每个文件一行（换行）",
-    list_fmt_comma: "用逗号分隔（\", \"）",
-    list_fmt_semicolon: "用分号分隔（\"; \"）",
-    list_fmt_space: "单行，用空格分隔（\" \"）",
+    list_fmt_lines: "换行",
+    list_fmt_custom: "分隔符",
     list_export: "导出 .TXT",
     list_copy: "复制",
     list_preview: "预览",

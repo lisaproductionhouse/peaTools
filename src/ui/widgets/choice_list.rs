@@ -1,5 +1,4 @@
 //! Danh sách lựa chọn kiểu radio: mỗi dòng có tiêu đề + mô tả/ví dụ; chọn một dòng.
-//! Có thể xếp thành lưới nhiều cột (`columns`) để giảm chiều cao.
 
 use std::rc::Rc;
 
@@ -35,7 +34,6 @@ pub struct ChoiceList {
     id: SharedString,
     items: Vec<Choice>,
     selected: usize,
-    columns: u16,
     disabled: bool,
     on_select: Option<SelectHandler>,
 }
@@ -46,7 +44,6 @@ impl ChoiceList {
             id: id.into(),
             items,
             selected,
-            columns: 1,
             disabled: false,
             on_select: None,
         }
@@ -54,13 +51,6 @@ impl ChoiceList {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
-        self
-    }
-
-    /// Xếp các lựa chọn thành lưới `columns` cột bằng nhau (mặc định 1 cột, xếp dọc).
-    /// Các lựa chọn trên cùng một hàng cao bằng nhau.
-    pub fn columns(mut self, columns: u16) -> Self {
-        self.columns = columns.max(1);
         self
     }
 
@@ -74,7 +64,6 @@ impl RenderOnce for ChoiceList {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let disabled = self.disabled;
-        let columns = self.columns;
 
         let rows = self.items.into_iter().enumerate().map(|(index, choice)| {
             let on = index == self.selected;
@@ -130,12 +119,6 @@ impl RenderOnce for ChoiceList {
                 )
         });
 
-        // Nhiều cột: lưới cột bằng nhau, ô cùng hàng tự kéo cao bằng nhau.
-        let list = if columns > 1 {
-            div().grid().grid_cols(columns)
-        } else {
-            v_flex()
-        };
-        list.w_full().gap_2().children(rows)
+        v_flex().w_full().gap_2().children(rows)
     }
 }

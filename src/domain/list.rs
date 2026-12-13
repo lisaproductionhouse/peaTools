@@ -1,43 +1,26 @@
 //! Màn hình List: định dạng danh sách tên file.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Cách nối các tên file thành một văn bản.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListFormat {
-    /// Mỗi file 1 hàng.
-    #[default]
+    /// Mỗi file 1 hàng (nối bằng xuống dòng).
     Lines,
-    /// `a, b, c`
-    Comma,
-    /// `a; b; c`
-    Semicolon,
-    /// `a b c` trên một hàng.
-    Space,
+    /// Nối bằng chuỗi tuỳ ý, kể cả khoảng trắng hay nhiều ký tự (vd. `", "`, `"; "`, `" * "`).
+    Custom(String),
 }
 
 impl ListFormat {
-    pub const ALL: [ListFormat; 4] = [
-        ListFormat::Lines,
-        ListFormat::Comma,
-        ListFormat::Semicolon,
-        ListFormat::Space,
-    ];
+    /// Dấu phân cách điền sẵn cho kiểu tuỳ chỉnh.
+    pub const DEFAULT_SEPARATOR: &'static str = ", ";
 
-    pub const fn separator(self) -> &'static str {
+    pub fn separator(&self) -> &str {
         match self {
             ListFormat::Lines => "\n",
-            ListFormat::Comma => ", ",
-            ListFormat::Semicolon => "; ",
-            ListFormat::Space => " ",
+            ListFormat::Custom(separator) => separator,
         }
     }
 
-    pub fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|format| *format == self)
-            .unwrap_or(0)
-    }
-
-    pub fn join(self, names: &[String]) -> String {
+    pub fn join(&self, names: &[String]) -> String {
         names.join(self.separator())
     }
 }
@@ -50,16 +33,44 @@ mod tests {
         ["a.arw", "b.arw", "c.arw"].map(String::from).to_vec()
     }
 
+    fn custom(separator: &str) -> ListFormat {
+        ListFormat::Custom(separator.to_string())
+    }
+
     #[test]
-    fn joins_with_every_separator() {
+    fn joins_with_newline() {
         assert_eq!(ListFormat::Lines.join(&names()), "a.arw\nb.arw\nc.arw");
-        assert_eq!(ListFormat::Comma.join(&names()), "a.arw, b.arw, c.arw");
-        assert_eq!(ListFormat::Semicolon.join(&names()), "a.arw; b.arw; c.arw");
-        assert_eq!(ListFormat::Space.join(&names()), "a.arw b.arw c.arw");
+    }
+
+    #[test]
+    fn joins_with_any_custom_separator() {
+        assert_eq!(
+            custom(ListFormat::DEFAULT_SEPARATOR).join(&names()),
+            "a.arw, b.arw, c.arw"
+        );
+        assert_eq!(custom("; ").join(&names()), "a.arw; b.arw; c.arw");
+        assert_eq!(custom(" ").join(&names()), "a.arw b.arw c.arw");
+        assert_eq!(custom(" * ").join(&names()), "a.arw * b.arw * c.arw");
+        assert_eq!(custom("|").join(&names()), "a.arw|b.arw|c.arw");
+    }
+
+    #[test]
+    fn custom_separator_is_used_verbatim() {
+        // Không cắt khoảng trắng đầu/cuối và không diễn giải ký tự đặc biệt.
+        assert_eq!(custom("  ").join(&names()), "a.arw  b.arw  c.arw");
+        assert_eq!(custom("\\n").join(&names()), "a.arw\\nb.arw\\nc.arw");
+    }
+
+    #[test]
+    fn single_name_has_no_separator() {
+        let one = ["a.arw".to_string()];
+        assert_eq!(custom(", ").join(&one), "a.arw");
+        assert_eq!(ListFormat::Lines.join(&one), "a.arw");
     }
 
     #[test]
     fn empty_list_gives_empty_text() {
-        assert_eq!(ListFormat::Comma.join(&[]), "");
+        assert_eq!(custom(", ").join(&[]), "");
+        assert_eq!(ListFormat::Lines.join(&[]), "");
     }
 }

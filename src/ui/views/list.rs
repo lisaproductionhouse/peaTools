@@ -1,10 +1,16 @@
 //! Màn hình List — liệt kê tên file theo đuôi để xuất .txt hoặc chép vào clipboard.
+//!
+//! Bố cục dàn ngang để vừa khung 960×640: mỗi thẻ một hàng điều khiển (đuôi file gồm vài nút chọn
+//! nhanh + ô đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập, hoặc "xuống dòng"), thanh hành
+//! động ở chế độ gọn (`RunPanel::compact`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::{ActiveTheme, v_flex};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListRequest};
@@ -14,9 +20,16 @@ use crate::services::{Processor, write_text};
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    ActionStyle, Card, Choice, ChoiceList, ExtensionPicker, PathPicker, RunAction, RunPanel, Tone,
-    dropped_dirs, note, pick_new_path, pick_path,
+    ActionStyle, Card, ExtensionPicker, PathPicker, RunAction, RunPanel, Tone, dropped_dirs, note,
+    pick_new_path, pick_path,
 };
+
+/// Các đuôi RAW phổ biến hiện thành nút chọn nhanh; đuôi khác nhập ở ô cùng hàng.
+const COMMON_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
+
+/// Chiều cao tối đa của khung xem trước: đủ vài dòng để kiểm tra định dạng mà cả tab vẫn vừa khung
+/// 960×640 sau khi liệt kê xong (dài hơn thì khung tự cuộn).
+const PREVIEW_MAX_HEIGHT: Pixels = px(96.);
 
 /// Việc cần làm với danh sách ngay khi liệt kê xong.
 enum Pending {
@@ -36,7 +49,9 @@ pub struct ListView {
     job: Entity<JobController>,
     extensions: Entity<ExtensionPicker>,
     project_dir: Option<PathBuf>,
-    format: ListFormat,
+    /// Chọn kiểu "dấu phân cách" (ngược lại: mỗi tên một dòng).
+    use_separator: bool,
+    separator: Entity<InputState>,
     pending: Option<Pending>,
     consumed: bool,
     /// Kết quả liệt kê gần nhất — để xem trước và đổi định dạng ngay mà không cần quét lại.
@@ -53,12 +68,23 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let extensions =
-            cx.new(|cx| ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx));
+        let extensions = cx.new(|cx| {
+            ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx)
+                .compact(&COMMON_EXTENSIONS)
+        });
+        let separator =
+            cx.new(|cx| InputState::new(window, cx).default_value(ListFormat::DEFAULT_SEPARATOR));
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&extensions, |_, _, cx| cx.notify()),
+            cx.subscribe(&separator, |this, _, event: &InputEvent, cx| {
+                // Bấm vào ô nhập là đã chọn kiểu "dấu phân cách".
+                if matches!(event, InputEvent::Focus) {
+                    this.use_separator = true;
+                }
+                cx.notify();
+            }),
             cx.observe(&job, |this, job, cx| {
                 let running = job.read(cx).is_running();
                 this.extensions
@@ -85,7 +111,8 @@ impl ListView {
             job,
             extensions,
             project_dir: None,
-            format: ListFormat::default(),
+            use_separator: false,
+            separator,
             pending: None,
             consumed: true,
             listing: None,
@@ -138,6 +165,15 @@ impl ListView {
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
+    /// Định dạng đang chọn trên giao diện. Dấu phân cách được lấy nguyên văn (giữ cả khoảng trắng).
+    fn format(&self, cx: &App) -> ListFormat {
+        if self.use_separator {
+            ListFormat::Custom(self.separator.read(cx).value().to_string())
+        } else {
+            ListFormat::Lines
+        }
+    }
+
     /// Liệt kê xong: ghép tên theo định dạng đã chọn rồi chép clipboard / ghi file.
     fn finish(&mut self, report: &JobReport, cx: &mut Context<Self>) {
         let JobPayload::Names(names) = &*report.payload else {
@@ -148,7 +184,7 @@ impl ListView {
             self.pending = None;
             Outcome::NoMatch
         } else {
-            let text = self.format.join(names);
+            let text = self.format(cx).join(names);
             match self.pending.take() {
                 Some(Pending::Copy) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -191,27 +227,50 @@ impl ListView {
             .into_any_element()
     }
 
+    /// Định dạng danh sách: hai lựa chọn chung một hàng với tiêu đề thẻ — "dấu phân cách" kèm ô nhập
+    /// ngay cạnh, hoặc "xuống dòng". Bấm vào ô nhập cũng chọn luôn kiểu dấu phân cách.
     fn format_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        let items = vec![
-            Choice::new(t.list_fmt_lines).detail("a.arw ↵ b.arw"),
-            Choice::new(t.list_fmt_comma).detail("a.arw, b.arw"),
-            Choice::new(t.list_fmt_semicolon).detail("a.arw; b.arw"),
-            Choice::new(t.list_fmt_space).detail("a.arw b.arw"),
-        ];
-
         Card::new(t.list_card_format)
             .icon(Lucide::ListChecks)
-            .description(t.list_card_format_desc)
-            .child(
-                ChoiceList::new("list-format", items, self.format.index())
-                    .columns(2)
-                    .disabled(running)
-                    .on_select(cx.listener(|this, index: &usize, _, cx| {
-                        if let Some(&format) = ListFormat::ALL.get(*index) {
-                            this.format = format;
-                            cx.notify();
-                        }
-                    })),
+            .inline(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_6()
+                    .gap_y_2()
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                Radio::new("list-format-separator")
+                                    .label(t.list_fmt_custom)
+                                    .checked(self.use_separator)
+                                    .disabled(running)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.use_separator = true;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(96.))
+                                    .child(Input::new(&self.separator).disabled(running)),
+                            ),
+                    )
+                    .child(
+                        Radio::new("list-format-lines")
+                            .label(t.list_fmt_lines)
+                            .checked(!self.use_separator)
+                            .disabled(running)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.use_separator = false;
+                                cx.notify();
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -251,7 +310,7 @@ impl ListView {
             return None;
         }
         let theme = cx.theme();
-        let preview = truncate_chars(&self.format.join(names), 800);
+        let preview = truncate_chars(&self.format(cx).join(names), 800);
 
         Some(
             Card::new(t.list_preview)
@@ -268,9 +327,9 @@ impl ListView {
                 .child(
                     div()
                         .id("list-preview")
-                        .max_h(px(220.))
+                        .max_h(PREVIEW_MAX_HEIGHT)
                         .overflow_y_scroll()
-                        .p_3()
+                        .p_2()
                         .rounded(theme.radius)
                         .border_1()
                         .border_color(theme.border)
@@ -303,16 +362,20 @@ impl Render for ListView {
         };
 
         let has_extensions = !self.extensions.read(cx).extensions(cx).is_empty();
+        let separator_empty = self.use_separator && self.separator.read(cx).value().is_empty();
         let blocker = if self.project_dir.is_none() {
             Some(t.hint_pick_project_dir)
         } else if !has_extensions {
             Some(t.hint_pick_ext)
+        } else if separator_empty {
+            Some(t.hint_enter_separator)
         } else {
             None
         };
 
         let panel = RunPanel::new(t.list_export, lang, status)
             .primary_icon(Lucide::FileDown)
+            .compact(true)
             .blocker(blocker)
             .on_run(cx.listener(|this, _, _, cx| this.export(cx)))
             .on_cancel(cx.listener(|this, _, _, cx| {

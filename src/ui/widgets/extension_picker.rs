@@ -1,9 +1,11 @@
-//! Chọn nhiều đuôi file: các đuôi RAW (bật/tắt từng đuôi) + ô nhập "Đuôi khác".
+//! Chọn nhiều đuôi file: các đuôi RAW (bật/tắt từng đuôi) + ô nhập đuôi khác.
 //! Dùng chung cho List và Files. Là một view riêng; màn hình cha gọi `extensions()`.
 //!
-//! Tự dựng thẻ của mình (màn hình cha chỉ chọn tiêu đề) để bố cục gọn: số đuôi đang chọn và
-//! "Chọn tất cả / Bỏ chọn" nằm trên hàng tiêu đề thẻ; nhãn, ô nhập và gợi ý "Đuôi khác" chung
-//! một hàng, hẹp thì tự xuống dòng.
+//! Tự dựng thẻ của mình (màn hình cha chỉ chọn tiêu đề). Hai kiểu bố cục:
+//! - Mặc định (Files): đủ đuôi RAW; số đuôi đang chọn và "Chọn tất cả / Bỏ chọn" nằm trên hàng
+//!   tiêu đề thẻ; nhãn, ô nhập và gợi ý "Đuôi khác" chung một hàng, hẹp thì tự xuống dòng.
+//! - Gọn (`compact`, List): chỉ vài đuôi phổ biến; các nút chọn và ô nhập đuôi khác nằm chung
+//!   một hàng, không có số đếm, nhãn hay gợi ý.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -18,13 +20,14 @@ use crate::state::AppState;
 use super::card::Card;
 use super::field::hint;
 
-const RAW_COUNT: usize = RAW_EXTENSIONS.len();
-
 pub struct ExtensionPicker {
     state: Entity<AppState>,
     /// Tiêu đề thẻ theo ngôn ngữ hiện tại (mỗi màn hình cha đặt tiêu đề riêng).
     title: fn(&Strings) -> &'static str,
-    selected: [bool; RAW_COUNT],
+    /// Các đuôi hiện thành nút bật/tắt (chữ thường, không có dấu chấm) và trạng thái từng nút.
+    choices: &'static [&'static str],
+    selected: Vec<bool>,
+    compact: bool,
     custom: Entity<InputState>,
     disabled: bool,
     _subscriptions: Vec<Subscription>,
@@ -47,19 +50,31 @@ impl ExtensionPicker {
         Self {
             state,
             title,
-            selected: [true; RAW_COUNT],
+            choices: &RAW_EXTENSIONS,
+            selected: vec![true; RAW_EXTENSIONS.len()],
+            compact: false,
             custom,
             disabled: false,
             _subscriptions: subscriptions,
         }
     }
 
-    /// Các đuôi đang chọn (đã gộp đuôi RAW + đuôi tự nhập): chữ thường, không có dấu chấm.
+    /// Kiểu gọn: chỉ hiện `choices` làm nút chọn nhanh (bật sẵn) và đặt ô nhập đuôi khác cùng hàng
+    /// với các nút; bỏ số đếm, nhãn và gợi ý.
+    pub fn compact(mut self, choices: &'static [&'static str]) -> Self {
+        self.selected = vec![true; choices.len()];
+        self.choices = choices;
+        self.compact = true;
+        self
+    }
+
+    /// Các đuôi đang chọn (đã gộp nút chọn + đuôi tự nhập): chữ thường, không có dấu chấm.
     pub fn extensions(&self, cx: &App) -> Vec<String> {
-        let raw: Vec<&str> = RAW_EXTENSIONS
+        let raw: Vec<&str> = self
+            .choices
             .iter()
             .copied()
-            .zip(self.selected)
+            .zip(self.selected.iter().copied())
             .filter_map(|(ext, on)| on.then_some(ext))
             .collect();
         merge_extensions(&raw, &self.custom.read(cx).value())
@@ -73,32 +88,78 @@ impl ExtensionPicker {
     }
 
     fn set_all(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.selected = [on; RAW_COUNT];
+        self.selected.fill(on);
         cx.notify();
+    }
+
+    /// Các nút bật/tắt từng đuôi. `small`: nút nhỏ (kiểu mặc định); ngược lại cao bằng ô nhập.
+    fn chips(&self, small: bool, cx: &Context<Self>) -> Vec<Button> {
+        self.choices
+            .iter()
+            .enumerate()
+            .map(|(index, ext)| {
+                let chip = Button::new(("ext-chip", index))
+                    .outline()
+                    .selected(self.selected[index])
+                    .label(format!(".{ext}"))
+                    .disabled(self.disabled)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected[index] = !this.selected[index];
+                        cx.notify();
+                    }));
+                if small { chip.small() } else { chip }
+            })
+            .collect()
     }
 }
 
 impl Render for ExtensionPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = i18n::strings(self.state.read(cx).lang());
-        let theme = cx.theme();
         let disabled = self.disabled;
+
+        // Chọn tất cả / Bỏ chọn: luôn nằm trên hàng tiêu đề thẻ.
+        let bulk = h_flex()
+            .gap_1()
+            .child(
+                Button::new("ext-all")
+                    .ghost()
+                    .xsmall()
+                    .label(t.ext_select_all)
+                    .disabled(disabled)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
+            )
+            .child(
+                Button::new("ext-none")
+                    .ghost()
+                    .xsmall()
+                    .label(t.ext_clear_all)
+                    .disabled(disabled)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
+            );
+        let card = Card::new((self.title)(t)).icon(Lucide::ListFilter);
+
+        // Kiểu gọn: các nút đuôi và ô nhập đuôi khác chung một hàng.
+        if self.compact {
+            return card.aside(bulk).child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .children(self.chips(false, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(160.))
+                            .child(Input::new(&self.custom).disabled(disabled)),
+                    ),
+            );
+        }
+
+        let theme = cx.theme();
         let total = self.extensions(cx).len();
         let custom_exts = parse_extensions(&self.custom.read(cx).value());
-
-        let chips = RAW_EXTENSIONS.iter().enumerate().map(|(index, ext)| {
-            let on = self.selected[index];
-            Button::new(("ext-chip", index))
-                .outline()
-                .small()
-                .selected(on)
-                .label(format!(".{ext}"))
-                .disabled(disabled)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected[index] = !this.selected[index];
-                    cx.notify();
-                }))
-        });
 
         let custom_preview = if custom_exts.is_empty() {
             hint(t.ext_other_hint, cx).into_any_element()
@@ -129,26 +190,7 @@ impl Render for ExtensionPicker {
                     .text_color(theme.muted_foreground)
                     .child(fill(t.ext_count, &[("n", total.to_string())])),
             )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(
-                        Button::new("ext-all")
-                            .ghost()
-                            .xsmall()
-                            .label(t.ext_select_all)
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
-                    )
-                    .child(
-                        Button::new("ext-none")
-                            .ghost()
-                            .xsmall()
-                            .label(t.ext_clear_all)
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
-                    ),
-            );
+            .child(bulk);
 
         // "Đuôi khác": nhãn, ô nhập và gợi ý / xem trước chung một hàng; hẹp thì tự xuống dòng.
         let custom_row = h_flex()
@@ -172,10 +214,8 @@ impl Render for ExtensionPicker {
             )
             .child(custom_preview);
 
-        Card::new((self.title)(t))
-            .icon(Lucide::ListFilter)
-            .aside(summary)
-            .child(h_flex().flex_wrap().gap_2().children(chips))
+        card.aside(summary)
+            .child(h_flex().flex_wrap().gap_2().children(self.chips(true, cx)))
             .child(custom_row)
     }
 }

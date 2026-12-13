@@ -147,6 +147,7 @@ pub static STRINGS: Strings = Strings {
     ext_other_hint: "Separate with commas, e.g. jpg, png, mp4.",
     ext_count: "{n} extensions selected",
     hint_pick_ext: "Select at least one file extension to continue.",
+    hint_enter_separator: "Enter a separator to continue.",
     hint_pick_project_dir: "Select the project folder to continue.",
     done_list: "Listing finished.",
     done_transfer: "Files processed.",
@@ -161,11 +162,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "List format",
-    list_card_format_desc: "Choose how the file names are joined.",
-    list_fmt_lines: "One file per line (line break)",
-    list_fmt_comma: "Separated by commas (\", \")",
-    list_fmt_semicolon: "Separated by semicolons (\"; \")",
-    list_fmt_space: "One line, separated by spaces (\" \")",
+    list_fmt_lines: "Newline",
+    list_fmt_custom: "Separator",
     list_export: "EXPORT .TXT",
     list_copy: "COPY",
     list_preview: "Preview",

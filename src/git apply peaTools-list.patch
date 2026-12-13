@@ -1,0 +1,701 @@
+diff -ruN base/src/domain/list.rs peaTools/src/domain/list.rs
+--- base/src/domain/list.rs	2026-12-12 15:47:58.000000000 +0000
++++ peaTools/src/domain/list.rs	2026-12-13 01:48:48.713124031 +0000
+@@ -1,43 +1,26 @@
+ //! Màn hình List: định dạng danh sách tên file.
+ 
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++/// Cách nối các tên file thành một văn bản.
++#[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum ListFormat {
+-    /// Mỗi file 1 hàng.
+-    #[default]
++    /// Mỗi file 1 hàng (nối bằng xuống dòng).
+     Lines,
+-    /// `a, b, c`
+-    Comma,
+-    /// `a; b; c`
+-    Semicolon,
+-    /// `a b c` trên một hàng.
+-    Space,
++    /// Nối bằng chuỗi tuỳ ý, kể cả khoảng trắng hay nhiều ký tự (vd. `", "`, `"; "`, `" * "`).
++    Custom(String),
+ }
+ 
+ impl ListFormat {
+-    pub const ALL: [ListFormat; 4] = [
+-        ListFormat::Lines,
+-        ListFormat::Comma,
+-        ListFormat::Semicolon,
+-        ListFormat::Space,
+-    ];
++    /// Dấu phân cách điền sẵn cho kiểu tuỳ chỉnh.
++    pub const DEFAULT_SEPARATOR: &'static str = ", ";
+ 
+-    pub const fn separator(self) -> &'static str {
++    pub fn separator(&self) -> &str {
+         match self {
+             ListFormat::Lines => "\n",
+-            ListFormat::Comma => ", ",
+-            ListFormat::Semicolon => "; ",
+-            ListFormat::Space => " ",
++            ListFormat::Custom(separator) => separator,
+         }
+     }
+ 
+-    pub fn index(self) -> usize {
+-        Self::ALL
+-            .iter()
+-            .position(|format| *format == self)
+-            .unwrap_or(0)
+-    }
+-
+-    pub fn join(self, names: &[String]) -> String {
++    pub fn join(&self, names: &[String]) -> String {
+         names.join(self.separator())
+     }
+ }
+@@ -50,16 +33,44 @@
+         ["a.arw", "b.arw", "c.arw"].map(String::from).to_vec()
+     }
+ 
++    fn custom(separator: &str) -> ListFormat {
++        ListFormat::Custom(separator.to_string())
++    }
++
+     #[test]
+-    fn joins_with_every_separator() {
++    fn joins_with_newline() {
+         assert_eq!(ListFormat::Lines.join(&names()), "a.arw\nb.arw\nc.arw");
+-        assert_eq!(ListFormat::Comma.join(&names()), "a.arw, b.arw, c.arw");
+-        assert_eq!(ListFormat::Semicolon.join(&names()), "a.arw; b.arw; c.arw");
+-        assert_eq!(ListFormat::Space.join(&names()), "a.arw b.arw c.arw");
++    }
++
++    #[test]
++    fn joins_with_any_custom_separator() {
++        assert_eq!(
++            custom(ListFormat::DEFAULT_SEPARATOR).join(&names()),
++            "a.arw, b.arw, c.arw"
++        );
++        assert_eq!(custom("; ").join(&names()), "a.arw; b.arw; c.arw");
++        assert_eq!(custom(" ").join(&names()), "a.arw b.arw c.arw");
++        assert_eq!(custom(" * ").join(&names()), "a.arw * b.arw * c.arw");
++        assert_eq!(custom("|").join(&names()), "a.arw|b.arw|c.arw");
++    }
++
++    #[test]
++    fn custom_separator_is_used_verbatim() {
++        // Không cắt khoảng trắng đầu/cuối và không diễn giải ký tự đặc biệt.
++        assert_eq!(custom("  ").join(&names()), "a.arw  b.arw  c.arw");
++        assert_eq!(custom("\\n").join(&names()), "a.arw\\nb.arw\\nc.arw");
++    }
++
++    #[test]
++    fn single_name_has_no_separator() {
++        let one = ["a.arw".to_string()];
++        assert_eq!(custom(", ").join(&one), "a.arw");
++        assert_eq!(ListFormat::Lines.join(&one), "a.arw");
+     }
+ 
+     #[test]
+     fn empty_list_gives_empty_text() {
+-        assert_eq!(ListFormat::Comma.join(&[]), "");
++        assert_eq!(custom(", ").join(&[]), "");
++        assert_eq!(ListFormat::Lines.join(&[]), "");
+     }
+ }
+diff -ruN base/src/i18n/en.rs peaTools/src/i18n/en.rs
+--- base/src/i18n/en.rs	2026-12-12 16:02:12.000000000 +0000
++++ peaTools/src/i18n/en.rs	2026-12-13 01:48:48.716752733 +0000
+@@ -147,6 +147,7 @@
+     ext_other_hint: "Separate with commas, e.g. jpg, png, mp4.",
+     ext_count: "{n} extensions selected",
+     hint_pick_ext: "Select at least one file extension to continue.",
++    hint_enter_separator: "Enter a separator to continue.",
+     hint_pick_project_dir: "Select the project folder to continue.",
+     done_list: "Listing finished.",
+     done_transfer: "Files processed.",
+@@ -161,11 +162,8 @@
+ 
+     // — List —
+     list_card_format: "List format",
+-    list_card_format_desc: "Choose how the file names are joined.",
+-    list_fmt_lines: "One file per line (line break)",
+-    list_fmt_comma: "Separated by commas (\", \")",
+-    list_fmt_semicolon: "Separated by semicolons (\"; \")",
+-    list_fmt_space: "One line, separated by spaces (\" \")",
++    list_fmt_lines: "Newline",
++    list_fmt_custom: "Separator",
+     list_export: "EXPORT .TXT",
+     list_copy: "COPY",
+     list_preview: "Preview",
+diff -ruN base/src/i18n/mod.rs peaTools/src/i18n/mod.rs
+--- base/src/i18n/mod.rs	2026-12-12 16:02:12.000000000 +0000
++++ peaTools/src/i18n/mod.rs	2026-12-13 01:48:48.715973772 +0000
+@@ -148,6 +148,7 @@
+     pub ext_other_hint: &'static str,
+     pub ext_count: &'static str,
+     pub hint_pick_ext: &'static str,
++    pub hint_enter_separator: &'static str,
+     pub hint_pick_project_dir: &'static str,
+     pub done_list: &'static str,
+     pub done_transfer: &'static str,
+@@ -160,11 +161,8 @@
+     pub notices_new: &'static str,
+     // — List —
+     pub list_card_format: &'static str,
+-    pub list_card_format_desc: &'static str,
+     pub list_fmt_lines: &'static str,
+-    pub list_fmt_comma: &'static str,
+-    pub list_fmt_semicolon: &'static str,
+-    pub list_fmt_space: &'static str,
++    pub list_fmt_custom: &'static str,
+     pub list_export: &'static str,
+     pub list_copy: &'static str,
+     pub list_preview: &'static str,
+diff -ruN base/src/i18n/vi.rs peaTools/src/i18n/vi.rs
+--- base/src/i18n/vi.rs	2026-12-12 16:02:12.000000000 +0000
++++ peaTools/src/i18n/vi.rs	2026-12-13 01:48:48.717323368 +0000
+@@ -147,6 +147,7 @@
+     ext_other_hint: "Cách nhau bởi dấu phẩy, ví dụ: jpg, png, mp4.",
+     ext_count: "Đang chọn {n} đuôi file",
+     hint_pick_ext: "Chọn ít nhất một đuôi file để tiếp tục.",
++    hint_enter_separator: "Nhập dấu phân cách để tiếp tục.",
+     hint_pick_project_dir: "Chọn thư mục dự án để tiếp tục.",
+     done_list: "Đã liệt kê xong.",
+     done_transfer: "Đã xử lý xong các file.",
+@@ -161,11 +162,8 @@
+ 
+     // — List —
+     list_card_format: "Định dạng danh sách",
+-    list_card_format_desc: "Chọn cách nối các tên file với nhau.",
+-    list_fmt_lines: "Mỗi file 1 hàng (xuống dòng)",
+-    list_fmt_comma: "Cách nhau bởi dấu phẩy (\", \")",
+-    list_fmt_semicolon: "Cách nhau bởi dấu chấm phẩy (\"; \")",
+-    list_fmt_space: "Một hàng, cách nhau bởi khoảng trắng (\" \")",
++    list_fmt_lines: "Xuống dòng",
++    list_fmt_custom: "Dấu phân cách",
+     list_export: "XUẤT .TXT",
+     list_copy: "SAO CHÉP",
+     list_preview: "Xem trước",
+diff -ruN base/src/i18n/zh.rs peaTools/src/i18n/zh.rs
+--- base/src/i18n/zh.rs	2026-12-12 16:02:12.000000000 +0000
++++ peaTools/src/i18n/zh.rs	2026-12-13 01:48:48.717821407 +0000
+@@ -147,6 +147,7 @@
+     ext_other_hint: "用逗号分隔，例如：jpg, png, mp4。",
+     ext_count: "已选择 {n} 个扩展名",
+     hint_pick_ext: "请至少选择一个文件扩展名。",
++    hint_enter_separator: "请输入分隔符后继续。",
+     hint_pick_project_dir: "请先选择项目文件夹。",
+     done_list: "列出完成。",
+     done_transfer: "文件处理完成。",
+@@ -161,11 +162,8 @@
+ 
+     // — List —
+     list_card_format: "列表格式",
+-    list_card_format_desc: "选择文件名的连接方式。",
+-    list_fmt_lines: "每个文件一行（换行）",
+-    list_fmt_comma: "用逗号分隔（\", \"）",
+-    list_fmt_semicolon: "用分号分隔（\"; \"）",
+-    list_fmt_space: "单行，用空格分隔（\" \"）",
++    list_fmt_lines: "换行",
++    list_fmt_custom: "分隔符",
+     list_export: "导出 .TXT",
+     list_copy: "复制",
+     list_preview: "预览",
+diff -ruN base/src/ui/views/list.rs peaTools/src/ui/views/list.rs
+--- base/src/ui/views/list.rs	2026-12-12 15:47:58.000000000 +0000
++++ peaTools/src/ui/views/list.rs	2026-12-13 01:48:53.571267189 +0000
+@@ -1,10 +1,16 @@
+ //! Màn hình List — liệt kê tên file theo đuôi để xuất .txt hoặc chép vào clipboard.
++//!
++//! Bố cục dàn ngang để vừa khung 960×640: mỗi thẻ một hàng điều khiển (đuôi file gồm vài nút chọn
++//! nhanh + ô đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập, hoặc "xuống dòng"), thanh hành
++//! động ở chế độ gọn (`RunPanel::compact`).
+ 
+ use std::path::PathBuf;
+ use std::sync::Arc;
+ 
+ use gpui_kit::assets::IconName as Lucide;
+-use gpui_kit::component::{ActiveTheme, v_flex};
++use gpui_kit::component::input::{Input, InputEvent, InputState};
++use gpui_kit::component::radio::Radio;
++use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+ use gpui_kit::*;
+ 
+ use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListRequest};
+@@ -14,10 +20,17 @@
+ use crate::state::AppState;
+ use crate::ui::layout;
+ use crate::ui::widgets::{
+-    ActionStyle, Card, Choice, ChoiceList, ExtensionPicker, PathPicker, RunAction, RunPanel, Tone,
+-    dropped_dirs, note, pick_new_path, pick_path,
++    ActionStyle, Card, ExtensionPicker, PathPicker, RunAction, RunPanel, Tone, dropped_dirs, note,
++    pick_new_path, pick_path,
+ };
+ 
++/// Các đuôi RAW phổ biến hiện thành nút chọn nhanh; đuôi khác nhập ở ô cùng hàng.
++const COMMON_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
++
++/// Chiều cao tối đa của khung xem trước: đủ vài dòng để kiểm tra định dạng mà cả tab vẫn vừa khung
++/// 960×640 sau khi liệt kê xong (dài hơn thì khung tự cuộn).
++const PREVIEW_MAX_HEIGHT: Pixels = px(96.);
++
+ /// Việc cần làm với danh sách ngay khi liệt kê xong.
+ enum Pending {
+     Copy,
+@@ -36,7 +49,9 @@
+     job: Entity<JobController>,
+     extensions: Entity<ExtensionPicker>,
+     project_dir: Option<PathBuf>,
+-    format: ListFormat,
++    /// Chọn kiểu "dấu phân cách" (ngược lại: mỗi tên một dòng).
++    use_separator: bool,
++    separator: Entity<InputState>,
+     pending: Option<Pending>,
+     consumed: bool,
+     /// Kết quả liệt kê gần nhất — để xem trước và đổi định dạng ngay mà không cần quét lại.
+@@ -53,12 +68,23 @@
+         cx: &mut Context<Self>,
+     ) -> Self {
+         let job = cx.new(|_| JobController::new(processor));
+-        let extensions =
+-            cx.new(|cx| ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx));
++        let extensions = cx.new(|cx| {
++            ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx)
++                .compact(&COMMON_EXTENSIONS)
++        });
++        let separator =
++            cx.new(|cx| InputState::new(window, cx).default_value(ListFormat::DEFAULT_SEPARATOR));
+ 
+         let subscriptions = vec![
+             cx.observe(&state, |_, _, cx| cx.notify()),
+             cx.observe(&extensions, |_, _, cx| cx.notify()),
++            cx.subscribe(&separator, |this, _, event: &InputEvent, cx| {
++                // Bấm vào ô nhập là đã chọn kiểu "dấu phân cách".
++                if matches!(event, InputEvent::Focus) {
++                    this.use_separator = true;
++                }
++                cx.notify();
++            }),
+             cx.observe(&job, |this, job, cx| {
+                 let running = job.read(cx).is_running();
+                 this.extensions
+@@ -85,7 +111,8 @@
+             job,
+             extensions,
+             project_dir: None,
+-            format: ListFormat::default(),
++            use_separator: false,
++            separator,
+             pending: None,
+             consumed: true,
+             listing: None,
+@@ -138,6 +165,15 @@
+         self.job.update(cx, |job, cx| job.start(request, cx));
+     }
+ 
++    /// Định dạng đang chọn trên giao diện. Dấu phân cách được lấy nguyên văn (giữ cả khoảng trắng).
++    fn format(&self, cx: &App) -> ListFormat {
++        if self.use_separator {
++            ListFormat::Custom(self.separator.read(cx).value().to_string())
++        } else {
++            ListFormat::Lines
++        }
++    }
++
+     /// Liệt kê xong: ghép tên theo định dạng đã chọn rồi chép clipboard / ghi file.
+     fn finish(&mut self, report: &JobReport, cx: &mut Context<Self>) {
+         let JobPayload::Names(names) = &*report.payload else {
+@@ -148,7 +184,7 @@
+             self.pending = None;
+             Outcome::NoMatch
+         } else {
+-            let text = self.format.join(names);
++            let text = self.format(cx).join(names);
+             match self.pending.take() {
+                 Some(Pending::Copy) => {
+                     cx.write_to_clipboard(ClipboardItem::new_string(text));
+@@ -191,27 +227,50 @@
+             .into_any_element()
+     }
+ 
++    /// Định dạng danh sách: hai lựa chọn chung một hàng với tiêu đề thẻ — "dấu phân cách" kèm ô nhập
++    /// ngay cạnh, hoặc "xuống dòng". Bấm vào ô nhập cũng chọn luôn kiểu dấu phân cách.
+     fn format_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+-        let items = vec![
+-            Choice::new(t.list_fmt_lines).detail("a.arw ↵ b.arw"),
+-            Choice::new(t.list_fmt_comma).detail("a.arw, b.arw"),
+-            Choice::new(t.list_fmt_semicolon).detail("a.arw; b.arw"),
+-            Choice::new(t.list_fmt_space).detail("a.arw b.arw"),
+-        ];
+-
+         Card::new(t.list_card_format)
+             .icon(Lucide::ListChecks)
+-            .description(t.list_card_format_desc)
+-            .child(
+-                ChoiceList::new("list-format", items, self.format.index())
+-                    .columns(2)
+-                    .disabled(running)
+-                    .on_select(cx.listener(|this, index: &usize, _, cx| {
+-                        if let Some(&format) = ListFormat::ALL.get(*index) {
+-                            this.format = format;
+-                            cx.notify();
+-                        }
+-                    })),
++            .inline(
++                h_flex()
++                    .w_full()
++                    .flex_wrap()
++                    .items_center()
++                    .gap_x_6()
++                    .gap_y_2()
++                    .child(
++                        h_flex()
++                            .flex_none()
++                            .gap_2()
++                            .items_center()
++                            .child(
++                                Radio::new("list-format-separator")
++                                    .label(t.list_fmt_custom)
++                                    .checked(self.use_separator)
++                                    .disabled(running)
++                                    .on_click(cx.listener(|this, _, _, cx| {
++                                        this.use_separator = true;
++                                        cx.notify();
++                                    })),
++                            )
++                            .child(
++                                div()
++                                    .flex_none()
++                                    .w(px(96.))
++                                    .child(Input::new(&self.separator).disabled(running)),
++                            ),
++                    )
++                    .child(
++                        Radio::new("list-format-lines")
++                            .label(t.list_fmt_lines)
++                            .checked(!self.use_separator)
++                            .disabled(running)
++                            .on_click(cx.listener(|this, _, _, cx| {
++                                this.use_separator = false;
++                                cx.notify();
++                            })),
++                    ),
+             )
+             .into_any_element()
+     }
+@@ -251,7 +310,7 @@
+             return None;
+         }
+         let theme = cx.theme();
+-        let preview = truncate_chars(&self.format.join(names), 800);
++        let preview = truncate_chars(&self.format(cx).join(names), 800);
+ 
+         Some(
+             Card::new(t.list_preview)
+@@ -268,9 +327,9 @@
+                 .child(
+                     div()
+                         .id("list-preview")
+-                        .max_h(px(220.))
++                        .max_h(PREVIEW_MAX_HEIGHT)
+                         .overflow_y_scroll()
+-                        .p_3()
++                        .p_2()
+                         .rounded(theme.radius)
+                         .border_1()
+                         .border_color(theme.border)
+@@ -303,16 +362,20 @@
+         };
+ 
+         let has_extensions = !self.extensions.read(cx).extensions(cx).is_empty();
++        let separator_empty = self.use_separator && self.separator.read(cx).value().is_empty();
+         let blocker = if self.project_dir.is_none() {
+             Some(t.hint_pick_project_dir)
+         } else if !has_extensions {
+             Some(t.hint_pick_ext)
++        } else if separator_empty {
++            Some(t.hint_enter_separator)
+         } else {
+             None
+         };
+ 
+         let panel = RunPanel::new(t.list_export, lang, status)
+             .primary_icon(Lucide::FileDown)
++            .compact(true)
+             .blocker(blocker)
+             .on_run(cx.listener(|this, _, _, cx| this.export(cx)))
+             .on_cancel(cx.listener(|this, _, _, cx| {
+diff -ruN base/src/ui/widgets/choice_list.rs peaTools/src/ui/widgets/choice_list.rs
+--- base/src/ui/widgets/choice_list.rs	2026-12-12 15:47:58.000000000 +0000
++++ peaTools/src/ui/widgets/choice_list.rs	2026-12-13 01:50:11.728283455 +0000
+@@ -1,5 +1,4 @@
+ //! Danh sách lựa chọn kiểu radio: mỗi dòng có tiêu đề + mô tả/ví dụ; chọn một dòng.
+-//! Có thể xếp thành lưới nhiều cột (`columns`) để giảm chiều cao.
+ 
+ use std::rc::Rc;
+ 
+@@ -35,7 +34,6 @@
+     id: SharedString,
+     items: Vec<Choice>,
+     selected: usize,
+-    columns: u16,
+     disabled: bool,
+     on_select: Option<SelectHandler>,
+ }
+@@ -46,7 +44,6 @@
+             id: id.into(),
+             items,
+             selected,
+-            columns: 1,
+             disabled: false,
+             on_select: None,
+         }
+@@ -57,13 +54,6 @@
+         self
+     }
+ 
+-    /// Xếp các lựa chọn thành lưới `columns` cột bằng nhau (mặc định 1 cột, xếp dọc).
+-    /// Các lựa chọn trên cùng một hàng cao bằng nhau.
+-    pub fn columns(mut self, columns: u16) -> Self {
+-        self.columns = columns.max(1);
+-        self
+-    }
+-
+     pub fn on_select(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
+         self.on_select = Some(Rc::new(handler));
+         self
+@@ -74,7 +64,6 @@
+     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+         let theme = cx.theme();
+         let disabled = self.disabled;
+-        let columns = self.columns;
+ 
+         let rows = self.items.into_iter().enumerate().map(|(index, choice)| {
+             let on = index == self.selected;
+@@ -130,12 +119,6 @@
+                 )
+         });
+ 
+-        // Nhiều cột: lưới cột bằng nhau, ô cùng hàng tự kéo cao bằng nhau.
+-        let list = if columns > 1 {
+-            div().grid().grid_cols(columns)
+-        } else {
+-            v_flex()
+-        };
+-        list.w_full().gap_2().children(rows)
++        v_flex().w_full().gap_2().children(rows)
+     }
+ }
+diff -ruN base/src/ui/widgets/extension_picker.rs peaTools/src/ui/widgets/extension_picker.rs
+--- base/src/ui/widgets/extension_picker.rs	2026-12-12 15:47:58.000000000 +0000
++++ peaTools/src/ui/widgets/extension_picker.rs	2026-12-13 01:48:48.713967622 +0000
+@@ -1,9 +1,11 @@
+-//! Chọn nhiều đuôi file: các đuôi RAW (bật/tắt từng đuôi) + ô nhập "Đuôi khác".
++//! Chọn nhiều đuôi file: các đuôi RAW (bật/tắt từng đuôi) + ô nhập đuôi khác.
+ //! Dùng chung cho List và Files. Là một view riêng; màn hình cha gọi `extensions()`.
+ //!
+-//! Tự dựng thẻ của mình (màn hình cha chỉ chọn tiêu đề) để bố cục gọn: số đuôi đang chọn và
+-//! "Chọn tất cả / Bỏ chọn" nằm trên hàng tiêu đề thẻ; nhãn, ô nhập và gợi ý "Đuôi khác" chung
+-//! một hàng, hẹp thì tự xuống dòng.
++//! Tự dựng thẻ của mình (màn hình cha chỉ chọn tiêu đề). Hai kiểu bố cục:
++//! - Mặc định (Files): đủ đuôi RAW; số đuôi đang chọn và "Chọn tất cả / Bỏ chọn" nằm trên hàng
++//!   tiêu đề thẻ; nhãn, ô nhập và gợi ý "Đuôi khác" chung một hàng, hẹp thì tự xuống dòng.
++//! - Gọn (`compact`, List): chỉ vài đuôi phổ biến; các nút chọn và ô nhập đuôi khác nằm chung
++//!   một hàng, không có số đếm, nhãn hay gợi ý.
+ 
+ use gpui_kit::assets::IconName as Lucide;
+ use gpui_kit::component::button::{Button, ButtonVariants};
+@@ -18,13 +20,14 @@
+ use super::card::Card;
+ use super::field::hint;
+ 
+-const RAW_COUNT: usize = RAW_EXTENSIONS.len();
+-
+ pub struct ExtensionPicker {
+     state: Entity<AppState>,
+     /// Tiêu đề thẻ theo ngôn ngữ hiện tại (mỗi màn hình cha đặt tiêu đề riêng).
+     title: fn(&Strings) -> &'static str,
+-    selected: [bool; RAW_COUNT],
++    /// Các đuôi hiện thành nút bật/tắt (chữ thường, không có dấu chấm) và trạng thái từng nút.
++    choices: &'static [&'static str],
++    selected: Vec<bool>,
++    compact: bool,
+     custom: Entity<InputState>,
+     disabled: bool,
+     _subscriptions: Vec<Subscription>,
+@@ -47,19 +50,31 @@
+         Self {
+             state,
+             title,
+-            selected: [true; RAW_COUNT],
++            choices: &RAW_EXTENSIONS,
++            selected: vec![true; RAW_EXTENSIONS.len()],
++            compact: false,
+             custom,
+             disabled: false,
+             _subscriptions: subscriptions,
+         }
+     }
+ 
+-    /// Các đuôi đang chọn (đã gộp đuôi RAW + đuôi tự nhập): chữ thường, không có dấu chấm.
++    /// Kiểu gọn: chỉ hiện `choices` làm nút chọn nhanh (bật sẵn) và đặt ô nhập đuôi khác cùng hàng
++    /// với các nút; bỏ số đếm, nhãn và gợi ý.
++    pub fn compact(mut self, choices: &'static [&'static str]) -> Self {
++        self.selected = vec![true; choices.len()];
++        self.choices = choices;
++        self.compact = true;
++        self
++    }
++
++    /// Các đuôi đang chọn (đã gộp nút chọn + đuôi tự nhập): chữ thường, không có dấu chấm.
+     pub fn extensions(&self, cx: &App) -> Vec<String> {
+-        let raw: Vec<&str> = RAW_EXTENSIONS
++        let raw: Vec<&str> = self
++            .choices
+             .iter()
+             .copied()
+-            .zip(self.selected)
++            .zip(self.selected.iter().copied())
+             .filter_map(|(ext, on)| on.then_some(ext))
+             .collect();
+         merge_extensions(&raw, &self.custom.read(cx).value())
+@@ -73,33 +88,79 @@
+     }
+ 
+     fn set_all(&mut self, on: bool, cx: &mut Context<Self>) {
+-        self.selected = [on; RAW_COUNT];
++        self.selected.fill(on);
+         cx.notify();
+     }
++
++    /// Các nút bật/tắt từng đuôi. `small`: nút nhỏ (kiểu mặc định); ngược lại cao bằng ô nhập.
++    fn chips(&self, small: bool, cx: &Context<Self>) -> Vec<Button> {
++        self.choices
++            .iter()
++            .enumerate()
++            .map(|(index, ext)| {
++                let chip = Button::new(("ext-chip", index))
++                    .outline()
++                    .selected(self.selected[index])
++                    .label(format!(".{ext}"))
++                    .disabled(self.disabled)
++                    .on_click(cx.listener(move |this, _, _, cx| {
++                        this.selected[index] = !this.selected[index];
++                        cx.notify();
++                    }));
++                if small { chip.small() } else { chip }
++            })
++            .collect()
++    }
+ }
+ 
+ impl Render for ExtensionPicker {
+     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+         let t = i18n::strings(self.state.read(cx).lang());
+-        let theme = cx.theme();
+         let disabled = self.disabled;
++
++        // Chọn tất cả / Bỏ chọn: luôn nằm trên hàng tiêu đề thẻ.
++        let bulk = h_flex()
++            .gap_1()
++            .child(
++                Button::new("ext-all")
++                    .ghost()
++                    .xsmall()
++                    .label(t.ext_select_all)
++                    .disabled(disabled)
++                    .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
++            )
++            .child(
++                Button::new("ext-none")
++                    .ghost()
++                    .xsmall()
++                    .label(t.ext_clear_all)
++                    .disabled(disabled)
++                    .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
++            );
++        let card = Card::new((self.title)(t)).icon(Lucide::ListFilter);
++
++        // Kiểu gọn: các nút đuôi và ô nhập đuôi khác chung một hàng.
++        if self.compact {
++            return card.aside(bulk).child(
++                h_flex()
++                    .w_full()
++                    .flex_wrap()
++                    .items_center()
++                    .gap_2()
++                    .children(self.chips(false, cx))
++                    .child(
++                        div()
++                            .flex_1()
++                            .min_w(px(160.))
++                            .child(Input::new(&self.custom).disabled(disabled)),
++                    ),
++            );
++        }
++
++        let theme = cx.theme();
+         let total = self.extensions(cx).len();
+         let custom_exts = parse_extensions(&self.custom.read(cx).value());
+ 
+-        let chips = RAW_EXTENSIONS.iter().enumerate().map(|(index, ext)| {
+-            let on = self.selected[index];
+-            Button::new(("ext-chip", index))
+-                .outline()
+-                .small()
+-                .selected(on)
+-                .label(format!(".{ext}"))
+-                .disabled(disabled)
+-                .on_click(cx.listener(move |this, _, _, cx| {
+-                    this.selected[index] = !this.selected[index];
+-                    cx.notify();
+-                }))
+-        });
+-
+         let custom_preview = if custom_exts.is_empty() {
+             hint(t.ext_other_hint, cx).into_any_element()
+         } else {
+@@ -129,26 +190,7 @@
+                     .text_color(theme.muted_foreground)
+                     .child(fill(t.ext_count, &[("n", total.to_string())])),
+             )
+-            .child(
+-                h_flex()
+-                    .gap_1()
+-                    .child(
+-                        Button::new("ext-all")
+-                            .ghost()
+-                            .xsmall()
+-                            .label(t.ext_select_all)
+-                            .disabled(disabled)
+-                            .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
+-                    )
+-                    .child(
+-                        Button::new("ext-none")
+-                            .ghost()
+-                            .xsmall()
+-                            .label(t.ext_clear_all)
+-                            .disabled(disabled)
+-                            .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
+-                    ),
+-            );
++            .child(bulk);
+ 
+         // "Đuôi khác": nhãn, ô nhập và gợi ý / xem trước chung một hàng; hẹp thì tự xuống dòng.
+         let custom_row = h_flex()
+@@ -172,10 +214,8 @@
+             )
+             .child(custom_preview);
+ 
+-        Card::new((self.title)(t))
+-            .icon(Lucide::ListFilter)
+-            .aside(summary)
+-            .child(h_flex().flex_wrap().gap_2().children(chips))
++        card.aside(summary)
++            .child(h_flex().flex_wrap().gap_2().children(self.chips(true, cx)))
+             .child(custom_row)
+     }
+ }
