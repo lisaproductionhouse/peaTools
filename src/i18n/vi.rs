@@ -146,6 +146,7 @@ pub static STRINGS: Strings = Strings {
     ext_other: "Đuôi khác",
     ext_other_hint: "Cách nhau bởi dấu phẩy, ví dụ: jpg, png, mp4.",
     ext_count: "Đang chọn {n} đuôi file",
+    ext_all_files: "Tất cả file",
     hint_pick_ext: "Chọn ít nhất một đuôi file để tiếp tục.",
     hint_enter_separator: "Nhập dấu phân cách để tiếp tục.",
     hint_pick_project_dir: "Chọn thư mục dự án để tiếp tục.",
@@ -162,6 +163,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "Định dạng danh sách",
+    list_mode_files: "Danh sách file",
+    list_mode_tree: "Cây thư mục",
     list_fmt_lines: "Xuống dòng",
     list_fmt_custom: "Dấu phân cách",
     list_export: "XUẤT .TXT",
@@ -171,8 +174,9 @@ pub static STRINGS: Strings = Strings {
     list_saved_copy: "Đã sao chép {n} tên file vào clipboard.",
     list_saved_file: "Đã xuất {n} tên file ra:",
     list_save_failed: "Không ghi được file:",
-    list_no_match: "Không có file nào khớp đuôi đã chọn.",
+    list_no_match: "Không có file nào phù hợp.",
     list_default_name: "danh-sach-file.txt",
+    list_tree_default_name: "cay-thu-muc.txt",
 
     // — Files —
     files_card_source: "Thư mục nguồn",

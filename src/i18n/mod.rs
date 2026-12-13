@@ -147,6 +147,7 @@ pub struct Strings {
     pub ext_other: &'static str,
     pub ext_other_hint: &'static str,
     pub ext_count: &'static str,
+    pub ext_all_files: &'static str,
     pub hint_pick_ext: &'static str,
     pub hint_enter_separator: &'static str,
     pub hint_pick_project_dir: &'static str,
@@ -161,6 +162,8 @@ pub struct Strings {
     pub notices_new: &'static str,
     // — List —
     pub list_card_format: &'static str,
+    pub list_mode_files: &'static str,
+    pub list_mode_tree: &'static str,
     pub list_fmt_lines: &'static str,
     pub list_fmt_custom: &'static str,
     pub list_export: &'static str,
@@ -172,6 +175,7 @@ pub struct Strings {
     pub list_save_failed: &'static str,
     pub list_no_match: &'static str,
     pub list_default_name: &'static str,
+    pub list_tree_default_name: &'static str,
     // — Files —
     pub files_card_source: &'static str,
     pub files_source_placeholder: &'static str,

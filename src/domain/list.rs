@@ -1,4 +1,40 @@
-//! Màn hình List: định dạng danh sách tên file.
+//! Màn hình List: cách liệt kê, bộ lọc đuôi và định dạng danh sách tên file.
+
+/// Cách liệt kê.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListMode {
+    /// Danh sách tên file phẳng (ghép theo `ListFormat`).
+    Files,
+    /// Cây thư mục: duyệt đệ quy mọi thư mục con rồi vẽ dạng ASCII (`├──`, `└──`).
+    Tree,
+}
+
+impl ListMode {
+    pub const ALL: [ListMode; 2] = [ListMode::Files, ListMode::Tree];
+
+    pub fn index(self) -> usize {
+        match self {
+            ListMode::Files => 0,
+            ListMode::Tree => 1,
+        }
+    }
+}
+
+/// Bộ lọc theo đuôi file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionFilter {
+    /// Không lọc: lấy mọi file trong thư mục, bất kể đuôi.
+    All,
+    /// Chỉ các đuôi này (chữ thường, không có dấu chấm).
+    Only(Vec<String>),
+}
+
+impl ExtensionFilter {
+    /// Chưa có điều kiện lọc nào dùng được: chọn lọc theo đuôi nhưng danh sách đuôi rỗng.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, ExtensionFilter::Only(extensions) if extensions.is_empty())
+    }
+}
 
 /// Cách nối các tên file thành một văn bản.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,5 +108,19 @@ mod tests {
     fn empty_list_gives_empty_text() {
         assert_eq!(custom(", ").join(&[]), "");
         assert_eq!(ListFormat::Lines.join(&[]), "");
+    }
+
+    #[test]
+    fn mode_indexes_follow_all() {
+        for (index, mode) in ListMode::ALL.into_iter().enumerate() {
+            assert_eq!(mode.index(), index);
+        }
+    }
+
+    #[test]
+    fn only_an_empty_extension_list_is_unusable() {
+        assert!(ExtensionFilter::Only(Vec::new()).is_empty());
+        assert!(!ExtensionFilter::Only(vec!["arw".into()]).is_empty());
+        assert!(!ExtensionFilter::All.is_empty());
     }
 }

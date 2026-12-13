@@ -1,14 +1,15 @@
 //! Bộ xử lý file. Giao diện chỉ biết trait `Processor`;
 //! `MockProcessor` giả lập tiến độ để dựng UI — sau này thay bằng bộ xử lý thật.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{ProgressHandle, mock_data};
 use crate::domain::{
-    CleanAction, JobError, JobKind, JobPayload, JobReport, JobRequest, LogStatus, PresetMode,
+    CleanAction, JobError, JobKind, JobPayload, JobReport, JobRequest, ListMode, LogStatus,
+    PresetMode, file_names, render_tree,
 };
 
 pub trait Processor: Send + Sync + 'static {
@@ -154,12 +155,24 @@ impl MockPlan {
             }
             JobRequest::C1XmpMix(r) => Self::new(kind, numbered(36, |n| format!("IMG_{n:04}.cos")))
                 .output(r.cos_dir.clone()),
-            JobRequest::ListFiles(r) => {
-                let names = mock_data::list_names(&r.extensions);
-                Self::new(kind, names.clone())
-                    .output(r.project_dir.clone())
-                    .payload(JobPayload::Names(names))
-            }
+            JobRequest::ListFiles(r) => match r.mode {
+                ListMode::Files => {
+                    let names = mock_data::list_names(&r.filter);
+                    Self::new(kind, names.clone())
+                        .output(r.project_dir.clone())
+                        .payload(JobPayload::Names(names))
+                }
+                ListMode::Tree => {
+                    let entries = mock_data::list_tree(&r.filter);
+                    let files = file_names(&entries);
+                    let processed = files.len();
+                    let tree = render_tree(&root_label(&r.project_dir), &entries);
+                    Self::new(kind, sample_steps(files, 24))
+                        .processed(processed)
+                        .output(r.project_dir.clone())
+                        .payload(JobPayload::Tree(tree))
+                }
+            },
             JobRequest::Transfer(r) => {
                 let log = mock_data::transfer_log(r);
                 let skipped = log
@@ -220,13 +233,22 @@ fn backup_folder_name() -> String {
     format!("backup_{secs}")
 }
 
+/// Tên thư mục gốc hiện ở dòng đầu của cây: tên thư mục dự án (ổ đĩa / đường dẫn gốc thì dùng cả
+/// đường dẫn).
+fn root_label(dir: &Path) -> String {
+    dir.file_name().map_or_else(
+        || dir.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::{
-        CapacityKind, CapacityScanRequest, CleanRequest, ConflictPolicy, FrameFormat, JunkKind,
-        ListRequest, MixRequest, NleFormat, NleRequest, PresetRequest, ScanJunkRequest,
-        TransferMode, TransferRequest,
+        CapacityKind, CapacityScanRequest, CleanRequest, ConflictPolicy, ExtensionFilter,
+        FrameFormat, JunkKind, ListRequest, MixRequest, NleFormat, NleRequest, PresetRequest,
+        ScanJunkRequest, TransferMode, TransferRequest,
     };
 
     fn fast() -> MockProcessor {
@@ -302,7 +324,8 @@ mod tests {
     fn list_returns_names_for_every_extension() {
         let request = JobRequest::ListFiles(ListRequest {
             project_dir: PathBuf::from("p"),
-            extensions: vec!["arw".into(), "jpg".into(), "png".into()],
+            filter: ExtensionFilter::Only(vec!["arw".into(), "jpg".into(), "png".into()]),
+            mode: ListMode::Files,
         });
         let report = fast().run(request, &ProgressHandle::new()).unwrap();
         let JobPayload::Names(names) = &*report.payload else {
@@ -310,6 +333,44 @@ mod tests {
         };
         assert_eq!(names.len(), 18);
         assert_eq!(report.processed, 18);
+    }
+
+    #[test]
+    fn list_without_extension_filter_returns_every_sample_file() {
+        let request = JobRequest::ListFiles(ListRequest {
+            project_dir: PathBuf::from("p"),
+            filter: ExtensionFilter::All,
+            mode: ListMode::Files,
+        });
+        let report = fast().run(request, &ProgressHandle::new()).unwrap();
+        let JobPayload::Names(names) = &*report.payload else {
+            panic!("expected names")
+        };
+        assert_eq!(names.len(), 36);
+        assert_eq!(report.processed, 36);
+    }
+
+    #[test]
+    fn list_tree_mode_returns_an_ascii_tree_of_the_filtered_files() {
+        let request = JobRequest::ListFiles(ListRequest {
+            project_dir: PathBuf::from("projects").join("Wedding"),
+            filter: ExtensionFilter::Only(vec!["arw".into(), "jpg".into(), "png".into()]),
+            mode: ListMode::Tree,
+        });
+        let report = fast().run(request, &ProgressHandle::new()).unwrap();
+        let JobPayload::Tree(tree) = &*report.payload else {
+            panic!("expected a tree")
+        };
+        assert!(tree.starts_with("Wedding/\n├── 01_Ceremony/\n"));
+        assert!(tree.contains("└── Exports/"));
+        assert_eq!(report.kind, JobKind::ListFiles);
+        assert_eq!(report.processed, 18);
+    }
+
+    #[test]
+    fn root_label_falls_back_to_the_whole_path() {
+        assert_eq!(root_label(Path::new("projects/Wedding")), "Wedding");
+        assert_eq!(root_label(Path::new("/")), "/");
     }
 
     #[test]

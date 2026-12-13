@@ -17,6 +17,7 @@ mod prefs;
 mod preset;
 mod pricing;
 mod screen;
+mod tree;
 
 pub use account::{Account, Session, Wallet, XuExpiry};
 pub use capacity::{
@@ -30,7 +31,7 @@ pub use jobs::{
     JobRequest, ListRequest, MixRequest, NleRequest, PresetRequest, ScanJunkRequest,
     TransferRequest,
 };
-pub use list::ListFormat;
+pub use list::{ExtensionFilter, ListFormat, ListMode};
 pub use nle::{COMMON_FPS, FrameFormat, NleFormat, parse_fps};
 pub use notice::{LocalizedText, Notice, NoticeLevel};
 pub use params::{Adjustments, Param};
@@ -38,3 +39,4 @@ pub use prefs::{Appearance, Lang};
 pub use preset::PresetMode;
 pub use pricing::{Cost, Pricing};
 pub use screen::Screen;
+pub use tree::{TreeEntry, file_names, render_tree};

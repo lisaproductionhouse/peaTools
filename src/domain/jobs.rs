@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{
-    CapacityKind, CleanAction, ConflictPolicy, FilterSource, FrameFormat, JunkItem, JunkKind,
-    LogEntry, NleFormat, Param, PresetMode, SizedItem, TransferMode,
+    CapacityKind, CleanAction, ConflictPolicy, ExtensionFilter, FilterSource, FrameFormat,
+    JunkItem, JunkKind, ListMode, LogEntry, NleFormat, Param, PresetMode, SizedItem, TransferMode,
 };
 
 // Mock chưa đọc hết các trường của các yêu cầu bên dưới; bộ xử lý thật sẽ dùng chúng.
@@ -42,13 +42,15 @@ pub struct MixRequest {
     pub params: Vec<(Param, f64)>,
 }
 
-/// Liệt kê tên file theo đuôi (màn hình List).
+/// Liệt kê tên file hoặc vẽ cây thư mục (màn hình List).
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ListRequest {
     pub project_dir: PathBuf,
-    /// Đuôi không có dấu chấm, chữ thường.
-    pub extensions: Vec<String>,
+    /// Lọc theo đuôi hoặc lấy mọi file.
+    pub filter: ExtensionFilter,
+    /// Danh sách tên file phẳng hay cây thư mục (duyệt cả thư mục con).
+    pub mode: ListMode,
 }
 
 /// Lọc & sao chép / di chuyển file (màn hình Files).
@@ -165,6 +167,8 @@ pub enum JobPayload {
     #[default]
     Empty,
     Names(Vec<String>),
+    /// Cây thư mục đã vẽ sẵn dạng văn bản (kiểu "Cây thư mục" của màn hình List).
+    Tree(String),
     Log(Vec<LogEntry>),
     Junk(Vec<JunkItem>),
     Items(Vec<SizedItem>),

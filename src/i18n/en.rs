@@ -146,6 +146,7 @@ pub static STRINGS: Strings = Strings {
     ext_other: "Other extensions",
     ext_other_hint: "Separate with commas, e.g. jpg, png, mp4.",
     ext_count: "{n} extensions selected",
+    ext_all_files: "All files",
     hint_pick_ext: "Select at least one file extension to continue.",
     hint_enter_separator: "Enter a separator to continue.",
     hint_pick_project_dir: "Select the project folder to continue.",
@@ -162,6 +163,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "List format",
+    list_mode_files: "File list",
+    list_mode_tree: "Folder tree",
     list_fmt_lines: "Newline",
     list_fmt_custom: "Separator",
     list_export: "EXPORT .TXT",
@@ -171,8 +174,9 @@ pub static STRINGS: Strings = Strings {
     list_saved_copy: "Copied {n} file names to the clipboard.",
     list_saved_file: "Exported {n} file names to:",
     list_save_failed: "Couldn't write the file:",
-    list_no_match: "No files match the selected extensions.",
+    list_no_match: "No matching files found.",
     list_default_name: "file-list.txt",
+    list_tree_default_name: "folder-tree.txt",
 
     // — Files —
     files_card_source: "Source folder",

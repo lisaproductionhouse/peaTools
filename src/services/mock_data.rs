@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use crate::domain::{
-    CapacityKind, ConflictPolicy, JunkItem, JunkKind, LogEntry, LogStatus, SizedItem, TransferMode,
-    TransferRequest,
+    CapacityKind, ConflictPolicy, ExtensionFilter, JunkItem, JunkKind, LogEntry, LogStatus,
+    SizedItem, TransferMode, TransferRequest, TreeEntry,
 };
 
 const KB: u64 = 1024;
@@ -29,8 +29,19 @@ impl Lcg {
     }
 }
 
+/// Các đuôi có trong dữ liệu mẫu khi không lọc theo đuôi ("Tất cả file").
+const SAMPLE_EXTENSIONS: [&str; 6] = ["arw", "cr3", "jpg", "png", "mp4", "xmp"];
+
+fn filtered_extensions(filter: &ExtensionFilter) -> Vec<String> {
+    match filter {
+        ExtensionFilter::All => SAMPLE_EXTENSIONS.map(String::from).to_vec(),
+        ExtensionFilter::Only(extensions) => extensions.clone(),
+    }
+}
+
 /// Tên file mẫu cho màn hình List: 6 file cho mỗi đuôi.
-pub fn list_names(extensions: &[String]) -> Vec<String> {
+pub fn list_names(filter: &ExtensionFilter) -> Vec<String> {
+    let extensions = filtered_extensions(filter);
     extensions
         .iter()
         .enumerate()
@@ -38,6 +49,33 @@ pub fn list_names(extensions: &[String]) -> Vec<String> {
             (1..=6u32).map(move |n| format!("DSC_{:04}.{ext}", index as u32 * 100 + n))
         })
         .collect()
+}
+
+/// Cây thư mục mẫu cho màn hình List (kiểu "Cây thư mục"): vài thư mục con lồng nhau, mỗi nơi vài
+/// file theo các đuôi đang lọc.
+pub fn list_tree(filter: &ExtensionFilter) -> Vec<TreeEntry> {
+    let extensions = filtered_extensions(filter);
+    let files = |folder: u32, count: u32| -> Vec<TreeEntry> {
+        extensions
+            .iter()
+            .enumerate()
+            .flat_map(|(index, ext)| {
+                (1..=count).map(move |n| {
+                    let number = folder * 1000 + index as u32 * 10 + n;
+                    TreeEntry::file(format!("DSC_{number:04}.{ext}"))
+                })
+            })
+            .collect()
+    };
+
+    let mut reception = files(2, 2);
+    reception.push(TreeEntry::dir("Details", files(3, 1)));
+
+    vec![
+        TreeEntry::dir("01_Ceremony", files(1, 2)),
+        TreeEntry::dir("02_Reception", reception),
+        TreeEntry::dir("Exports", files(4, 1)),
+    ]
 }
 
 const ORPHAN_SIDECARS: [&str; 7] = [
@@ -282,10 +320,43 @@ mod tests {
 
     #[test]
     fn list_has_six_names_per_extension() {
-        let names = list_names(&["arw".to_owned(), "jpg".to_owned()]);
+        let names = list_names(&ExtensionFilter::Only(vec![
+            "arw".to_owned(),
+            "jpg".to_owned(),
+        ]));
         assert_eq!(names.len(), 12);
         assert_eq!(names[0], "DSC_0001.arw");
         assert_eq!(names[6], "DSC_0101.jpg");
+    }
+
+    #[test]
+    fn list_without_filter_uses_the_sample_extensions() {
+        let names = list_names(&ExtensionFilter::All);
+        assert_eq!(names.len(), SAMPLE_EXTENSIONS.len() * 6);
+        assert!(names.iter().any(|name| name.ends_with(".jpg")));
+        assert!(names.iter().any(|name| name.ends_with(".arw")));
+    }
+
+    #[test]
+    fn list_tree_nests_folders_and_keeps_only_filtered_files() {
+        let filter = ExtensionFilter::Only(vec!["arw".into(), "jpg".into(), "png".into()]);
+        let tree = list_tree(&filter);
+
+        let TreeEntry::Dir { name, entries } = &tree[1] else {
+            panic!("expected a folder")
+        };
+        assert_eq!(name, "02_Reception");
+        assert!(
+            entries
+                .iter()
+                .any(|entry| matches!(entry, TreeEntry::Dir { name, .. } if name == "Details"))
+        );
+
+        let files = crate::domain::file_names(&tree);
+        assert_eq!(files.len(), 18);
+        assert!(files.iter().all(|name| {
+            name.ends_with(".arw") || name.ends_with(".jpg") || name.ends_with(".png")
+        }));
     }
 
     #[test]

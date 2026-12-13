@@ -146,6 +146,7 @@ pub static STRINGS: Strings = Strings {
     ext_other: "其他扩展名",
     ext_other_hint: "用逗号分隔，例如：jpg, png, mp4。",
     ext_count: "已选择 {n} 个扩展名",
+    ext_all_files: "全部文件",
     hint_pick_ext: "请至少选择一个文件扩展名。",
     hint_enter_separator: "请输入分隔符后继续。",
     hint_pick_project_dir: "请先选择项目文件夹。",
@@ -162,6 +163,8 @@ pub static STRINGS: Strings = Strings {
 
     // — List —
     list_card_format: "列表格式",
+    list_mode_files: "文件列表",
+    list_mode_tree: "目录树",
     list_fmt_lines: "换行",
     list_fmt_custom: "分隔符",
     list_export: "导出 .TXT",
@@ -171,8 +174,9 @@ pub static STRINGS: Strings = Strings {
     list_saved_copy: "已将 {n} 个文件名复制到剪贴板。",
     list_saved_file: "已导出 {n} 个文件名到：",
     list_save_failed: "无法写入文件：",
-    list_no_match: "没有符合所选扩展名的文件。",
+    list_no_match: "没有找到匹配的文件。",
     list_default_name: "文件列表.txt",
+    list_tree_default_name: "目录树.txt",
 
     // — Files —
     files_card_source: "源文件夹",

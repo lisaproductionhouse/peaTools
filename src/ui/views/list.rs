@@ -1,8 +1,9 @@
-//! Màn hình List — liệt kê tên file theo đuôi để xuất .txt hoặc chép vào clipboard.
+//! Màn hình List — liệt kê tên file (hoặc vẽ cây thư mục) để xuất .txt hoặc chép vào clipboard.
 //!
-//! Bố cục dàn ngang để vừa khung 960×640: mỗi thẻ một hàng điều khiển (đuôi file gồm vài nút chọn
-//! nhanh + ô đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập, hoặc "xuống dòng"), thanh hành
-//! động ở chế độ gọn (`RunPanel::compact`).
+//! Bố cục dàn ngang để vừa khung 960×640: mỗi thẻ một hàng điều khiển — thư mục dự án kèm công
+//! tắc "Danh sách file / Cây thư mục"; đuôi file gồm nút "Tất cả file", vài nút chọn nhanh và ô
+//! đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập hoặc "xuống dòng" (mờ đi ở chế độ cây
+//! thư mục vì cây có định dạng cố định). Thanh hành động ở chế độ gọn (`RunPanel::compact`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,10 +11,12 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListRequest};
+use crate::domain::{JobPayload, JobReport, JobRequest, ListFormat, ListMode, ListRequest};
 use crate::i18n::{self, Strings, fill};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::{Processor, write_text};
@@ -44,18 +47,26 @@ enum Outcome {
     NoMatch,
 }
 
+/// Kết quả liệt kê gần nhất — để xem trước và đổi định dạng ngay mà không cần quét lại.
+struct Listing {
+    payload: Arc<JobPayload>,
+    /// Số file (không tính thư mục).
+    files: usize,
+}
+
 pub struct ListView {
     state: Entity<AppState>,
     job: Entity<JobController>,
     extensions: Entity<ExtensionPicker>,
     project_dir: Option<PathBuf>,
-    /// Chọn kiểu "dấu phân cách" (ngược lại: mỗi tên một dòng).
+    /// Danh sách tên file phẳng hay cây thư mục.
+    mode: ListMode,
+    /// Chọn kiểu "dấu phân cách" (ngược lại: mỗi tên một dòng). Chỉ dùng ở chế độ danh sách file.
     use_separator: bool,
     separator: Entity<InputState>,
     pending: Option<Pending>,
     consumed: bool,
-    /// Kết quả liệt kê gần nhất — để xem trước và đổi định dạng ngay mà không cần quét lại.
-    listing: Option<Arc<JobPayload>>,
+    listing: Option<Listing>,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -71,6 +82,7 @@ impl ListView {
         let extensions = cx.new(|cx| {
             ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx)
                 .compact(&COMMON_EXTENSIONS)
+                .allow_all()
         });
         let separator =
             cx.new(|cx| InputState::new(window, cx).default_value(ListFormat::DEFAULT_SEPARATOR));
@@ -111,7 +123,8 @@ impl ListView {
             job,
             extensions,
             project_dir: None,
-            use_separator: false,
+            mode: ListMode::Files,
+            use_separator: true,
             separator,
             pending: None,
             consumed: true,
@@ -131,6 +144,14 @@ impl ListView {
         });
     }
 
+    /// Đổi chế độ liệt kê (không đổi được khi đang chạy).
+    fn set_mode(&mut self, mode: ListMode, cx: &mut Context<Self>) {
+        if self.mode != mode && !self.job.read(cx).is_running() {
+            self.mode = mode;
+            cx.notify();
+        }
+    }
+
     fn copy(&mut self, cx: &mut Context<Self>) {
         self.begin(Pending::Copy, cx);
     }
@@ -140,7 +161,11 @@ impl ListView {
         let Some(dir) = self.project_dir.clone() else {
             return;
         };
-        let name = i18n::strings(self.state.read(cx).lang()).list_default_name;
+        let t = i18n::strings(self.state.read(cx).lang());
+        let name = match self.mode {
+            ListMode::Files => t.list_default_name,
+            ListMode::Tree => t.list_tree_default_name,
+        };
         pick_new_path(&dir, name, cx, |this: &mut Self, path, cx| {
             this.begin(Pending::Export(path), cx);
         });
@@ -150,8 +175,8 @@ impl ListView {
         let Some(project_dir) = self.project_dir.clone() else {
             return;
         };
-        let extensions = self.extensions.read(cx).extensions(cx);
-        if extensions.is_empty() {
+        let filter = self.extensions.read(cx).filter(cx);
+        if filter.is_empty() {
             return;
         }
 
@@ -160,7 +185,8 @@ impl ListView {
         self.outcome = None;
         let request = JobRequest::ListFiles(ListRequest {
             project_dir,
-            extensions,
+            filter,
+            mode: self.mode,
         });
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
@@ -174,35 +200,41 @@ impl ListView {
         }
     }
 
-    /// Liệt kê xong: ghép tên theo định dạng đã chọn rồi chép clipboard / ghi file.
+    /// Liệt kê xong: danh sách tên thì ghép theo định dạng đã chọn, cây thư mục thì dùng nguyên văn
+    /// bản đã vẽ; rồi chép clipboard / ghi file.
     fn finish(&mut self, report: &JobReport, cx: &mut Context<Self>) {
-        let JobPayload::Names(names) = &*report.payload else {
-            return;
+        let (text, files) = match &*report.payload {
+            JobPayload::Names(names) => (self.format(cx).join(names), names.len()),
+            JobPayload::Tree(tree) => (tree.clone(), report.processed as usize),
+            _ => return,
         };
 
-        let outcome = if names.is_empty() {
+        let outcome = if files == 0 {
             self.pending = None;
             Outcome::NoMatch
         } else {
-            let text = self.format(cx).join(names);
             match self.pending.take() {
                 Some(Pending::Copy) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    Outcome::Copied(names.len())
+                    Outcome::Copied(files)
                 }
                 Some(Pending::Export(path)) => match write_text(&path, &text) {
-                    Ok(()) => Outcome::Exported(names.len(), path),
+                    Ok(()) => Outcome::Exported(files, path),
                     Err(error) => Outcome::WriteFailed(error.to_string()),
                 },
                 None => return,
             }
         };
-        self.listing = Some(report.payload.clone());
+        self.listing = Some(Listing {
+            payload: report.payload.clone(),
+            files,
+        });
         self.outcome = Some(outcome);
     }
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
+    /// Thư mục dự án: ô chọn nằm ngay trên hàng tiêu đề, công tắc chế độ liệt kê ở cuối hàng.
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         Card::new(t.card_project_dir)
             .icon(Lucide::FolderOpen)
@@ -224,13 +256,44 @@ impl ListView {
                         }
                     })),
             )
+            .aside(self.mode_switch(t, running, cx))
             .into_any_element()
     }
 
-    /// Định dạng danh sách: hai lựa chọn chung một hàng với tiêu đề thẻ — "dấu phân cách" kèm ô nhập
-    /// ngay cạnh, hoặc "xuống dòng". Bấm vào ô nhập cũng chọn luôn kiểu dấu phân cách.
-    fn format_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        Card::new(t.list_card_format)
+    /// Công tắc "Danh sách file / Cây thư mục"; mờ đi khi đang chạy.
+    fn mode_switch(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+        let labels = [t.list_mode_files, t.list_mode_tree];
+
+        h_flex()
+            .when(running, |this| this.opacity(0.5))
+            .child(
+                TabBar::new("list-mode")
+                    .segmented()
+                    .small()
+                    .selected_index(self.mode.index())
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        if let Some(&mode) = ListMode::ALL.get(*index) {
+                            this.set_mode(mode, cx);
+                        }
+                    }))
+                    .children(labels.map(|label| Tab::new().label(label))),
+            )
+            .into_any_element()
+    }
+
+    /// Định dạng danh sách: hai lựa chọn chung một hàng với tiêu đề thẻ — "dấu phân cách" kèm ô
+    /// nhập ngay cạnh, hoặc "xuống dòng". Bấm vào ô nhập cũng chọn luôn kiểu dấu phân cách; chọn
+    /// "xuống dòng" thì ô nhập mờ đi. Chế độ cây thư mục có định dạng cố định nên cả thẻ mờ đi và
+    /// không thao tác được.
+    fn format_card(
+        &self,
+        t: &'static Strings,
+        running: bool,
+        tree: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let locked = running || tree;
+        let card = Card::new(t.list_card_format)
             .icon(Lucide::ListChecks)
             .inline(
                 h_flex()
@@ -248,7 +311,7 @@ impl ListView {
                                 Radio::new("list-format-separator")
                                     .label(t.list_fmt_custom)
                                     .checked(self.use_separator)
-                                    .disabled(running)
+                                    .disabled(locked)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.use_separator = true;
                                         cx.notify();
@@ -258,20 +321,26 @@ impl ListView {
                                 div()
                                     .flex_none()
                                     .w(px(96.))
-                                    .child(Input::new(&self.separator).disabled(running)),
+                                    .when(!self.use_separator, |this| this.opacity(0.5))
+                                    .child(Input::new(&self.separator).disabled(locked)),
                             ),
                     )
                     .child(
                         Radio::new("list-format-lines")
                             .label(t.list_fmt_lines)
                             .checked(!self.use_separator)
-                            .disabled(running)
+                            .disabled(locked)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.use_separator = false;
                                 cx.notify();
                             })),
                     ),
-            )
+            );
+
+        div()
+            .w_full()
+            .when(tree, |this| this.opacity(0.5))
+            .child(card)
             .into_any_element()
     }
 
@@ -301,16 +370,20 @@ impl ListView {
         })
     }
 
-    /// Khung xem trước: văn bản sẽ được chép / ghi ra, đổi định dạng là đổi theo ngay.
+    /// Khung xem trước: văn bản sẽ được chép / ghi ra. Với danh sách tên, đổi định dạng là đổi theo
+    /// ngay; với cây thư mục là văn bản cố định.
     fn preview_card(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
-        let JobPayload::Names(names) = &**self.listing.as_ref()? else {
-            return None;
-        };
-        if names.is_empty() {
+        let listing = self.listing.as_ref()?;
+        if listing.files == 0 {
             return None;
         }
+        let text = match &*listing.payload {
+            JobPayload::Names(names) => self.format(cx).join(names),
+            JobPayload::Tree(tree) => tree.clone(),
+            _ => return None,
+        };
         let theme = cx.theme();
-        let preview = truncate_chars(&self.format(cx).join(names), 800);
+        let preview = truncate_chars(&text, 800);
 
         Some(
             Card::new(t.list_preview)
@@ -321,7 +394,7 @@ impl ListView {
                         .text_color(theme.muted_foreground)
                         .child(fill(
                             t.list_preview_count,
-                            &[("n", names.len().to_string())],
+                            &[("n", listing.files.to_string())],
                         )),
                 )
                 .child(
@@ -361,11 +434,13 @@ impl Render for ListView {
             (job.is_running(), job.status().clone())
         };
 
-        let has_extensions = !self.extensions.read(cx).extensions(cx).is_empty();
-        let separator_empty = self.use_separator && self.separator.read(cx).value().is_empty();
+        let tree = self.mode == ListMode::Tree;
+        let filter_empty = self.extensions.read(cx).filter(cx).is_empty();
+        let separator_empty =
+            !tree && self.use_separator && self.separator.read(cx).value().is_empty();
         let blocker = if self.project_dir.is_none() {
             Some(t.hint_pick_project_dir)
-        } else if !has_extensions {
+        } else if filter_empty {
             Some(t.hint_pick_ext)
         } else if separator_empty {
             Some(t.hint_enter_separator)
@@ -400,7 +475,7 @@ impl Render for ListView {
             .gap(layout::SECTION_GAP)
             .child(self.project_card(t, running, cx))
             .child(self.extensions.clone())
-            .child(self.format_card(t, running, cx))
+            .child(self.format_card(t, running, tree, cx))
             .child(panel)
             .children(self.outcome_note(t, cx))
             .children(self.preview_card(t, cx))
