@@ -1,0 +1,4222 @@
+diff -ruN a/README.md b/README.md
+--- a/README.md	2026-12-11 04:55:24.606585741 +0700
++++ b/README.md	2026-12-13 00:31:24.346032142 +0700
+@@ -44,7 +44,7 @@
+ 
+ | Thư mục | Nội dung |
+ | --- | --- |
+-| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
++| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/transfer`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
+ | `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, Preset, C1 → XMP Mix, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
+ | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
+ 
+@@ -67,6 +67,7 @@
+ | 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
+ | 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục dự án riêng (trước đó dùng chung một ô) | xong |
+ | 2i | NLE Convert (CapCut → FCP7): log từng clip video (timecode, fps, nguồn đọc được hoặc lý do phải dùng mặc định); đối chiếu bộ đọc metadata nhúng với một clip Sony A7C thật (có và không có sidecar) | xong |
++| 2j | Tab Lọc file có thêm chế độ **Lọc & Sao chép** (mặc định; học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, `tools/transfer`): thư mục nguồn, danh sách lọc tuỳ chọn (file `.txt` hoặc thư mục), kiểu khớp (100% cả tên lẫn đuôi / chỉ trùng tên), đuôi file theo hãng (Sony `.arw`, Canon `.cr2` `.cr3`, Fujifilm `.raf`, Nikon `.nef`, Panasonic `.rw2`) cùng ô đuôi khác, Sao chép hoặc Di chuyển, xử lý trùng tên (Ghi đè / Bỏ qua / Đổi tên giữ cả hai), kéo-thả thư mục và `.txt` vào cửa sổ. Khác màn gốc: không có ô thư mục đích, hộp chọn thư mục lưu chỉ hiện khi bấm BẮT ĐẦU. Ba nút lọc RAW cũ giữ nguyên, thành chế độ **Lọc RAW → Selects** (thanh chế độ ở đầu trang) | xong (chờ thử tay trên Windows, xem Bước 2) |
+ | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
+ | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
+ | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
+@@ -113,7 +114,40 @@
+ - **SAO CHÉP vào clipboard**: bấm rồi dán (Ctrl+V) vào Notepad hay Excel. Trên Windows, kiểu "Mỗi file 1 hàng" dán ra từng
+   hàng (xuống dòng `\r\n`, giống file xuất ra); ba kiểu còn lại dán ra đúng một hàng. Phần chuyển lệnh chép sang clipboard
+   của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
+-- **Lọc file**: THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
++- **Lọc file → chế độ Lọc & Sao chép** (mặc định; chế độ còn lại chọn ở thanh "Chế độ" đầu trang): chọn thư mục nguồn →
++  (tuỳ chọn) danh sách lọc → tick đuôi file → Sao chép/Di chuyển và cách xử lý trùng tên → **▶ BẮT ĐẦU**. Không có ô thư mục
++  đích: bấm BẮT ĐẦU thì app kiểm tra đầu vào trước (đã đăng nhập, thư mục nguồn có thật, có ít nhất một đuôi file, danh sách
++  có thật và đọc được; file `.txt` rỗng hay không phải văn bản báo lỗi ngay) rồi **mới mở hộp chọn thư mục lưu** (mở sẵn ở
++  nơi lưu lần trước, lần đầu là thư mục chứa thư mục nguồn). Huỷ hộp chọn là dừng im lặng; thư mục lưu trùng thư mục
++  nguồn bị từ chối; thư mục lưu nằm trong thư mục nguồn thì không bị quét lại. Miễn phí (không trừ phí, không ghi log sử
++  dụng), không có nút huỷ giữa chừng. Cụ thể:
++  - Mặc định an toàn: **Sao chép**, **Bỏ qua** khi trùng tên (màn gốc mặc định Ghi đè), khớp 100% cả tên lẫn đuôi, cả sáu
++    đuôi của các hãng được tick, gồm cả thư mục con. File luôn được lưu **phẳng** vào thư mục lưu (không giữ cấu trúc thư
++    mục con). Ô "Đuôi khác" nhận `jpg, .xmp`, `jpg; xmp`, `*.jpg` hay cách nhau bởi khoảng trắng.
++  - Danh sách lọc là file `.txt`/`.csv` (tách theo xuống dòng, dấu phẩy, chấm phẩy, tab; bỏ dấu nháy và đường dẫn nếu dán
++    từ "Copy as path"; tên có khoảng trắng giữ nguyên, chỉ tách theo khoảng trắng khi cả tên chẳng khớp file nào; đọc được
++    BOM và UTF-16; có byte NUL hoặc quá 8 MiB thì báo lỗi) hoặc một **thư mục** (tên mọi file trong đó, kể cả thư mục con,
++    bỏ `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*`). Danh sách không có tên nào là lỗi, không bao giờ hiểu là "không lọc".
++  - Kiểu khớp chỉ có tác dụng khi có danh sách. "Khớp 100%": `DSC0001.ARW` khớp `DSC0001.arw`, không khớp `DSC0001`. "Chỉ
++    trùng tên": mục `DSC0001` hay `DSC0001.JPG` đều khớp `DSC0001.ARW` (và `DSC0001.ARW.cos` của Capture One nếu đã chọn
++    đuôi `.cos`); chỉ coi phần sau dấu chấm cuối là đuôi khi nó dài 1–5 ký tự chữ-số có ít nhất một chữ cái (nên `IMG.0001` không
++    bị cắt thành `IMG`).
++  - Dòng trạng thái ngay dưới nút BẮT ĐẦU cho thấy kết quả (dòng đầu của log: "Đã sao chép N/M file vào: …", cảnh báo hay
++    lỗi) mà không cần cuộn xuống log. Log kể thêm số file bỏ qua / đổi tên / ghi đè / lỗi, từng file đó (tối đa 100 dòng) và
++    các mục trong danh sách không có file (tối đa 20, kèm gợi ý đổi sang "Chỉ trùng tên" nếu đang khớp 100% mà có mục không
++    có đuôi).
++  - An toàn khi chép: chép vào file tạm `.<tên>.peatmp` rồi mới đổi tên (không bao giờ có file dở dang mang tên thật, ghi đè
++    hỏng giữa chừng không làm mất file cũ). Di chuyển = đổi tên; khác ổ đĩa thì chép rồi xoá nguồn (xoá nguồn không được thì
++    báo lỗi nhưng file đã sang đích). File bị Bỏ qua không bao giờ bị xoá khỏi nguồn. Hai file cùng tên ở hai thư mục con
++    trong một lần chạy không ghi đè nhau (Ghi đè tự đổi tên, Bỏ qua bỏ file thứ hai). Tên mới khi giữ cả hai là `tên_1.đuôi`,
++    `tên_2.đuôi`, …. File `._*` do macOS tạo bị bỏ qua.
++  - **Kéo-thả** (thử tay trên Windows, kéo từ Explorer vào cửa sổ): file `.txt` → danh sách lọc; thư mục → thư mục nguồn
++    nếu ô nguồn đang trống, hoặc ô danh sách đã có, hoặc đó chính là thư mục nguồn; ngược lại → danh sách lọc; thả cả thư mục lẫn `.txt` cùng lúc thì xếp lần
++    lượt; thả file loại khác thì bỏ qua và có cảnh báo. Có lớp phủ "Thả … vào đây" khi đang kéo và thông báo nhỏ nói file đã
++    vào ô nào. **Giới hạn:** winit trên Windows không báo vị trí con trỏ lúc thả nên không thể "thả vào ô nào thì vào ô đó",
++    app dùng luật trên. Kéo-thả chỉ nhận khi đã đăng nhập, không đang chạy việc và không có hộp thoại; nếu app chạy với
++    quyền Administrator thì Windows thường chặn kéo-thả từ Explorer (hạn chế UIPI của Windows, không phải lỗi của app).
++- **Lọc file → chế độ Lọc RAW → Selects** (ba nút cũ): THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
+   `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
+   THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi). Cả ba nút
+   chỉ làm việc ở thư mục dự án của tab Lọc file.
+diff -ruN a/crates/peamark-app/src/app/flow_tests/tool_flows.rs b/crates/peamark-app/src/app/flow_tests/tool_flows.rs
+--- a/crates/peamark-app/src/app/flow_tests/tool_flows.rs	2026-12-11 04:55:32.452695415 +0700
++++ b/crates/peamark-app/src/app/flow_tests/tool_flows.rs	2026-12-12 14:16:36.473718005 +0700
+@@ -22,7 +22,7 @@
+ use super::*;
+ use crate::tools::{
+     LogBox, LogKind, fill,
+-    filter::{ExtPick, FilterState, SyncMode},
++    filter::{ExtPick, FilterMode, FilterState, SyncMode},
+     nle::Unsaved as NleUnsaved,
+ };
+ 
+@@ -35,12 +35,12 @@
+     fs::File::create(path).unwrap().set_len(size).unwrap();
+ }
+ 
+-fn write(path: &Path, text: &str) {
++pub(super) fn write(path: &Path, text: &str) {
+     fs::write(path, text).unwrap();
+ }
+ 
+ /// App đã đăng nhập (token `jwt.new`, 12 Gold) và đã tải bảng giá `costs` từ server.
+-fn logged_in(name: &str, costs: Value) -> Harness {
++pub(super) fn logged_in(name: &str, costs: Value) -> Harness {
+     let config = json!({"latest_version": "0.0.1", "notifications": [], "costs": costs}).to_string();
+     let mut h = Harness::new(name, Setup::default(), Script { config, ..Script::default() });
+     h.pump_sync_done();
+@@ -48,11 +48,11 @@
+     h
+ }
+ 
+-fn text(key: &'static str) -> &'static str {
++pub(super) fn text(key: &'static str) -> &'static str {
+     tr(Lang::Vi, key)
+ }
+ 
+-fn dir_text(path: &Path) -> String {
++pub(super) fn dir_text(path: &Path) -> String {
+     path.to_string_lossy().into_owned()
+ }
+ 
+@@ -1146,6 +1146,9 @@
+     h.app.tools.filter.filter_dir = "E:/Luu_tru/Chup_san_pham".into();
+     h.app.tools.filter.list_exts.custom = ".CR3".into();
+     h.app.tools.filter.filter_exts.custom = ".NEF".into();
++    // Thư mục dự án và bộ đuôi file riêng của trang Lọc file nằm ở chế độ Lọc RAW → Selects (chế độ Lọc & Sao chép có
++    // thư mục nguồn và bộ đuôi theo hãng máy ảnh riêng, xem các test `transfer_*`).
++    h.app.tools.filter.mode = FilterMode::Selects;
+     let pages = [
+         (Page::BuildList, "D:/Khach/Dam_cuoi_Lan", "E:/Luu_tru/Chup_san_pham", ".CR3", ".NEF"),
+         (Page::Filter, "E:/Luu_tru/Chup_san_pham", "D:/Khach/Dam_cuoi_Lan", ".NEF", ".CR3"),
+@@ -1259,6 +1262,7 @@
+     );
+ 
+     h.app.page = Page::Filter;
++    h.app.tools.filter.mode = FilterMode::Selects; // chế độ Lọc & Sao chép có nút 📁 riêng cho thư mục nguồn
+     h.render(3);
+     h.picks.lock().unwrap().folders.push_back(Some(for_filter.path().to_path_buf()));
+     h.click_label("📁");
+diff -ruN a/crates/peamark-app/src/app/flow_tests/transfer_flows.rs b/crates/peamark-app/src/app/flow_tests/transfer_flows.rs
+--- a/crates/peamark-app/src/app/flow_tests/transfer_flows.rs	1970-01-01 08:00:00.000000000 +0800
++++ b/crates/peamark-app/src/app/flow_tests/transfer_flows.rs	2026-12-13 00:34:53.706437075 +0700
+@@ -0,0 +1,1002 @@
++//! Luồng của chế độ Lọc & Sao chép (tab Lọc file): bấm BẮT ĐẦU -> kiểm tra đầu vào -> hộp chọn thư mục lưu -> việc nền ->
++//! log và thanh tiến trình. Hộp chọn thư mục/file là bản giả của `Harness` (xếp hàng câu trả lời, ghi lại các lần gọi);
++//! thư mục nguồn, thư mục lưu và file danh sách là thư mục thật trong thư mục tạm.
++
++use std::{
++    fs,
++    path::{Path, PathBuf},
++};
++
++use peamark_core::tools::transfer::{Action, MatchMode, OnConflict};
++
++use super::{
++    tool_flows::{dir_text, logged_in, text, write},
++    *,
++};
++use crate::tools::{LogKind, fill, filter::FilterMode};
++
++// ----- Công cụ phụ -----------------------------------------------------------------------------------------------
++
++/// Thẻ nhớ giả: thư mục nguồn `src` có đủ đuôi của sáu hãng, một file `.DNG` và `notes.txt` (không có trong sáu đuôi mặc
++/// định), cùng thư mục con `sub`. Thư mục lưu `out` chưa tồn tại.
++struct Card {
++    root: tempfile::TempDir,
++}
++
++impl Card {
++    fn new() -> Card {
++        let card = Card { root: tempfile::tempdir().unwrap() };
++        for (name, body) in [
++            ("DSC0001.ARW", "arw1"),
++            ("DSC0002.ARW", "arw2"),
++            ("DSC0003.CR3", "cr3-3"),
++            ("IMG_0100.CR2", "cr2-100"),
++            ("DSC0004.NEF", "nef4"),
++            ("DSC0005.RAF", "raf5"),
++            ("DSC0006.RW2", "rw26"),
++            ("DSC0007.DNG", "dng7"),
++            ("notes.txt", "ghi chu"),
++            ("sub/DSC0008.ARW", "arw8"),
++            ("sub/DSC0001.JPG", "jpg1"),
++        ] {
++            let path = card.src().join(name);
++            fs::create_dir_all(path.parent().unwrap()).unwrap();
++            write(&path, body);
++        }
++        card
++    }
++
++    fn src(&self) -> PathBuf {
++        self.root.path().join("src")
++    }
++
++    fn out(&self) -> PathBuf {
++        self.root.path().join("out")
++    }
++
++    /// File danh sách `name` (ghi `body`) nằm ngoài thư mục nguồn.
++    fn list(&self, name: &str, body: &str) -> PathBuf {
++        let path = self.root.path().join(name);
++        write(&path, body);
++        path
++    }
++}
++
++/// Tên các file nằm thẳng trong `dir` (không đi vào thư mục con), theo thứ tự chữ.
++fn names(dir: &Path) -> Vec<String> {
++    let mut names: Vec<String> = fs::read_dir(dir)
++        .unwrap()
++        .map(|entry| entry.unwrap())
++        .filter(|entry| entry.path().is_file())
++        .map(|entry| entry.file_name().to_string_lossy().into_owned())
++        .collect();
++    names.sort();
++    names
++}
++
++/// App đã đăng nhập, mở sẵn tab Lọc file (chế độ Lọc & Sao chép), ô nguồn trỏ vào thẻ nhớ. Bảng giá `tools` là 3 để kiểm
++/// chứng tab vẫn miễn phí.
++fn ready(name: &str) -> (Harness, Card) {
++    let mut h = logged_in(name, json!({"tools": 3}));
++    let card = Card::new();
++    h.app.page = Page::Filter;
++    h.app.tools.filter.transfer.source = dir_text(&card.src());
++    (h, card)
++}
++
++/// Bấm BẮT ĐẦU với hộp chọn thư mục lưu trả về `dest`, chờ việc nền xong.
++fn start(h: &mut Harness, dest: &Path) {
++    h.picks.lock().unwrap().folders.push_back(Some(dest.to_path_buf()));
++    h.app.click_transfer_start();
++    h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
++}
++
++/// Chọn đúng các đuôi `ticked` (theo thứ tự ARW, CR2, CR3, RAF, NEF, RW2) và đuôi nhập tay `custom`.
++fn pick_exts(h: &mut Harness, ticked: [bool; 6], custom: &str) {
++    let st = &mut h.app.tools.filter.transfer;
++    st.ticks = ticked;
++    st.custom_exts = custom.into();
++}
++
++fn log(h: &Harness) -> String {
++    h.app.tools.filter.log.text()
++}
++
++fn folder_calls(h: &Harness) -> Vec<(String, String)> {
++    h.picks.lock().unwrap().folder_calls.clone()
++}
++
++/// Dòng kết quả đầu tiên của một lần chạy thành công.
++fn head(key: &'static str, done: usize, total: usize, dest: &Path) -> String {
++    fill(text(key), &[("done", &done.to_string()), ("total", &total.to_string()), ("dest", &dir_text(dest))])
++}
++
++/// Mọi file của `Card::new` mà sáu đuôi mặc định quét tới (kể cả `sub/DSC0008.ARW`), không có `.DNG`, `.JPG`, `.txt`.
++const ALL_BRAND_FILES: [&str; 8] = [
++    "DSC0001.ARW",
++    "DSC0002.ARW",
++    "DSC0003.CR3",
++    "DSC0004.NEF",
++    "DSC0005.RAF",
++    "DSC0006.RW2",
++    "DSC0008.ARW",
++    "IMG_0100.CR2",
++];
++
++fn no_charges(h: &mut Harness) {
++    h.settle(100);
++    assert!(h.server.requests_to("/deduct_balance.php").is_empty(), "tab Lọc file miễn phí: không trừ phí");
++    assert!(h.server.requests_to("/log_usage.php").is_empty(), "tab Lọc file miễn phí: không ghi log sử dụng");
++    assert_eq!(h.app.session.account().gold, 12);
++}
++
++// ----- Trạng thái ban đầu và giao diện ---------------------------------------------------------------------------
++
++#[test]
++fn transfer_is_the_default_mode_with_safe_defaults_and_no_destination_field() {
++    let mut h = logged_in("tr_defaults", json!({"tools": 3}));
++    let st = &h.app.tools.filter;
++    assert_eq!(st.mode, FilterMode::Transfer);
++    let tr_st = &st.transfer;
++    assert!(tr_st.source.is_empty() && tr_st.list.is_empty() && tr_st.custom_exts.is_empty());
++    assert_eq!(tr_st.match_mode, MatchMode::Exact, "mặc định khớp 100% cả tên lẫn đuôi");
++    assert_eq!((tr_st.action, tr_st.on_conflict), (Action::Copy, OnConflict::Skip), "mặc định an toàn: chép, bỏ qua");
++    assert_eq!(tr_st.ticks, [true; 6]);
++    assert!(tr_st.recursive);
++    assert_eq!(tr_st.exts(), [".ARW", ".CR2", ".CR3", ".RAF", ".NEF", ".RW2"]);
++
++    h.app.page = Page::Filter;
++    let shown = h.render(3);
++    // Không có ô thư mục lưu: chỉ hai nút 📁 (thư mục nguồn và thư mục làm danh sách lọc), nơi lưu chỉ được hỏi khi bấm
++    // BẮT ĐẦU nên trang cũng không mở hộp chọn nào.
++    let out = h.frame();
++    let folder_buttons = painted_text(&out).lines().filter(|line| *line == "📁").count();
++    out.drop_without_applying_deltas();
++    assert_eq!(folder_buttons, 2, "chỉ ô nguồn và ô danh sách có nút chọn thư mục:\n{shown}");
++    assert_has(&shown, text("lbl_tr_dest_note"), "ghi chú nơi lưu");
++    assert!(h.picks.lock().unwrap().folder_calls.is_empty() && h.picks.lock().unwrap().file_calls.is_empty());
++    // Tên hãng đi kèm đuôi file; đuôi hiện bằng chữ thường như màn của RAW Preset Toolkit.
++    for (ext, brand) in [
++        (".arw", "Sony"),
++        (".cr2", "Canon"),
++        (".cr3", "Canon"),
++        (".raf", "Fujifilm"),
++        (".nef", "Nikon"),
++        (".rw2", "Panasonic"),
++    ] {
++        assert_has(&shown, ext, "đuôi file theo hãng");
++        assert_has(&shown, brand, "tên hãng");
++    }
++    // Ô danh sách lọc để trống thì kiểu khớp mờ đi nhưng vẫn hiện.
++    assert_has(&shown, text("opt_tr_match_exact"), "kiểu khớp 100%");
++    assert_has(&shown, text("opt_tr_match_name"), "kiểu khớp chỉ tên");
++}
++
++#[test]
++fn transfer_mode_bar_switches_modes_clears_the_log_and_locks_while_busy() {
++    let (mut h, _card) = ready("tr_mode_bar");
++    h.app.tools.filter.log.write(LogKind::Plain, "cũ", true);
++
++    // Bấm "Lọc RAW → Selects" trên thanh chế độ: đổi chế độ, log bắt đầu lại từ trống, trang hiện phần của chế độ đó.
++    h.render(3);
++    h.click_label(text("mode_filter_selects"));
++    assert_eq!(h.app.tools.filter.mode, FilterMode::Selects);
++    assert!(h.app.tools.filter.log.is_empty());
++    let shown = h.render(3);
++    assert_has(&shown, text("btn_sync_folder"), "nút của chế độ Selects");
++    assert_lacks(&shown, text("btn_tr_start"), "nút của chế độ kia");
++
++    // Quay lại.
++    h.click_label(text("mode_filter_transfer"));
++    assert_eq!(h.app.tools.filter.mode, FilterMode::Transfer);
++    assert_has(&h.render(3), text("btn_tr_start"), "nút BẮT ĐẦU");
++
++    // Đang chạy việc thì thanh chế độ bị khoá: bấm cũng không đổi.
++    h.app.tools.filter.busy = true;
++    h.render(3);
++    h.click_label(text("mode_filter_selects"));
++    assert_eq!(h.app.tools.filter.mode, FilterMode::Transfer);
++}
++
++#[test]
++fn transfer_start_button_and_browse_buttons_work_from_the_page() {
++    let (mut h, card) = ready("tr_buttons");
++    pick_exts(&mut h, [false, false, false, true, false, false], ""); // chỉ .raf
++
++    // Nút 📁 đầu tiên là của ô thư mục nguồn: hộp chọn mở sẵn ở ô nguồn hiện có, kết quả điền vào ô nguồn.
++    let other = tempfile::tempdir().unwrap();
++    h.render(3);
++    h.picks.lock().unwrap().folders.push_back(Some(other.path().to_path_buf()));
++    h.click_label("📁");
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(other.path()));
++    assert_eq!(folder_calls(&h), [(text("title_pick_dir").to_string(), dir_text(&card.src()))]);
++    h.app.tools.filter.transfer.source = dir_text(&card.src());
++
++    // Nút 📄 chọn file .txt làm danh sách (hộp mở file có bộ lọc .txt), nút × bỏ danh sách.
++    let list = card.list("khach.txt", "DSC0005.RAF\n");
++    h.picks.lock().unwrap().files.push_back(Some(list.clone()));
++    h.click_label("📄");
++    assert_eq!(h.app.tools.filter.transfer.list, dir_text(&list));
++    {
++        let picks = h.picks.lock().unwrap();
++        assert_eq!(picks.file_calls.len(), 1);
++        assert_eq!(picks.file_calls[0].title.as_deref(), Some(text("title_pick_txt")));
++        assert_eq!(picks.file_calls[0].types[0], (text("lbl_text_files").to_string(), vec!["txt".to_string()]));
++    }
++    h.render(3);
++    h.click_label("×");
++    assert!(h.app.tools.filter.transfer.list.is_empty());
++
++    // Danh sách là thư mục: hộp chọn có tiêu đề riêng và mở sẵn ở thư mục nguồn khi danh sách chưa phải thư mục.
++    h.app.browse_dir(BrowseTarget::TransferListDir);
++    assert_eq!(folder_calls(&h).last().unwrap(), &(text("title_tr_pick_list_dir").to_string(), dir_text(&card.src())));
++    assert!(h.app.tools.filter.transfer.list.is_empty(), "huỷ hộp chọn thì giữ nguyên");
++
++    // Nút BẮT ĐẦU: hỏi nơi lưu rồi chạy.
++    h.render(3);
++    h.picks.lock().unwrap().folders.push_back(Some(card.out()));
++    h.click_label(text("btn_tr_start"));
++    assert_eq!(folder_calls(&h).last().unwrap().0, text("title_tr_pick_dest"));
++    h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
++    assert_eq!(names(&card.out()), ["DSC0005.RAF"]);
++    assert_eq!(log(&h).lines().next(), Some(head("msg_tr_done_copy", 1, 1, &card.out()).as_str()));
++}
++
++// ----- Kiểm tra đầu vào và hộp chọn thư mục lưu ------------------------------------------------------------------
++
++#[test]
++fn transfer_start_validates_inputs_before_asking_where_to_save() {
++    let (mut h, card) = ready("tr_validate");
++    let missing = dir_text(&card.root.path().join("khong_co"));
++
++    // Thư mục nguồn trống, không có thật, hoặc là một file.
++    let a_file = dir_text(&card.src().join("notes.txt"));
++    for source in ["", "   ", missing.as_str(), a_file.as_str()] {
++        h.app.tools.filter.transfer.source = source.into();
++        h.app.click_transfer_start();
++        assert_eq!(log(&h), text("msg_invalid_dir"), "nguồn {source:?}");
++        assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Error);
++        assert!(!h.app.tools.filter.busy);
++    }
++    h.app.tools.filter.transfer.source = format!("\"{}\"", dir_text(&card.src())); // dán từ "Copy as path": có dấu nháy
++    h.app.tools.filter.transfer.ticks = [false; 6];
++
++    // Không đuôi nào được chọn (không tick, không nhập tay).
++    h.app.tools.filter.log.clear();
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), text("msg_no_ext"));
++    h.app.tools.filter.transfer.custom_exts = " , ; ".into();
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), text("msg_no_ext"), "chỉ có dấu phân cách thì vẫn là không có đuôi");
++    h.app.tools.filter.transfer.ticks = [true; 6];
++
++    // Danh sách lọc không có thật.
++    let missing_list = dir_text(&card.root.path().join("khong_co.txt"));
++    h.app.tools.filter.transfer.list = missing_list.clone();
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), fill(text("msg_tr_list_missing"), &[("path", &missing_list)]));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Error);
++
++    // Lỗi nào cũng dừng trước khi hỏi nơi lưu và trước khi khoá nút.
++    assert!(folder_calls(&h).is_empty(), "chưa đủ điều kiện thì chưa hỏi nơi lưu");
++    assert!(!h.app.tools.filter.busy && h.app.tools.filter.progress.is_none());
++    assert!(!card.out().exists());
++    no_charges(&mut h);
++}
++
++#[test]
++fn transfer_unreadable_list_files_are_reported_before_the_save_dialog() {
++    let (mut h, card) = ready("tr_bad_list_file");
++    let empty = card.list("rong.txt", "  \n\n\t\n");
++    let binary = card.root.path().join("anh.bin");
++    fs::write(&binary, b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01").unwrap();
++
++    // File .txt không có tên nào: báo lỗi, không bao giờ hiểu là "không lọc" (sẽ chép cả thẻ nhớ).
++    h.app.tools.filter.transfer.list = dir_text(&empty);
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), text("msg_tr_list_empty"));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Error);
++
++    // File nhị phân (không phải văn bản).
++    h.app.tools.filter.transfer.list = dir_text(&binary);
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), text("msg_tr_list_not_text"));
++
++    assert!(folder_calls(&h).is_empty(), "lỗi file danh sách phải báo trước khi hỏi nơi lưu");
++    assert!(!h.app.tools.filter.busy && !card.out().exists());
++}
++
++#[test]
++fn transfer_asks_for_the_destination_only_on_start_and_cancel_stops_silently() {
++    let (mut h, card) = ready("tr_dest_dialog");
++
++    // Vẽ trang rồi gõ vào ô: chưa hề hỏi nơi lưu.
++    h.render(3);
++    assert!(folder_calls(&h).is_empty());
++
++    // Huỷ hộp chọn thư mục lưu: dừng im lặng, không khoá nút, không log, không tạo gì.
++    h.app.click_transfer_start();
++    assert_eq!(
++        folder_calls(&h),
++        [(text("title_tr_pick_dest").to_string(), dir_text(card.root.path()))],
++        "hộp mở sẵn ở thư mục chứa thư mục nguồn khi chưa có nơi lưu lần trước"
++    );
++    assert!(!h.app.tools.filter.busy && h.app.tools.filter.log.is_empty() && h.app.tools.filter.progress.is_none());
++    assert!(h.app.tools.filter.transfer.last_dest.is_empty());
++    assert!(!card.out().exists());
++
++    // Chọn nơi lưu: chạy, và lần sau hộp chọn mở sẵn ở nơi vừa lưu.
++    start(&mut h, &card.out());
++    assert_eq!(names(&card.out()), ALL_BRAND_FILES);
++    assert_eq!(h.app.tools.filter.transfer.last_dest, dir_text(&card.out()));
++    h.app.click_transfer_start(); // hộp chọn bị huỷ lần nữa
++    assert_eq!(folder_calls(&h)[2], (text("title_tr_pick_dest").to_string(), dir_text(&card.out())));
++    no_charges(&mut h);
++}
++
++#[test]
++fn transfer_stale_validation_errors_are_cleared_once_the_inputs_are_valid() {
++    let (mut h, card) = ready("tr_stale_error");
++    pick_exts(&mut h, [false; 6], "");
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), text("msg_no_ext"));
++
++    // Đã sửa đầu vào: lần bấm tiếp theo gỡ lỗi cũ khỏi màn hình dù hộp chọn thư mục lưu bị huỷ.
++    pick_exts(&mut h, [true; 6], "");
++    h.app.click_transfer_start();
++    assert!(h.app.tools.filter.log.is_empty(), "lỗi cũ không còn đúng thì không để lại: {}", log(&h));
++    assert_eq!(folder_calls(&h).len(), 1);
++
++    // Kết quả của một lần chạy trước thì giữ nguyên khi huỷ hộp chọn ở lần bấm sau.
++    start(&mut h, &card.out());
++    let before = log(&h);
++    assert!(!before.is_empty());
++    h.app.click_transfer_start();
++    assert_eq!(log(&h), before);
++}
++
++#[test]
++fn transfer_refuses_the_source_folder_as_the_destination() {
++    let (mut h, card) = ready("tr_same_dir");
++    for picked in [card.src(), PathBuf::from(format!("{}{}", dir_text(&card.src()), std::path::MAIN_SEPARATOR))] {
++        h.app.tools.filter.log.clear();
++        start(&mut h, &picked);
++        assert_eq!(log(&h), text("msg_tr_same_dir"));
++        assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Error);
++        assert!(!h.app.tools.filter.busy && h.app.tools.filter.progress.is_none());
++    }
++    assert_eq!(names(&card.src()).len(), 9, "không file nào bị đụng tới (9 file ở thư mục gốc của thẻ)");
++    assert!(h.app.tools.filter.transfer.last_dest.is_empty(), "nơi lưu bị từ chối không được nhớ");
++}
++
++#[test]
++fn transfer_guests_are_asked_to_log_in_first() {
++    let mut h = Harness::new("tr_guest", Setup::default(), Script::default());
++    let card = Card::new();
++    h.app.page = Page::Filter;
++    h.app.tools.filter.transfer.source = dir_text(&card.src());
++    h.picks.lock().unwrap().folders.push_back(Some(card.out()));
++
++    h.app.click_transfer_start();
++    assert_eq!(h.app.toast.as_ref().map(|t| t.text.clone()), Some(text("msg_login_req").to_string()));
++    assert!(folder_calls(&h).is_empty() && !h.app.tools.filter.busy && !card.out().exists());
++}
++
++// ----- Lọc theo danh sách ----------------------------------------------------------------------------------------
++
++#[test]
++fn transfer_copies_by_whole_name_with_a_txt_list_and_reports_missing_entries_for_free() {
++    let (mut h, card) = ready("tr_txt_exact");
++    // Danh sách khách gửi: ngăn cách bằng nhiều kiểu, có dấu nháy, có tên không có file, có tên khác chữ hoa/thường.
++    let list = card.list("khach.txt", "\"DSC0001.ARW\", dsc0003.cr3\nIMG_0100.CR2; nope.ARW\nDSC0004\n");
++    h.app.tools.filter.transfer.list = dir_text(&list);
++
++    h.app.click_transfer_start(); // hộp chọn bị huỷ: chưa làm gì
++    assert!(!h.app.tools.filter.busy);
++    h.picks.lock().unwrap().folders.push_back(Some(card.out()));
++    h.app.click_transfer_start();
++    assert!(h.app.tools.filter.busy, "nút phải khoá ngay khi bắt đầu");
++    assert!(h.app.tools.filter.progress.is_some());
++    h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
++
++    // Khớp đủ tên lẫn đuôi (không phân biệt hoa/thường): DSC0004 không có đuôi nên không khớp gì ở chế độ này.
++    assert_eq!(names(&card.out()), ["DSC0001.ARW", "DSC0003.CR3", "IMG_0100.CR2"]);
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001.ARW")).unwrap(), "arw1");
++    assert_eq!(names(&card.src()).len(), 9, "sao chép thì thư mục nguồn nguyên vẹn");
++
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(
++        lines,
++        [
++            head("msg_tr_done_copy", 3, 3, &card.out()),
++            fill(text("msg_tr_missing"), &[("n", "2")]),
++            "   • nope.ARW".to_string(),
++            "   • DSC0004".to_string(),
++            text("msg_tr_hint_name_only").to_string(),
++        ]
++    );
++    let kinds: Vec<LogKind> = h.app.tools.filter.log.lines().iter().map(|l| l.kind).collect();
++    assert_eq!(kinds, [LogKind::Total, LogKind::Warning, LogKind::Plain, LogKind::Plain, LogKind::Hint]);
++
++    // Thanh tiến trình ở lại chút rồi tự ẩn; miễn phí và không ghi log sử dụng dù bảng giá "tools" là 3.
++    h.pump_until("ẩn tiến trình", |a| a.tools.filter.progress.is_none());
++    no_charges(&mut h);
++}
++
++#[test]
++fn transfer_name_only_ignores_the_extension_and_the_case() {
++    let (mut h, card) = ready("tr_txt_name");
++    let list = card.list("khach.txt", "dsc0001\nDSC0003\nIMG_0100.JPG\nbong.cr2\n");
++    h.app.tools.filter.transfer.list = dir_text(&list);
++
++    // Khớp 100%: không mục nào khớp (tên không đuôi, đuôi .JPG) -> cảnh báo, không tạo thư mục lưu, có gợi ý đổi kiểu khớp.
++    start(&mut h, &card.out());
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(lines[0], fill(text("msg_tr_none_matched"), &[("n", "8")]));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Warning);
++    assert_eq!(lines.last().unwrap(), text("msg_tr_hint_name_only"));
++    assert!(!card.out().exists(), "không có file nào để chép thì không tạo thư mục lưu");
++
++    // Chỉ trùng tên: bỏ qua đuôi, cả của danh sách lẫn của file; `bong.cr2` không có file nên vào báo cáo.
++    h.app.tools.filter.transfer.match_mode = MatchMode::NameOnly;
++    start(&mut h, &card.out());
++    assert_eq!(names(&card.out()), ["DSC0001.ARW", "DSC0003.CR3", "IMG_0100.CR2"]);
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(
++        lines,
++        [
++            head("msg_tr_done_copy", 3, 3, &card.out()),
++            fill(text("msg_tr_missing"), &[("n", "1")]),
++            "   • bong.cr2".to_string(),
++        ],
++        "chế độ chỉ trùng tên không hiện gợi ý đổi kiểu khớp"
++    );
++}
++
++#[test]
++fn transfer_accepts_a_folder_as_the_filter_list() {
++    let (mut h, card) = ready("tr_dir_list");
++    // Thư mục ảnh khách đã chọn (JPG), có cả thư mục con: tên file của chúng là danh sách lọc.
++    let picked = card.root.path().join("khach_chon");
++    for name in ["DSC0002.JPG", "DSC0004.JPG", "more/DSC0006.JPG", "more/ghi_chu.txt"] {
++        let path = picked.join(name);
++        fs::create_dir_all(path.parent().unwrap()).unwrap();
++        write(&path, "jpg");
++    }
++    h.app.tools.filter.transfer.list = dir_text(&picked);
++
++    // Khớp 100% thì .JPG không khớp .ARW/.NEF/.RW2.
++    start(&mut h, &card.out());
++    assert_eq!(h.app.tools.filter.log.lines()[0].text, fill(text("msg_tr_none_matched"), &[("n", "8")]));
++    assert!(!card.out().exists());
++
++    // Chỉ trùng tên: lấy đúng RAW của các ảnh khách chọn.
++    h.app.tools.filter.transfer.match_mode = MatchMode::NameOnly;
++    start(&mut h, &card.out());
++    assert_eq!(names(&card.out()), ["DSC0002.ARW", "DSC0004.NEF", "DSC0006.RW2"]);
++    // Mọi file trong thư mục danh sách đều là một mục, kể cả `ghi_chu.txt` không có RAW nào: nó vào báo cáo "không tìm
++    // thấy" chứ không làm hỏng lần chạy.
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(
++        lines,
++        [
++            head("msg_tr_done_copy", 3, 3, &card.out()),
++            fill(text("msg_tr_missing"), &[("n", "1")]),
++            "   • ghi_chu.txt".to_string(),
++        ]
++    );
++
++    // Thư mục không có file nào làm danh sách: lỗi (sau hộp chọn nơi lưu), không chép gì.
++    let nothing = card.root.path().join("trong");
++    fs::create_dir_all(&nothing).unwrap();
++    h.app.tools.filter.transfer.list = dir_text(&nothing);
++    let out2 = card.root.path().join("out2");
++    start(&mut h, &out2);
++    assert_eq!(log(&h), text("msg_tr_list_empty"));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Error);
++    assert!(!out2.exists());
++}
++
++// ----- Không có danh sách: lấy theo đuôi file --------------------------------------------------------------------
++
++#[test]
++fn transfer_without_a_list_takes_every_ticked_and_custom_extension_and_flattens_subfolders() {
++    let (mut h, card) = ready("tr_no_list");
++
++    // Tick hết sáu hãng: mọi RAW, kể cả trong thư mục con, đều vào thẳng thư mục lưu (không giữ cấu trúc thư mục).
++    start(&mut h, &card.out());
++    assert_eq!(names(&card.out()), ALL_BRAND_FILES);
++    assert_eq!(h.app.tools.filter.log.lines()[0].text, head("msg_tr_done_copy", 8, 8, &card.out()));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Total);
++    assert_eq!(h.app.tools.filter.log.lines().len(), 1);
++
++    // Chỉ ARW + đuôi nhập tay (có chấm hoặc không, hoa hay thường, cách nhau bởi dấu phẩy/chấm phẩy), bỏ thư mục con.
++    let out2 = card.root.path().join("out2");
++    pick_exts(&mut h, [true, false, false, false, false, false], "dng, .Jpg;  ");
++    h.app.tools.filter.transfer.recursive = false;
++    start(&mut h, &out2);
++    assert_eq!(
++        names(&out2),
++        ["DSC0001.ARW", "DSC0002.ARW", "DSC0007.DNG"],
++        "không vào thư mục con nên không có .JPG và DSC0008"
++    );
++
++    // Bật lại quét thư mục con: thêm DSC0008.ARW và DSC0001.JPG của thư mục `sub`.
++    let out3 = card.root.path().join("out3");
++    h.app.tools.filter.transfer.recursive = true;
++    start(&mut h, &out3);
++    assert_eq!(names(&out3), ["DSC0001.ARW", "DSC0001.JPG", "DSC0002.ARW", "DSC0007.DNG", "DSC0008.ARW"]);
++    no_charges(&mut h);
++}
++
++#[test]
++fn transfer_nothing_found_warns_and_creates_nothing() {
++    let (mut h, card) = ready("tr_none_found");
++    pick_exts(&mut h, [false; 6], "orf");
++    start(&mut h, &card.out());
++    assert_eq!(log(&h), text("msg_tr_none_scanned"));
++    assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Warning);
++    assert!(!card.out().exists());
++    assert!(h.app.tools.filter.progress.is_none(), "không có việc thì không để lại thanh tiến trình");
++    assert!(!h.app.tools.filter.busy);
++}
++
++// ----- Sao chép / di chuyển và trùng tên -------------------------------------------------------------------------
++
++#[test]
++fn transfer_move_relocates_the_originals() {
++    let (mut h, card) = ready("tr_move");
++    pick_exts(&mut h, [false, false, false, true, true, false], ""); // RAF + NEF
++    h.app.tools.filter.transfer.action = Action::Move;
++
++    start(&mut h, &card.out());
++    assert_eq!(names(&card.out()), ["DSC0004.NEF", "DSC0005.RAF"]);
++    assert_eq!(fs::read_to_string(card.out().join("DSC0005.RAF")).unwrap(), "raf5");
++    assert!(!card.src().join("DSC0004.NEF").exists() && !card.src().join("DSC0005.RAF").exists());
++    assert!(card.src().join("DSC0001.ARW").exists(), "file không được chọn ở nguyên chỗ");
++    assert_eq!(h.app.tools.filter.log.lines()[0].text, head("msg_tr_done_move", 2, 2, &card.out()));
++    assert_eq!(h.app.tools.filter.log.lines().len(), 1);
++}
++
++/// Hai file `DSC0001.ARW` (đã có `OLD` ở đích) và `DSC0002.ARW` (chưa có).
++fn conflict_case(name: &str, action: Action, on_conflict: OnConflict) -> (Harness, Card) {
++    let (mut h, card) = ready(name);
++    pick_exts(&mut h, [true, false, false, false, false, false], "");
++    h.app.tools.filter.transfer.recursive = false;
++    h.app.tools.filter.transfer.action = action;
++    h.app.tools.filter.transfer.on_conflict = on_conflict;
++    fs::create_dir_all(card.out()).unwrap();
++    write(&card.out().join("DSC0001.ARW"), "OLD");
++    start(&mut h, &card.out());
++    (h, card)
++}
++
++#[test]
++fn transfer_conflict_skip_keeps_the_existing_file_and_the_original() {
++    let (h, card) = conflict_case("tr_skip", Action::Copy, OnConflict::Skip);
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001.ARW")).unwrap(), "OLD");
++    assert_eq!(fs::read_to_string(card.out().join("DSC0002.ARW")).unwrap(), "arw2");
++    assert_eq!(names(&card.out()), ["DSC0001.ARW", "DSC0002.ARW"]);
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(
++        lines,
++        [
++            head("msg_tr_done_copy", 1, 2, &card.out()),
++            fill(text("lbl_tr_cnt_skipped"), &[("n", "1")]),
++            fill(text("msg_tr_item_skipped"), &[("name", "DSC0001.ARW")]),
++        ]
++    );
++}
++
++#[test]
++fn transfer_conflict_overwrite_replaces_the_existing_file() {
++    let (h, card) = conflict_case("tr_overwrite", Action::Copy, OnConflict::Overwrite);
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001.ARW")).unwrap(), "arw1");
++    assert_eq!(names(&card.out()), ["DSC0001.ARW", "DSC0002.ARW"], "không để lại file tạm");
++    let lines = h.app.tools.filter.log.lines();
++    assert_eq!(lines[0].text, head("msg_tr_done_copy", 2, 2, &card.out()));
++    assert_eq!(lines[1].text, fill(text("lbl_tr_cnt_overwritten"), &[("n", "1")]));
++    assert_eq!(lines[2].text, fill(text("msg_tr_item_overwritten"), &[("name", "DSC0001.ARW")]));
++    assert_eq!(lines[2].kind, LogKind::Warning, "ghi đè làm mất file cũ nên tô màu cảnh báo");
++    assert_eq!(lines.len(), 3);
++}
++
++#[test]
++fn transfer_conflict_keep_both_saves_under_a_numbered_name() {
++    let (h, card) = conflict_case("tr_keep_both", Action::Copy, OnConflict::KeepBoth);
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001.ARW")).unwrap(), "OLD");
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001_1.ARW")).unwrap(), "arw1");
++    assert_eq!(names(&card.out()), ["DSC0001.ARW", "DSC0001_1.ARW", "DSC0002.ARW"]);
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(
++        lines,
++        [
++            head("msg_tr_done_copy", 2, 2, &card.out()),
++            fill(text("lbl_tr_cnt_renamed"), &[("n", "1")]),
++            fill(text("msg_tr_item_renamed"), &[("name", "DSC0001.ARW"), ("new", "DSC0001_1.ARW")]),
++        ]
++    );
++}
++
++#[test]
++fn transfer_move_with_skip_leaves_the_skipped_originals_in_place() {
++    let (h, card) = conflict_case("tr_move_skip", Action::Move, OnConflict::Skip);
++    assert!(card.src().join("DSC0001.ARW").exists(), "file bị bỏ qua không được xoá khỏi nguồn");
++    assert!(!card.src().join("DSC0002.ARW").exists());
++    assert_eq!(fs::read_to_string(card.out().join("DSC0001.ARW")).unwrap(), "OLD");
++    assert_eq!(h.app.tools.filter.log.lines()[0].text, head("msg_tr_done_move", 1, 2, &card.out()));
++}
++
++#[test]
++fn transfer_a_file_that_cannot_be_written_is_reported_and_the_rest_continue() {
++    let (mut h, card) = ready("tr_failure");
++    pick_exts(&mut h, [true, false, false, false, false, false], "");
++    h.app.tools.filter.transfer.recursive = false;
++    h.app.tools.filter.transfer.on_conflict = OnConflict::Overwrite;
++    // Ở đích, tên `DSC0001.ARW` đang bị một THƯ MỤC chiếm: không ghi đè được.
++    fs::create_dir_all(card.out().join("DSC0001.ARW")).unwrap();
++
++    start(&mut h, &card.out());
++    assert_eq!(fs::read_to_string(card.out().join("DSC0002.ARW")).unwrap(), "arw2", "file sau vẫn được chép");
++    assert!(card.out().join("DSC0001.ARW").is_dir());
++    assert!(card.src().join("DSC0001.ARW").exists());
++    let lines = h.app.tools.filter.log.lines();
++    assert_eq!(lines[0].text, head("msg_tr_done_copy", 1, 2, &card.out()));
++    assert_eq!(lines[0].kind, LogKind::Warning, "có file lỗi thì dòng kết quả là cảnh báo");
++    assert_eq!(lines[1].text, fill(text("lbl_tr_cnt_failed"), &[("n", "1")]));
++    assert!(lines[2].text.starts_with("❌ DSC0001.ARW: "), "dòng lỗi nêu tên file: {}", lines[2].text);
++    assert_eq!(lines[2].kind, LogKind::Error);
++    assert!(!names(&card.out()).iter().any(|n| n.ends_with(".peatmp")), "không để lại file tạm");
++}
++
++#[test]
++fn transfer_destination_inside_the_source_is_not_scanned_again() {
++    let (mut h, card) = ready("tr_dest_inside");
++    let inside = card.src().join("out");
++    start(&mut h, &inside);
++    assert_eq!(names(&inside), ALL_BRAND_FILES);
++
++    // Chạy lần hai vào cùng thư mục (mặc định bỏ qua nếu trùng): chỉ quét lại file nguồn, không quét chính thư mục lưu.
++    start(&mut h, &inside);
++    let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
++    assert_eq!(lines[0], head("msg_tr_done_copy", 0, 8, &inside));
++    assert_eq!(lines[1], fill(text("lbl_tr_cnt_skipped"), &[("n", "8")]));
++    assert_eq!(names(&inside), ALL_BRAND_FILES);
++}
++
++// ----- Tiến trình ------------------------------------------------------------------------------------------------
++
++#[test]
++fn transfer_shows_progress_then_hides_it_and_ignores_a_second_start() {
++    let (mut h, card) = ready("tr_progress");
++    h.picks.lock().unwrap().folders.push_back(Some(card.out()));
++    h.picks.lock().unwrap().folders.push_back(Some(card.root.path().join("out2")));
++
++    h.app.click_transfer_start();
++    assert!(h.app.tools.filter.busy);
++    let progress = h.app.tools.filter.progress.as_ref().expect("thanh tiến trình hiện ngay khi bắt đầu");
++    assert_eq!(progress.text, text("msg_tr_scanning"));
++    assert!(progress.hide_at.is_none());
++
++    // Bấm lần nữa khi đang chạy: bỏ qua, không hỏi nơi lưu lần hai.
++    h.app.click_transfer_start();
++    assert_eq!(folder_calls(&h).len(), 1);
++
++    h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
++    if let Some(p) = h.app.tools.filter.progress.as_ref() {
++        // Còn lại chút ít sau khi xong: đã đầy và có giờ tự ẩn.
++        assert_eq!(p.done, p.total);
++        assert!(p.hide_at.is_some());
++        assert_eq!(p.text, text("msg_done_short"));
++    }
++    h.pump_until("ẩn tiến trình", |a| a.tools.filter.progress.is_none());
++    assert!(!card.root.path().join("out2").exists(), "lần bấm thứ hai không chạy");
++    assert_eq!(names(&card.out()), ALL_BRAND_FILES);
++}
++
++// ----- Kéo-thả ---------------------------------------------------------------------------------------------------
++
++/// Tệp kéo-thả giả: chỉ có đường dẫn, như egui-winit trên máy tính.
++#[derive(Debug)]
++struct FakeDrop(PathBuf);
++
++impl egui::DroppedFile for FakeDrop {
++    fn path(&self) -> &Path {
++        &self.0
++    }
++
++    fn bytes(&self) -> Result<Vec<u8>, String> {
++        fs::read(&self.0).map_err(|e| e.to_string())
++    }
++}
++
++fn drop_input(paths: &[&Path]) -> egui::RawInput {
++    let mut input = raw();
++    input.dropped_files =
++        paths.iter().map(|p| Arc::new(FakeDrop(p.to_path_buf())) as egui::DroppedFileHandle).collect();
++    input
++}
++
++fn hover_input() -> egui::RawInput {
++    let mut input = raw();
++    input.hovered_files = vec![egui::HoveredFile { path: None, mime: String::new() }];
++    input
++}
++
++fn drop_files(h: &mut Harness, paths: &[&Path]) {
++    h.frame_with(drop_input(paths)).drop_without_applying_deltas();
++}
++
++#[test]
++fn transfer_dropped_folders_and_txt_files_fill_the_right_boxes() {
++    let mut h = logged_in("tr_drop", json!({}));
++    let card = Card::new();
++    let list = card.list("khach.txt", "DSC0001.ARW\n");
++    let other = card.root.path().join("khach_chon");
++    fs::create_dir_all(&other).unwrap();
++    h.app.page = Page::Filter;
++
++    // Thư mục đầu tiên -> ô nguồn, và có thông báo cho biết nó đã vào đâu.
++    let src = card.src();
++    drop_files(&mut h, &[&src]);
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(&src));
++    assert!(h.app.tools.filter.transfer.list.is_empty());
++    let toast = h.app.toast.clone().expect("thông báo sau khi thả");
++    assert_eq!(toast.text, fill(text("msg_tr_dropped_source"), &[("path", &dir_text(&src))]));
++    assert!(matches!(toast.kind, ToastKind::Info));
++
++    // File .txt -> ô danh sách.
++    drop_files(&mut h, &[&list]);
++    assert_eq!(h.app.tools.filter.transfer.list, dir_text(&list));
++    assert_eq!(h.app.toast.as_ref().unwrap().text, fill(text("msg_tr_dropped_list"), &[("path", &dir_text(&list))]));
++
++    // Đã có nguồn mà thả thêm một thư mục khác: thành danh sách lọc nếu danh sách đang trống.
++    h.app.tools.filter.transfer.list.clear();
++    drop_files(&mut h, &[&other]);
++    assert_eq!(h.app.tools.filter.transfer.list, dir_text(&other));
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(&src));
++
++    // Thả cả thư mục lẫn .txt cùng lúc vào ô trống: nguồn và danh sách.
++    h.app.tools.filter.transfer.source.clear();
++    h.app.tools.filter.transfer.list.clear();
++    drop_files(&mut h, &[&src, &list]);
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(&src));
++    assert_eq!(h.app.tools.filter.transfer.list, dir_text(&list));
++
++    // Chỉ nhận thư mục và .txt: file khác bị bỏ qua và có cảnh báo, ô giữ nguyên.
++    let jpg = card.src().join("sub").join("DSC0001.JPG");
++    drop_files(&mut h, &[&jpg]);
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(&src));
++    assert_eq!(h.app.tools.filter.transfer.list, dir_text(&list));
++    let toast = h.app.toast.clone().unwrap();
++    assert_eq!(toast.text, fill(text("msg_tr_dropped_ignored"), &[("n", "1")]));
++    assert!(matches!(toast.kind, ToastKind::Warning));
++}
++
++#[test]
++fn transfer_drop_is_ignored_outside_the_transfer_page_and_while_busy_or_logged_out() {
++    let mut h = logged_in("tr_drop_ignored", json!({}));
++    let card = Card::new();
++    let src = card.src();
++
++    // Trang khác, và chế độ Lọc RAW → Selects của cùng trang.
++    h.app.page = Page::Space;
++    drop_files(&mut h, &[&src]);
++    h.app.page = Page::Filter;
++    h.app.tools.filter.mode = FilterMode::Selects;
++    drop_files(&mut h, &[&src]);
++    h.app.tools.filter.mode = FilterMode::Transfer;
++    assert!(h.app.tools.filter.transfer.source.is_empty() && h.app.toast.is_none());
++
++    // Đang chạy việc, hoặc đang có hộp thoại.
++    h.app.tools.filter.busy = true;
++    drop_files(&mut h, &[&src]);
++    h.app.tools.filter.busy = false;
++    h.app.dialog = Some(Dialog::Info { title_key: "dlg_warning", text: "x".into() });
++    drop_files(&mut h, &[&src]);
++    h.app.dialog = None;
++    assert!(h.app.tools.filter.transfer.source.is_empty() && h.app.toast.is_none());
++
++    // Khách chưa đăng nhập.
++    let mut guest = Harness::new("tr_drop_guest", Setup::default(), Script::default());
++    guest.app.page = Page::Filter;
++    drop_files(&mut guest, &[&src]);
++    assert!(guest.app.tools.filter.transfer.source.is_empty());
++
++    // Cuối cùng, đúng chỗ thì nhận.
++    drop_files(&mut h, &[&src]);
++    assert_eq!(h.app.tools.filter.transfer.source, dir_text(&src));
++}
++
++#[test]
++fn transfer_drop_overlay_shows_only_while_hovering_over_an_active_page() {
++    let mut h = logged_in("tr_overlay", json!({}));
++    h.app.page = Page::Filter;
++    let overlay = text("lbl_tr_drop_overlay");
++    let shown_with_hover = |h: &mut Harness| {
++        let out = h.frame_with(hover_input());
++        let shown = painted_text(&out);
++        out.drop_without_applying_deltas();
++        shown.contains(overlay)
++    };
++
++    // Không có file đang kéo qua cửa sổ: không có lớp phủ.
++    assert_lacks(&h.render(3), overlay, "lớp phủ khi không kéo gì");
++    assert!(shown_with_hover(&mut h), "kéo file qua cửa sổ thì hiện lớp phủ");
++
++    // Chỗ không nhận kéo-thả thì không hiện: chế độ kia, trang khác, đang chạy.
++    h.app.tools.filter.mode = FilterMode::Selects;
++    assert!(!shown_with_hover(&mut h));
++    h.app.tools.filter.mode = FilterMode::Transfer;
++    h.app.page = Page::Clean;
++    assert!(!shown_with_hover(&mut h));
++    h.app.page = Page::Filter;
++    h.app.tools.filter.busy = true;
++    assert!(!shown_with_hover(&mut h));
++    h.app.tools.filter.busy = false;
++    assert!(shown_with_hover(&mut h));
++}
++
++// ----- Ngôn ngữ ----------------------------------------------------------------------------------------------------
++
++#[test]
++fn transfer_log_follows_the_ui_language() {
++    let mut h = Harness::new("tr_lang", Setup { lang: Lang::En, ..Setup::default() }, Script::default());
++    h.enter(Scenario::LoggedIn);
++    let card = Card::new();
++    h.app.page = Page::Filter;
++
++    h.app.click_transfer_start(); // chưa chọn thư mục nguồn
++    assert_eq!(log(&h), tr(Lang::En, "msg_invalid_dir"));
++
++    h.app.tools.filter.transfer.source = dir_text(&card.src());
++    h.picks.lock().unwrap().folders.push_back(Some(card.out()));
++    h.app.click_transfer_start();
++    h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
++    assert_eq!(folder_calls(&h)[0].0, tr(Lang::En, "title_tr_pick_dest"));
++    assert_eq!(
++        h.app.tools.filter.log.lines()[0].text,
++        fill(tr(Lang::En, "msg_tr_done_copy"), &[("done", "8"), ("total", "8"), ("dest", &dir_text(&card.out()))])
++    );
++}
++
++// ----- Dòng trạng thái ----------------------------------------------------------------------------------------------
++
++/// Chữ nhìn thấy được của trang ở cửa sổ mặc định, theo thứ tự từ trên xuống: (chữ, khung).
++fn visible_texts(h: &mut Harness) -> Vec<(String, Rect)> {
++    let out = render_at_size(h, 1120.0, 740.0);
++    let mut texts = page_texts(&out);
++    out.drop_without_applying_deltas();
++    texts.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
++    texts
++}
++
++/// Ngay dưới nút BẮT ĐẦU có một dòng trạng thái: nhắc rằng nơi lưu được hỏi sau; rồi là dòng đầu của log (kết quả hay
++/// lỗi) để không phải cuộn xuống log mới biết kết quả.
++#[test]
++fn transfer_status_line_under_the_button_shows_the_first_log_line() {
++    let (mut h, card) = ready("tr_status");
++    let y_of = |texts: &[(String, Rect)], what: &str| -> Vec<f32> {
++        texts.iter().filter(|(t, _)| t == what).map(|(_, r)| r.min.y).collect()
++    };
++    let start_y = |texts: &[(String, Rect)]| y_of(texts, text("btn_tr_start"))[0];
++
++    // Chưa chạy: lời nhắc nơi lưu, ngay dưới các lựa chọn và nút.
++    let texts = visible_texts(&mut h);
++    let note = y_of(&texts, text("lbl_tr_dest_note"));
++    assert_eq!(note.len(), 1);
++    assert!(note[0] > start_y(&texts), "lời nhắc nằm dưới nút BẮT ĐẦU");
++
++    // Lỗi kiểm tra đầu vào hiện ngay dưới nút (và vẫn có trong log bên dưới).
++    pick_exts(&mut h, [false; 6], "");
++    h.app.click_transfer_start();
++    let texts = visible_texts(&mut h);
++    assert!(y_of(&texts, text("lbl_tr_dest_note")).is_empty(), "có kết quả thì không còn lời nhắc");
++    let error = y_of(&texts, text("msg_no_ext"));
++    assert!(!error.is_empty() && error[0] > start_y(&texts), "lỗi nằm dưới nút BẮT ĐẦU: {texts:?}");
++    assert!(error[0] < 700.0, "dòng lỗi phải nhìn thấy mà không cần cuộn");
++
++    // Kết quả của lần chạy xong: dòng đầu của log (có chữ "đã chép") nằm dưới nút, trước log.
++    pick_exts(&mut h, [true; 6], "");
++    start(&mut h, &card.out());
++    h.pump_until("ẩn tiến trình", |a| a.tools.filter.progress.is_none());
++    let done = head("msg_tr_done_copy", 8, 8, &card.out());
++    let texts = visible_texts(&mut h);
++    let found = y_of(&texts, &done);
++    assert!(!found.is_empty() && found[0] > start_y(&texts), "kết quả nằm dưới nút BẮT ĐẦU: {texts:?}");
++    assert!(found[0] < 700.0, "kết quả phải nhìn thấy mà không cần cuộn");
++
++    // Đổi sang chế độ kia rồi quay lại: log trống nên dòng trạng thái lại là lời nhắc.
++    h.app.tools.filter.mode = FilterMode::Selects;
++    h.app.tools.filter.log.clear();
++    h.app.tools.filter.mode = FilterMode::Transfer;
++    assert_eq!(y_of(&visible_texts(&mut h), text("lbl_tr_dest_note")).len(), 1);
++}
++
++// ----- Bố cục -------------------------------------------------------------------------------------------------------
++
++/// Vẽ vài khung hình ở cửa sổ `width` x `height`, trả về khung cuối.
++fn render_at_size(h: &mut Harness, width: f32, height: f32) -> egui::FullOutput {
++    let mut last = None;
++    for _ in 0..3 {
++        let input = egui::RawInput {
++            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(width, height))),
++            ..Default::default()
++        };
++        if let Some(previous) = last.replace(h.frame_with(input)) {
++            previous.drop_without_applying_deltas();
++        }
++    }
++    last.unwrap()
++}
++
++/// Các chữ nhìn thấy được trong vùng nội dung (bên phải thanh bên) cùng khung của chúng. Khung đã cắt theo vùng hiển thị
++/// của lớp vẽ: ô nhập có đường dẫn dài vẽ cả dòng chữ nhưng chỉ phần trong ô là thấy.
++fn page_texts(out: &egui::FullOutput) -> Vec<(String, Rect)> {
++    fn walk(shape: &egui::epaint::Shape, clip: Rect, acc: &mut Vec<(String, Rect)>) {
++        match shape {
++            egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| walk(s, clip, acc)),
++            egui::epaint::Shape::Text(t) if !t.galley.text().trim().is_empty() => {
++                acc.push((t.galley.text().to_string(), shape.visual_bounding_rect().intersect(clip)));
++            }
++            _ => {}
++        }
++    }
++    let mut acc = Vec::new();
++    for clipped in &out.shapes {
++        walk(&clipped.shape, clipped.clip_rect, &mut acc);
++    }
++    acc.into_iter()
++        .filter(|(_, rect)| rect.width() > 0.0 && rect.height() > 0.0 && rect.min.x > SIDEBAR_WIDTH)
++        .collect()
++}
++
++/// Nút BẮT ĐẦU (chế độ Lọc & Sao chép) và ba nút lọc (chế độ Lọc RAW → Selects) nằm trong cửa sổ mặc định (1120x740) ở mọi
++/// ngôn ngữ, và ở mọi cỡ cửa sổ (kể cả nhỏ nhất, 900x620) không có hai chữ nào đè lên nhau hay tràn ra ngoài mép phải.
++#[test]
++fn filter_page_fits_the_default_window_and_never_overlaps_or_overflows() {
++    for lang in Lang::ALL {
++        let mut h =
++            Harness::new(&format!("tr_layout_{}", lang.code()), Setup { lang, ..Setup::default() }, Script::default());
++        h.enter(Scenario::LoggedIn);
++        h.app.page = Page::Filter;
++        h.app.tools.filter.transfer.source = "D:/Khach/Dam_cuoi_Lan_va_Nam/RAW/Day_1".into();
++        h.app.tools.filter.transfer.list = "D:/Khach/Dam_cuoi_Lan_va_Nam/Selects/danh_sach_khach_chon.txt".into();
++        h.app.tools.filter.filter_dir = "D:/Khach/Dam_cuoi_Lan_va_Nam".into();
++
++        for (mode, main_buttons) in [
++            (FilterMode::Transfer, &["btn_tr_start"][..]),
++            (FilterMode::Selects, &["btn_sync_folder", "btn_sync_txt", "btn_sync_img"][..]),
++        ] {
++            h.app.tools.filter.mode = mode;
++            for (width, height) in [(1120.0, 740.0), (900.0, 620.0), (1500.0, 900.0)] {
++                let out = render_at_size(&mut h, width, height);
++                let texts = page_texts(&out);
++                let what = format!("{}/{mode:?}/{width}x{height}", lang.code());
++                // Cửa sổ mặc định và lớn hơn: các nút chính phải hiện ngay, không cần cuộn. Cửa sổ nhỏ nhất thì trang cuộn
++                // như các tab khác nên nút có thể nằm dưới mép dưới.
++                if width >= 1120.0 {
++                    for key in main_buttons {
++                        let label = tr(lang, key);
++                        let button = texts
++                            .iter()
++                            .find(|(t, _)| t.trim_matches('"') == label)
++                            .unwrap_or_else(|| panic!("{what}: không thấy nút {label}"));
++                        assert!(button.1.max.y < height - 20.0, "{what}: nút {label} phải hiện ngay: {:?}", button.1);
++                    }
++                }
++                for (i, (a, ra)) in texts.iter().enumerate() {
++                    assert!(ra.max.x <= width + 0.5, "{what}: {a} tràn ra mép phải: {ra:?}");
++                    for (b, rb) in &texts[i + 1..] {
++                        let overlap = ra.intersect(*rb);
++                        assert!(
++                            overlap.width() < 1.5 || overlap.height() < 1.5,
++                            "{what}: {a} {ra:?} đè lên {b} {rb:?}"
++                        );
++                    }
++                }
++                out.drop_without_applying_deltas();
++            }
++        }
++    }
++}
+diff -ruN a/crates/peamark-app/src/app/flow_tests.rs b/crates/peamark-app/src/app/flow_tests.rs
+--- a/crates/peamark-app/src/app/flow_tests.rs	2026-12-10 18:52:44.220018146 +0700
++++ b/crates/peamark-app/src/app/flow_tests.rs	2026-12-12 19:19:54.212730243 +0700
+@@ -28,6 +28,7 @@
+ use super::*;
+ use crate::{
+     theme,
++    tools::filter::FilterMode,
+     ui::{SIDEBAR_PAD_X, SIDEBAR_WIDTH},
+ };
+ 
+@@ -1241,7 +1242,9 @@
+ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
+     // Hai trang của nhóm file cùng có thư mục dự án và ô đuôi file; phần còn lại chỉ ở đúng một trang: kiểu ngăn cách
+     // và hai nút XUẤT .TXT / SAO CHÉP ở trang Tạo list, ba nút lọc RAW ở trang Lọc file.
+-    const LIST_ONLY: [&str; 8] = [
++    // Không dùng `btn_copy_list`: bản Trung của nó ("复制") nằm sẵn trong nhãn "过滤并复制" và "复制 (Copy)" của chế độ Lọc &
++    // Sao chép.
++    const LIST_ONLY: [&str; 7] = [
+         "f1_title",
+         "lbl_list_format",
+         "opt_list_lines",
+@@ -1249,9 +1252,12 @@
+         "opt_list_semicolon",
+         "opt_list_space",
+         "btn_list",
+-        "btn_copy_list",
+     ];
+     const FILTER_ONLY: [&str; 3] = ["f2_title", "lbl_filter_exts", "btn_sync_folder"];
++    // Phần của chế độ Lọc RAW → Selects (không có ở chế độ Lọc & Sao chép của cùng trang). Không dùng `f2_title`: chữ "Lọc
++    // RAW" của nó nằm sẵn trong nhãn chế độ "Lọc RAW → Selects" của thanh chế độ.
++    const SELECTS_ONLY: [&str; 6] =
++        ["lbl_project_dir", "lbl_custom", "lbl_filter_exts", "btn_sync_folder", "btn_sync_txt", "btn_sync_img"];
+     let (labels, tips): (&[&str], &[&str]) = match page {
+         Page::BuildList => (
+             &[
+@@ -1268,15 +1274,30 @@
+             ],
+             &[],
+         ),
++        // Mặc định là Lọc & Sao chép: thanh chế độ, nguồn, danh sách lọc, kiểu khớp, đuôi file, hành động, trùng tên, nút
++        // BẮT ĐẦU. Chế độ Lọc RAW → Selects (ba nút cũ) có phần kiểm tra riêng ở `check_filter_selects_controls`.
+         Page::Filter => (
+             &[
+-                "lbl_project_dir",
+-                "lbl_custom",
+-                "f2_title",
+-                "lbl_filter_exts",
+-                "btn_sync_folder",
+-                "btn_sync_txt",
+-                "btn_sync_img",
++                "lbl_filter_mode",
++                "mode_filter_transfer",
++                "mode_filter_selects",
++                "lbl_tr_source",
++                "lbl_tr_list",
++                "lbl_tr_match",
++                "opt_tr_match_exact",
++                "opt_tr_match_name",
++                "lbl_tr_exts",
++                "lbl_tr_custom_exts",
++                "chk_tr_recursive",
++                "lbl_tr_action",
++                "opt_tr_copy",
++                "opt_tr_move",
++                "lbl_tr_conflict",
++                "opt_tr_overwrite",
++                "opt_tr_skip",
++                "opt_tr_keep_both",
++                "btn_tr_start",
++                "lbl_tr_dest_note",
+             ],
+             &[],
+         ),
+@@ -1349,12 +1370,13 @@
+     const PRESET_FOREIGN: [&str; 5] =
+         ["lbl_c1x_template", "lbl_c1x_params", "chk_c1x_exposure", "chk_c1x_rotation", "btn_c1x_convert"];
+     const MIX_FOREIGN: [&str; 3] = ["lbl_c1x_mode", "lbl_preset_folder", "btn_convert_lr"];
+-    let foreign: &[&str] = match page {
+-        Page::BuildList => &FILTER_ONLY,
+-        Page::Filter => &LIST_ONLY,
+-        Page::Preset => &PRESET_FOREIGN,
+-        Page::C1Xmp => &MIX_FOREIGN,
+-        _ => &[],
++    let foreign: Vec<&str> = match page {
++        Page::BuildList => FILTER_ONLY.to_vec(),
++        // Lọc file (chế độ mặc định) không có phần của trang Tạo list lẫn phần của chế độ Lọc RAW → Selects.
++        Page::Filter => LIST_ONLY.into_iter().chain(SELECTS_ONLY).collect(),
++        Page::Preset => PRESET_FOREIGN.to_vec(),
++        Page::C1Xmp => MIX_FOREIGN.to_vec(),
++        _ => Vec::new(),
+     };
+     for key in foreign {
+         assert_lacks(text, tr(lang, key), &format!("{key} (phần của trang kia, {what})"));
+@@ -1366,6 +1388,63 @@
+     }
+ }
+ 
++/// Chế độ Lọc RAW → Selects của trang Lọc file: thư mục dự án, bộ đuôi file và ba nút lọc; không có phần của chế độ Lọc &
++/// Sao chép.
++fn check_filter_selects_controls(text: &str, lang: Lang, what: &str) {
++    for key in [
++        "lbl_filter_mode",
++        "mode_filter_transfer",
++        "mode_filter_selects",
++        "lbl_project_dir",
++        "lbl_custom",
++        "f2_title",
++        "lbl_filter_exts",
++        "btn_sync_folder",
++        "btn_sync_txt",
++        "btn_sync_img",
++    ] {
++        assert_has(text, tr(lang, key), &format!("{key} ({what})"));
++    }
++    for key in [
++        "lbl_tr_source",
++        "lbl_tr_list",
++        "lbl_tr_match",
++        "lbl_tr_exts",
++        "lbl_tr_action",
++        "lbl_tr_conflict",
++        "btn_tr_start",
++    ] {
++        assert_lacks(text, tr(lang, key), &format!("{key} (phần của chế độ kia, {what})"));
++    }
++}
++
++/// Chế độ thứ hai của trang Lọc file (Lọc RAW → Selects) vẽ đủ ở mọi giao diện và ngôn ngữ, và nhãn "MIỄN PHÍ" vẫn hiện.
++#[test]
++fn filter_selects_mode_renders_in_every_theme_and_language() {
++    let mut count = 0;
++    let mut missing = std::collections::BTreeSet::new();
++    for theme in [Theme::Dark, Theme::Light] {
++        for lang in Lang::ALL {
++            let name = format!("render-selects-{theme:?}-{}", lang.code());
++            let mut h = Harness::new(&name, Setup { lang, theme, ..Setup::default() }, Script::default());
++            h.enter(Scenario::LoggedIn);
++            h.app.page = Page::Filter;
++            h.app.tools.filter.mode = FilterMode::Selects;
++            let text = h.render(3);
++            let what = format!("{theme:?}/{}/Filter/Selects", lang.code());
++            assert_lacks(&text, "Double use of", &format!("cảnh báo trùng Id ({what})"));
++            assert_lacks(&text, "First use of", &format!("cảnh báo trùng Id ({what})"));
++            assert_has(&text, tr(lang, Page::Filter.title_key()), &format!("tiêu đề ({what})"));
++            assert_has(&text, tr(lang, "lbl_free"), &format!("nhãn miễn phí ({what})"));
++            check_filter_selects_controls(&text, lang, &what);
++            missing.extend(missing_glyphs(&h.ctx, &text));
++            count += 1;
++        }
++    }
++    assert_eq!(count, 2 * 3);
++    assert!(missing.is_empty(), "các ký tự không có glyph trong font đã cài: {missing:?}");
++}
++
+ #[test]
+ fn login_form_shows_all_its_controls_for_guests() {
+     let mut h = Harness::new("login_form", Setup::default(), Script::default());
+@@ -1413,3 +1492,4 @@
+ }
+ 
+ mod tool_flows;
++mod transfer_flows;
+diff -ruN a/crates/peamark-app/src/app/tool_ctl.rs b/crates/peamark-app/src/app/tool_ctl.rs
+--- a/crates/peamark-app/src/app/tool_ctl.rs	2026-12-11 04:55:32.464695415 +0700
++++ b/crates/peamark-app/src/app/tool_ctl.rs	2026-12-13 00:34:53.705771597 +0700
+@@ -17,16 +17,19 @@
+         nle::{self as nle_core, NleApp, NleMode, capcut, save as nle_save},
+         pathutil, pytext,
+         space::{self as space_core, SpaceScan},
++        transfer as transfer_core,
+     },
+ };
+ 
+-use super::{ConfirmAction, Dialog, PeaMarkApp, ToastKind};
++use super::{ConfirmAction, Dialog, Page, PeaMarkApp, ToastKind};
+ use crate::{
+     platform::FileType,
+     tools::{
+-        Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, existing_dir, fill,
++        Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, clean_path_text,
++        existing_dir, fill,
+         filter::{
+-            self as filter_tool, BuildJob, ListTarget, MoveJob, PendingMove, PrepareJob, Progress, Start, SyncMode,
++            self as filter_tool, BuildJob, Dropped, FilterMode, ListTarget, MoveJob, PendingMove, PrepareJob, Progress,
++            Start, SyncMode, TransferJob,
+         },
+         nle::{self as nle_tool, Unsaved as NleUnsaved},
+         path_is, preset as preset_tool, space as space_tool,
+@@ -45,6 +48,12 @@
+     BuildList,
+     /// Thư mục dự án của tab Lọc file (`FilterState::filter_dir`).
+     Filter,
++    /// Thư mục nguồn của chế độ Lọc & Sao chép (`TransferState::source`).
++    TransferSource,
++    /// Danh sách lọc là một thư mục (`TransferState::list`).
++    TransferListDir,
++    /// Danh sách lọc là một file .txt (`TransferState::list`).
++    TransferListFile,
+     /// Thư mục nguồn của tab Preset (cả ba chế độ).
+     PresetFolder,
+     /// Thư mục chứa file `.cos` của tab C1 → XMP Mix.
+@@ -67,16 +76,24 @@
+ 
+     /// Nút 📁 của một ô đường dẫn: `askdirectory()` rồi `normpath` (huỷ thì giữ nguyên).
+     pub(crate) fn browse_dir(&mut self, target: BrowseTarget) {
+-        let start = match target {
+-            BrowseTarget::Space(i) => self.tools.space.dirs.get(i).cloned().unwrap_or_default(),
+-            BrowseTarget::Clean => self.tools.clean.dir.clone(),
+-            BrowseTarget::BuildList => self.tools.filter.list_dir.clone(),
+-            BrowseTarget::Filter => self.tools.filter.filter_dir.clone(),
+-            BrowseTarget::PresetFolder => self.tools.preset.folder.clone(),
+-            BrowseTarget::C1xFolder => self.tools.c1x.folder.clone(),
+-            BrowseTarget::C1xTemplate => return,
++        let transfer = &self.tools.filter.transfer;
++        let (title_key, start) = match target {
++            BrowseTarget::Space(i) => ("title_pick_dir", self.tools.space.dirs.get(i).cloned().unwrap_or_default()),
++            BrowseTarget::Clean => ("title_pick_dir", self.tools.clean.dir.clone()),
++            BrowseTarget::BuildList => ("title_pick_dir", self.tools.filter.list_dir.clone()),
++            BrowseTarget::Filter => ("title_pick_dir", self.tools.filter.filter_dir.clone()),
++            BrowseTarget::TransferSource => ("title_pick_dir", clean_path_text(&transfer.source).to_string()),
++            // Đang là thư mục thì mở sẵn ở đó, không thì mở ở thư mục nguồn.
++            BrowseTarget::TransferListDir => {
++                let list = clean_path_text(&transfer.list);
++                let start = if Path::new(list).is_dir() { list } else { clean_path_text(&transfer.source) };
++                ("title_tr_pick_list_dir", start.to_string())
++            }
++            BrowseTarget::PresetFolder => ("title_pick_dir", self.tools.preset.folder.clone()),
++            BrowseTarget::C1xFolder => ("title_pick_dir", self.tools.c1x.folder.clone()),
++            BrowseTarget::C1xTemplate | BrowseTarget::TransferListFile => return,
+         };
+-        let Some(picked) = (self.hooks.pick_folder)(tr(self.lang(), "title_pick_dir"), &start) else {
++        let Some(picked) = (self.hooks.pick_folder)(tr(self.lang(), title_key), &start) else {
+             return;
+         };
+         let text = pathutil::normpath(&picked).to_string_lossy().into_owned();
+@@ -89,14 +106,16 @@
+             BrowseTarget::Clean => self.tools.clean.dir = text,
+             BrowseTarget::BuildList => self.tools.filter.list_dir = text,
+             BrowseTarget::Filter => self.tools.filter.filter_dir = text,
++            BrowseTarget::TransferSource => self.tools.filter.transfer.source = text,
++            BrowseTarget::TransferListDir => self.tools.filter.transfer.list = text,
+             BrowseTarget::PresetFolder => self.tools.preset.folder = text,
+             BrowseTarget::C1xFolder => self.tools.c1x.folder = text,
+-            BrowseTarget::C1xTemplate => {}
++            BrowseTarget::C1xTemplate | BrowseTarget::TransferListFile => {}
+         }
+     }
+ 
+-    /// Nút 📁 của ô file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên). Chỉ còn ô file XMP mẫu
+-    /// của tab C1 → XMP Mix; mọi ô khác là ô thư mục.
++    /// Nút chọn file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên). Dùng cho ô file XMP mẫu của
++    /// tab C1 → XMP Mix và nút 📄 (danh sách lọc là file .txt) của chế độ Lọc & Sao chép; mọi ô khác là ô thư mục.
+     pub(crate) fn browse_file(&mut self, target: BrowseTarget) {
+         let lang = self.lang();
+         let all_files: FileType<'_> = (tr(lang, "lbl_all_files"), &["*"]);
+@@ -105,14 +124,20 @@
+                 let types = [(tr(lang, "lbl_xmp_files"), &["xmp"][..]), all_files];
+                 (self.hooks.pick_file)(None, None, &types)
+             }
++            BrowseTarget::TransferListFile => {
++                let types = [(tr(lang, "lbl_text_files"), &["txt"][..]), all_files];
++                (self.hooks.pick_file)(Some(tr(lang, "title_pick_txt")), None, &types)
++            }
+             _ => return,
+         };
+         let Some(picked) = picked else {
+             return;
+         };
+         let text = pathutil::normpath(&picked).to_string_lossy().into_owned();
+-        if target == BrowseTarget::C1xTemplate {
+-            self.tools.c1x.template = text;
++        match target {
++            BrowseTarget::C1xTemplate => self.tools.c1x.template = text,
++            BrowseTarget::TransferListFile => self.tools.filter.transfer.list = text,
++            _ => {}
+         }
+     }
+ 
+@@ -325,6 +350,129 @@
+         self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::prepare(out, job));
+     }
+ 
++    /// Nút BẮT ĐẦU của chế độ Lọc & Sao chép: miễn phí và không ghi log sử dụng.
++    ///
++    /// Kiểm tra đầu vào trước, theo thứ tự thư mục nguồn -> đuôi file -> danh sách lọc (lỗi ghi vào log của tab, như ba
++    /// nút lọc RAW), rồi MỚI mở hộp chọn thư mục lưu: giao diện không có ô thư mục đích. Huỷ hộp chọn thì dừng im lặng,
++    /// chưa quét và chưa tạo gì. Thư mục lưu trùng thư mục nguồn thì báo lỗi (chép một file lên chính nó là vô nghĩa).
++    /// Từ đó mọi thứ chạy trên luồng nền (`filter_tool::transfer`) và không hỏi gì thêm: người dùng đã chọn rõ nơi lưu,
++    /// hành động và cách xử lý trùng tên.
++    pub(crate) fn click_transfer_start(&mut self) {
++        if self.tools.filter.busy || !self.guard_tool_run() {
++            return;
++        }
++        let lang = self.lang();
++        let st = self.tools.filter.transfer.clone();
++        let fail = |app: &mut PeaMarkApp, text: String| app.tools.filter.log.write(LogKind::Error, &text, true);
++
++        let Some(source) = existing_dir(clean_path_text(&st.source)) else {
++            fail(self, tr(lang, "msg_invalid_dir").to_string());
++            return;
++        };
++        let exts = st.exts();
++        if exts.is_empty() {
++            fail(self, tr(lang, "msg_no_ext").to_string());
++            return;
++        }
++        let list_text = clean_path_text(&st.list);
++        let list = if list_text.is_empty() {
++            None
++        } else {
++            let path = PathBuf::from(list_text);
++            if !path.exists() {
++                fail(self, fill(tr(lang, "msg_tr_list_missing"), &[("path", list_text)]));
++                return;
++            }
++            // File .txt đọc nhanh nên kiểm tra luôn ở đây: file rỗng hay không phải văn bản thì báo trước khi hỏi nơi
++            // lưu. Thư mục có thể rất lớn nên chỉ duyệt ở luồng nền.
++            if path.is_file()
++                && let Err(text) = filter_tool::load_list(lang, &path)
++            {
++                fail(self, text);
++                return;
++            }
++            Some(pathutil::normpath(&path))
++        };
++
++        // Đầu vào đã hợp lệ: lỗi kiểm tra của lần bấm trước còn trên màn hình không còn đúng nữa (kết quả của một lần chạy
++        // trước thì giữ lại, vì người dùng có thể còn muốn xem nếu huỷ hộp chọn bên dưới).
++        if self.tools.filter.log.lines().first().is_some_and(|line| line.kind == LogKind::Error) {
++            self.tools.filter.log.clear();
++        }
++
++        // Hộp chọn thư mục lưu mở sẵn ở nơi lưu lần trước, không có thì ở thư mục chứa thư mục nguồn.
++        let start = if Path::new(&st.last_dest).is_dir() {
++            st.last_dest.clone()
++        } else {
++            source.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
++        };
++        let Some(picked) = (self.hooks.pick_folder)(tr(lang, "title_tr_pick_dest"), &start) else {
++            return;
++        };
++        let dest = pathutil::normpath(&picked);
++        if transfer_core::same_path(&dest, &source) {
++            fail(self, tr(lang, "msg_tr_same_dir").to_string());
++            return;
++        }
++
++        let filter = &mut self.tools.filter;
++        filter.transfer.last_dest = dest.to_string_lossy().into_owned();
++        filter.busy = true;
++        filter.log.clear();
++        filter.progress =
++            Some(Progress { done: 0, total: 0, text: tr(lang, "msg_tr_scanning").to_string(), hide_at: None });
++        let job = TransferJob {
++            source,
++            dest,
++            exts,
++            recursive: st.recursive,
++            list,
++            match_mode: st.match_mode,
++            action: st.action,
++            on_conflict: st.on_conflict,
++            lang,
++        };
++        self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::transfer(out, job));
++    }
++
++    /// Chỉ nhận kéo-thả khi đang ở chế độ Lọc & Sao chép của tab Lọc file, đã đăng nhập, không bị khoá cập nhật, không
++    /// có hộp thoại nào đang mở và không có việc đang chạy.
++    pub(crate) fn drop_target_active(&self) -> bool {
++        self.page == Page::Filter
++            && self.tools.filter.mode == FilterMode::Transfer
++            && self.session.is_logged_in()
++            && !self.session.must_update()
++            && self.dialog.is_none()
++            && !self.tools.filter.busy
++    }
++
++    /// Thư mục và file .txt kéo từ Explorer thả vào cửa sổ (`TransferState::apply_drop` quyết định mục nào vào ô nào).
++    /// Báo lại bằng thông báo nhanh để người dùng biết mỗi mục đã vào đâu.
++    pub(crate) fn handle_dropped_files(&mut self, ctx: &eframe::egui::Context) {
++        let dropped: Vec<PathBuf> =
++            ctx.input(|i| i.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
++        if dropped.is_empty() || !self.drop_target_active() {
++            return;
++        }
++        let lang = self.lang();
++        let results = self.tools.filter.transfer.apply_drop(&dropped);
++        let mut lines: Vec<String> = results
++            .iter()
++            .filter_map(|result| match result {
++                Dropped::Source(path) => Some(fill(tr(lang, "msg_tr_dropped_source"), &[("path", path)])),
++                Dropped::List(path) => Some(fill(tr(lang, "msg_tr_dropped_list"), &[("path", path)])),
++                Dropped::Ignored => None,
++            })
++            .collect();
++        let ignored = results.iter().filter(|result| **result == Dropped::Ignored).count();
++        let any_taken = !lines.is_empty();
++        if ignored > 0 {
++            lines.push(fill(tr(lang, "msg_tr_dropped_ignored"), &[("n", &ignored.to_string())]));
++        }
++        let kind = if any_taken { ToastKind::Info } else { ToastKind::Warning };
++        self.toast(kind, lines.join("\n"));
++    }
++
+     /// Trả lời hộp thoại xác nhận.
+     pub(crate) fn answer_confirm(&mut self, action: ConfirmAction, yes: bool) {
+         match action {
+@@ -810,6 +958,24 @@
+             }
+             // Clipboard thuộc luồng giao diện: egui chuyển lệnh này cho hệ điều hành ở cuối khung hình.
+             Event::CopyList(text) => self.ctx.copy_text(text),
++            Event::TransferProgress { done, total, text } => {
++                if let Some(p) = self.tools.filter.progress.as_mut() {
++                    p.done = done;
++                    p.total = total;
++                    p.text = text;
++                }
++            }
++            Event::TransferFinished { show_done } => {
++                let linger = self.clock() + PROGRESS_LINGER_SECS;
++                match self.tools.filter.progress.as_mut() {
++                    Some(p) if show_done => {
++                        p.done = p.total;
++                        p.text = tr(lang, "msg_done_short").to_string();
++                        p.hide_at = Some(linger);
++                    }
++                    _ => self.tools.filter.progress = None,
++                }
++            }
+         }
+     }
+ 
+diff -ruN a/crates/peamark-app/src/app.rs b/crates/peamark-app/src/app.rs
+--- a/crates/peamark-app/src/app.rs	2026-12-10 18:52:58.608017500 +0700
++++ b/crates/peamark-app/src/app.rs	2026-12-12 09:15:03.901441219 +0700
+@@ -712,12 +712,14 @@
+     /// Vẽ toàn bộ giao diện.
+     pub fn show(&mut self, ui: &mut egui::Ui) {
+         let ctx = ui.ctx().clone();
++        self.handle_dropped_files(&ctx);
+         self.ui_sidebar(ui);
+         let frame = egui::Frame::new().fill(self.pal.bg).inner_margin(egui::Margin::symmetric(28, 22));
+         egui::CentralPanel::default_margins().frame(frame).show(ui, |ui| {
+             self.ui_banner_strip(ui);
+             self.ui_page(ui);
+         });
++        self.ui_drop_overlay(&ctx);
+         self.ui_dialogs(&ctx);
+         self.ui_toast(&ctx);
+     }
+diff -ruN a/crates/peamark-app/src/tools/filter.rs b/crates/peamark-app/src/tools/filter.rs
+--- a/crates/peamark-app/src/tools/filter.rs	2026-12-07 00:37:58.000000000 +0700
++++ b/crates/peamark-app/src/tools/filter.rs	2026-12-13 00:30:06.951755944 +0700
+@@ -1,5 +1,5 @@
+ //! Hai tab của nhóm file: Tạo list (nút XUẤT .TXT, tức "TẠO LIST" / `run_build_list` của bản Python, và nút SAO CHÉP) và
+-//! Lọc file (ba nút lọc RAW, `_execute_smart_sync`).
++//! Lọc file (hai chế độ: "Lọc & Sao chép" và "Lọc RAW → Selects", tức `_execute_smart_sync`).
+ //!
+ //! Bản Python để cả hai trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file (hai chế độ lọc "theo thư mục"
+ //! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab, mỗi tab một thư
+@@ -7,8 +7,17 @@
+ //! chủ dự án; lọc RAW chỉ đọc thư mục và bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc của tab Tạo list. Hai tab chỉ
+ //! còn chung cờ "đang chạy" (`FilterState::busy`).
+ //!
+-//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Lọc RAW chạy
+-//! qua ba giai đoạn vì cần người dùng xen vào:
++//! Tab Lọc file có hai chế độ (`FilterMode`), chung một ô log và một thanh tiến trình:
++//!
++//! - **Lọc & Sao chép** (mặc định, `TransferState`): học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit.
++//!   Chọn thư mục nguồn, danh sách lọc tuỳ chọn (file .txt hoặc thư mục), kiểu khớp, đuôi file, sao chép hay di chuyển và
++//!   cách xử lý trùng tên. Không có ô thư mục đích: bấm BẮT ĐẦU mới mở hộp chọn thư mục lưu (`PeaMarkApp::click_transfer_start`),
++//!   rồi một việc nền quét -> lọc -> chép/dời có tiến trình (`transfer`). Việc nền làm hết trong một lượt, không hỏi xác
++//!   nhận, vì người dùng đã chọn rõ nơi lưu và cách xử lý trùng tên.
++//! - **Lọc RAW → Selects** (`SyncMode`): ba nút lọc RAW của bản Python, ở dưới.
++//!
++//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Hai chế độ
++//! của tab Lọc file miễn phí và không ghi log sử dụng. Lọc RAW → Selects chạy qua ba giai đoạn vì cần người dùng xen vào:
+ //!
+ //! 0. THEO TXT mở hộp chọn file .txt và THEO THƯ MỤC mở hộp chọn thư mục khách trả về ngay khi bấm nút
+ //!    (`PeaMarkApp::click_sync`), trước cả giai đoạn 1: bản Python quét RAW rồi mới hỏi, nên hộp chọn đến muộn (thư mục
+@@ -21,14 +30,20 @@
+ //! 3. `move_files` (luồng nền): di chuyển có tiến trình.
+ 
+ use std::{
+-    path::PathBuf,
++    path::{Path, PathBuf},
+     time::{Duration, Instant},
+ };
+ 
+ use peamark_core::{
+     i18n::{Lang, tr},
+     service::Service,
+-    tools::filter::{self as core, ListFormat, MoveSummary, Prepared, Project},
++    tools::{
++        filter::{self as core, ListFormat, MoveSummary, Prepared, Project},
++        pathutil,
++        transfer::{
++            self as transfer_core, Action, BRAND_EXTS, FilterList, ListError, MatchMode, OnConflict, Outcome, Summary,
++        },
++    },
+ };
+ use serde_json::json;
+ 
+@@ -95,6 +110,131 @@
+     }
+ }
+ 
++/// Hai chế độ của tab Lọc file.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum FilterMode {
++    /// Lọc & Sao chép: lọc theo danh sách rồi chép/dời sang thư mục hỏi lúc bấm BẮT ĐẦU. Mặc định.
++    #[default]
++    Transfer,
++    /// Lọc RAW → Selects: ba nút lọc RAW của bản Python.
++    Selects,
++}
++
++impl FilterMode {
++    /// Theo thứ tự hiển thị trên thanh chọn chế độ.
++    pub const ALL: [FilterMode; 2] = [FilterMode::Transfer, FilterMode::Selects];
++
++    pub fn label_key(self) -> &'static str {
++        match self {
++            FilterMode::Transfer => "mode_filter_transfer",
++            FilterMode::Selects => "mode_filter_selects",
++        }
++    }
++}
++
++/// Một mục kéo-thả đã được xếp vào đâu.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum Dropped {
++    /// Thành thư mục nguồn (đường dẫn đã chuẩn hoá).
++    Source(String),
++    /// Thành danh sách lọc.
++    List(String),
++    /// Không phải thư mục hay file .txt: bỏ qua.
++    Ignored,
++}
++
++/// Có phải file danh sách (văn bản) không, theo đuôi.
++fn is_list_file(path: &Path) -> bool {
++    path.is_file()
++        && path
++            .extension()
++            .and_then(|e| e.to_str())
++            .is_some_and(|e| e.eq_ignore_ascii_case("txt") || e.eq_ignore_ascii_case("csv"))
++}
++
++/// Các lựa chọn của chế độ Lọc & Sao chép.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct TransferState {
++    /// Thư mục nguồn (ô nhập, kéo-thả). Khởi đầu để trống: thư mục làm việc hiện tại không có nghĩa gì ở đây.
++    pub source: String,
++    /// Danh sách lọc: file .txt hoặc thư mục. Trống là không lọc, lấy mọi file khớp đuôi.
++    pub list: String,
++    pub match_mode: MatchMode,
++    /// Các ô tick đuôi file theo hãng, thứ tự `BRAND_EXTS`; khởi đầu tick hết.
++    pub ticks: [bool; BRAND_EXTS.len()],
++    /// Đuôi khác, cách nhau bởi dấu phẩy.
++    pub custom_exts: String,
++    /// Quét cả thư mục con của thư mục nguồn.
++    pub recursive: bool,
++    pub action: Action,
++    pub on_conflict: OnConflict,
++    /// Thư mục lưu của lần chạy trước: hộp chọn thư mục lưu mở sẵn ở đó. Chỉ nhớ trong phiên làm việc.
++    pub last_dest: String,
++}
++
++impl Default for TransferState {
++    fn default() -> Self {
++        TransferState {
++            source: String::new(),
++            list: String::new(),
++            match_mode: MatchMode::default(),
++            ticks: [true; BRAND_EXTS.len()],
++            custom_exts: String::new(),
++            recursive: true,
++            action: Action::default(),
++            on_conflict: OnConflict::default(),
++            last_dest: String::new(),
++        }
++    }
++}
++
++impl TransferState {
++    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay. Ô nhập tay ghi "cách nhau bởi dấu phẩy" nhưng
++    /// người dùng hay gõ `jpg; xmp` hay `*.jpg`: chấm phẩy và dấu sao không bao giờ nằm trong đuôi file nên coi như
++    /// khoảng trắng (bộ tách dùng chung chỉ biết dấu phẩy và khoảng trắng, sẽ ra đuôi `.JPG;` hay `.*.JPG` không khớp gì).
++    pub fn exts(&self) -> Vec<String> {
++        let checked: Vec<&str> =
++            BRAND_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|((ext, _), _)| *ext).collect();
++        let mut exts = core::collect_exts(&checked, &self.custom_exts.replace([';', '*'], " "));
++        exts.retain(|ext| ext != "."); // "*." hay "." một mình không phải đuôi file nào
++        exts
++    }
++
++    /// Xếp các đường dẫn kéo-thả từ Explorer vào ô thư mục nguồn và ô danh sách lọc (Windows không báo vị trí con trỏ lúc
++    /// thả nên không biết người dùng nhắm ô nào, phải đoán):
++    ///
++    /// - file `.txt` (hay `.csv`) -> danh sách lọc;
++    /// - thư mục -> thư mục nguồn nếu chưa có; không thì danh sách lọc nếu chưa có; còn lại thay thư mục nguồn. Kéo lại
++    ///   chính thư mục nguồn thì không đụng gì tới danh sách;
++    /// - mục khác bị bỏ qua.
++    ///
++    /// Thả hai thư mục cùng lúc (nguồn rồi danh sách) được xử lý theo thứ tự nhận.
++    pub fn apply_drop(&mut self, paths: &[PathBuf]) -> Vec<Dropped> {
++        paths
++            .iter()
++            .map(|path| {
++                let text = pathutil::normpath(path).to_string_lossy().into_owned();
++                if path.is_dir() {
++                    let source_empty = self.source.trim().is_empty();
++                    let is_source = !source_empty && transfer_core::same_path(path, Path::new(self.source.trim()));
++                    if source_empty || is_source || !self.list.trim().is_empty() {
++                        self.source = text.clone();
++                        Dropped::Source(text)
++                    } else {
++                        self.list = text.clone();
++                        Dropped::List(text)
++                    }
++                } else if is_list_file(path) {
++                    self.list = text.clone();
++                    Dropped::List(text)
++                } else {
++                    Dropped::Ignored
++                }
++            })
++            .collect()
++    }
++}
++
+ /// Trạng thái của hai tab Tạo list và Lọc file: chung cờ "đang chạy", riêng thư mục dự án, bộ đuôi file và log.
+ pub struct FilterState {
+     /// Thư mục dự án của tab Tạo list (`tools_dir_var` của bản Python): ô nhập của tab đó, thư mục mà XUẤT .TXT và SAO
+@@ -108,9 +248,13 @@
+     pub filter_dir: String,
+     /// Đuôi file của tab Lọc file: đuôi ảnh khách chọn mà hai chế độ "theo thư mục" và "tự động quét" tìm.
+     pub filter_exts: ExtPick,
++    /// Chế độ đang chọn của tab Lọc file.
++    pub mode: FilterMode,
++    /// Các lựa chọn của chế độ Lọc & Sao chép.
++    pub transfer: TransferState,
+     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
+     pub busy: bool,
+-    /// Log của tab Lọc file (`txt_tools` của bản Python, phần Lọc RAW).
++    /// Log của tab Lọc file (`txt_tools` của bản Python, phần Lọc RAW), dùng chung cho cả hai chế độ.
+     pub log: LogBox,
+     /// Log của tab Tạo list.
+     pub list_log: LogBox,
+@@ -128,6 +272,8 @@
+             list_format: ListFormat::default(),
+             filter_dir: dir.to_string(),
+             filter_exts: ExtPick::default(),
++            mode: FilterMode::default(),
++            transfer: TransferState::default(),
+             busy: false,
+             log: LogBox::default(),
+             list_log: LogBox::default(),
+@@ -151,6 +297,17 @@
+     Moved(MoveSummary),
+     /// Danh sách của nút SAO CHÉP đã sẵn sàng: giao diện đưa chữ này vào clipboard (`Context::copy_text`).
+     CopyList(String),
++    /// Lọc & Sao chép: tiến độ (chữ đã dựng sẵn theo ngôn ngữ và hành động).
++    TransferProgress {
++        done: usize,
++        total: usize,
++        text: String,
++    },
++    /// Lọc & Sao chép đã xong (các dòng log đã gửi trước đó). `show_done` là thanh tiến trình hiện "Hoàn tất!" thêm một
++    /// lúc rồi tự ẩn; không thì ẩn ngay (không có file nào được xử lý, hoặc lỗi).
++    TransferFinished {
++        show_done: bool,
++    },
+ }
+ 
+ // ---------------------------------------------------------------------------------------------------------------
+@@ -358,3 +515,433 @@
+     out.send(ToolEvent::Filter(Event::Moved(summary)));
+     out.idle(ToolId::Filter);
+ }
++
++// ---------------------------------------------------------------------------------------------------------------
++// Lọc & Sao chép
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Mọi thứ việc nền cần, đã kiểm tra ở `PeaMarkApp::click_transfer_start` (thư mục nguồn có thật, có đuôi file, danh
++/// sách lọc có tồn tại, thư mục lưu đã chọn và khác thư mục nguồn).
++pub struct TransferJob {
++    pub source: PathBuf,
++    pub dest: PathBuf,
++    pub exts: Vec<String>,
++    pub recursive: bool,
++    /// File .txt hoặc thư mục dùng làm danh sách lọc; `None` là không lọc.
++    pub list: Option<PathBuf>,
++    pub match_mode: MatchMode,
++    pub action: Action,
++    pub on_conflict: OnConflict,
++    pub lang: Lang,
++}
++
++/// Số dòng chi tiết tối đa trong log (file bỏ qua, đổi tên, ghi đè, lỗi); phần còn lại gộp thành "… và N dòng nữa".
++const MAX_DETAIL_LINES: usize = 100;
++/// Số mục danh sách không có file khớp được liệt kê tối đa.
++const MAX_MISSING_LINES: usize = 20;
++
++/// Kết quả một lần Lọc & Sao chép, đủ để dựng các dòng log.
++pub struct TransferReport {
++    pub summary: Summary,
++    /// Các mục danh sách không có file nào khớp.
++    pub missing: Vec<String>,
++    pub dest: PathBuf,
++    pub action: Action,
++    pub match_mode: MatchMode,
++}
++
++fn count_text(lang: Lang, key: &'static str, n: usize) -> String {
++    fill(tr(lang, key), &[("n", &n.to_string())])
++}
++
++/// Các dòng "mục trong danh sách không có file nào khớp" kèm gợi ý đổi kiểu khớp (rỗng nếu không thiếu mục nào). Gợi ý
++/// chỉ hiện khi đang khớp đủ tên lẫn đuôi mà có mục ghi tên không kèm đuôi: lỗi hay gặp nhất của danh sách khách gửi.
++fn missing_lines(lang: Lang, missing: &[String], mode: MatchMode) -> Vec<(LogKind, String)> {
++    if missing.is_empty() {
++        return Vec::new();
++    }
++    let mut lines = vec![(LogKind::Warning, count_text(lang, "msg_tr_missing", missing.len()))];
++    lines.extend(missing.iter().take(MAX_MISSING_LINES).map(|name| (LogKind::Plain, format!("   • {name}"))));
++    if missing.len() > MAX_MISSING_LINES {
++        lines.push((LogKind::Hint, count_text(lang, "msg_tr_more", missing.len() - MAX_MISSING_LINES)));
++    }
++    if mode == MatchMode::Exact && missing.iter().any(|name| !transfer_core::has_file_extension(name)) {
++        lines.push((LogKind::Hint, tr(lang, "msg_tr_hint_name_only").to_string()));
++    }
++    lines
++}
++
++fn item_line(lang: Lang, item: &transfer_core::Item) -> (LogKind, String) {
++    let name = item.name.as_str();
++    match &item.outcome {
++        Outcome::Skipped => (LogKind::Plain, fill(tr(lang, "msg_tr_item_skipped"), &[("name", name)])),
++        // Ghi đè là việc làm mất file cũ nên được tô màu cảnh báo.
++        Outcome::Overwritten => (LogKind::Warning, fill(tr(lang, "msg_tr_item_overwritten"), &[("name", name)])),
++        Outcome::Renamed(new) => {
++            (LogKind::Plain, fill(tr(lang, "msg_tr_item_renamed"), &[("name", name), ("new", new)]))
++        }
++        Outcome::Failed(e) => (LogKind::Error, fill(tr(lang, "msg_tr_item_failed"), &[("name", name), ("e", e)])),
++        Outcome::SourceKept(e) => {
++            (LogKind::Error, fill(tr(lang, "msg_tr_item_source_kept"), &[("name", name), ("e", e)]))
++        }
++        // File thành công bình thường không có trong `Summary::notable`.
++        Outcome::Done => (LogKind::Plain, name.to_string()),
++    }
++}
++
++/// Các dòng log tổng kết: dòng kết quả, dòng đếm (chỉ những số khác 0), chi tiết từng file đáng chú ý, rồi các mục danh
++/// sách không có file khớp.
++pub fn report_lines(lang: Lang, report: &TransferReport) -> Vec<(LogKind, String)> {
++    let s = &report.summary;
++    let key = match report.action {
++        Action::Copy => "msg_tr_done_copy",
++        Action::Move => "msg_tr_done_move",
++    };
++    let head = fill(
++        tr(lang, key),
++        &[("done", &s.done.to_string()), ("total", &s.total.to_string()), ("dest", &report.dest.to_string_lossy())],
++    );
++    let mut lines = vec![(if s.failed > 0 { LogKind::Warning } else { LogKind::Total }, head)];
++    let counts: Vec<String> = [
++        ("lbl_tr_cnt_skipped", s.skipped),
++        ("lbl_tr_cnt_renamed", s.renamed),
++        ("lbl_tr_cnt_overwritten", s.overwritten),
++        ("lbl_tr_cnt_failed", s.failed),
++    ]
++    .into_iter()
++    .filter(|(_, n)| *n > 0)
++    .map(|(key, n)| count_text(lang, key, n))
++    .collect();
++    if !counts.is_empty() {
++        lines.push((LogKind::Plain, counts.join(" · ")));
++    }
++    lines.extend(s.notable.iter().take(MAX_DETAIL_LINES).map(|item| item_line(lang, item)));
++    if s.notable.len() > MAX_DETAIL_LINES {
++        lines.push((LogKind::Hint, count_text(lang, "msg_tr_more", s.notable.len() - MAX_DETAIL_LINES)));
++    }
++    lines.extend(missing_lines(lang, &report.missing, report.match_mode));
++    lines
++}
++
++/// Nạp danh sách lọc (file .txt hoặc thư mục). Lỗi là câu báo sẵn bằng ngôn ngữ của người dùng: danh sách không có tên
++/// nào cũng là lỗi, không bao giờ hiểu là "không lọc" (người dùng sẽ vô tình chép cả thư mục).
++pub fn load_list(lang: Lang, path: &Path) -> Result<FilterList, String> {
++    match FilterList::load(path) {
++        Ok(list) if list.is_empty() => Err(tr(lang, "msg_tr_list_empty").to_string()),
++        Ok(list) => Ok(list),
++        Err(ListError::NotText) => Err(tr(lang, "msg_tr_list_not_text").to_string()),
++        Err(ListError::Io(e)) => Err(fill(tr(lang, "msg_tr_list_read_error"), &[("e", &e.to_string())])),
++    }
++}
++
++/// Việc nền của Lọc & Sao chép: nạp danh sách -> quét và lọc -> chép/di chuyển có tiến trình -> ghi log tổng kết. Miễn phí
++/// và không ghi log sử dụng, như hai chế độ lọc RAW.
++pub fn transfer(out: &ToolOut, job: TransferJob) {
++    let tool = ToolId::Filter;
++    let lang = job.lang;
++    let finish = |show_done: bool| {
++        out.send(ToolEvent::Filter(Event::TransferFinished { show_done }));
++        out.idle(tool);
++    };
++    let write = |lines: Vec<(LogKind, String)>| {
++        for (i, (kind, text)) in lines.into_iter().enumerate() {
++            out.log(tool, kind, text, i == 0);
++        }
++    };
++    let fail = |text: String| {
++        write(vec![(LogKind::Error, text)]);
++        finish(false);
++    };
++
++    let list = match &job.list {
++        None => None,
++        Some(path) => match load_list(lang, path) {
++            Ok(list) => Some(list),
++            Err(text) => return fail(text),
++        },
++    };
++    let filter = list.as_ref().map(|list| (list, job.match_mode));
++    let plan = transfer_core::plan(&job.source, &job.dest, &job.exts, job.recursive, filter);
++
++    if plan.files.is_empty() {
++        let first = if plan.scanned == 0 {
++            tr(lang, "msg_tr_none_scanned").to_string()
++        } else {
++            count_text(lang, "msg_tr_none_matched", plan.scanned)
++        };
++        let mut lines = vec![(LogKind::Warning, first)];
++        lines.extend(missing_lines(lang, &plan.missing, job.match_mode));
++        write(lines);
++        finish(false);
++        return;
++    }
++
++    let progress_key = match job.action {
++        Action::Copy => "msg_tr_copying",
++        Action::Move => "msg_tr_moving",
++    };
++    let progress_text = |name: &str, done: usize, total: usize| {
++        fill(tr(lang, progress_key), &[("name", name), ("i", &done.to_string()), ("n", &total.to_string())])
++    };
++    let total = plan.files.len();
++    let first_name = plan.files.first().map(|p| pathutil::basename(p)).unwrap_or_default();
++    out.send(ToolEvent::Filter(Event::TransferProgress { done: 0, total, text: progress_text(&first_name, 0, total) }));
++
++    let mut last_sent: Option<Instant> = None;
++    let result = transfer_core::run(&plan.files, &job.dest, job.action, job.on_conflict, |done, total, name| {
++        // Không đẩy từng file một khi có hàng nghìn file: tối đa ~25 lần cập nhật mỗi giây.
++        let due = last_sent.is_none_or(|t| t.elapsed() >= Duration::from_millis(40));
++        if due || done == total {
++            last_sent = Some(Instant::now());
++            out.send(ToolEvent::Filter(Event::TransferProgress {
++                done,
++                total,
++                text: progress_text(name, done, total),
++            }));
++        }
++    });
++    match result {
++        Ok(summary) => {
++            let report = TransferReport {
++                summary,
++                missing: plan.missing,
++                dest: job.dest,
++                action: job.action,
++                match_mode: job.match_mode,
++            };
++            write(report_lines(lang, &report));
++            finish(true);
++        }
++        Err(e) => fail(fill(tr(lang, "msg_tr_dest_error"), &[("e", &e.to_string())])),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::fs;
++
++    use peamark_core::tools::transfer::Item;
++
++    use super::*;
++
++    fn dir(path: &Path) -> PathBuf {
++        fs::create_dir_all(path).unwrap();
++        path.to_path_buf()
++    }
++
++    fn file(path: &Path) -> PathBuf {
++        fs::create_dir_all(path.parent().unwrap()).unwrap();
++        fs::write(path, "x").unwrap();
++        path.to_path_buf()
++    }
++
++    fn text(path: &Path) -> String {
++        pathutil::normpath(path).to_string_lossy().into_owned()
++    }
++
++    #[test]
++    fn transfer_defaults_pick_every_brand_and_the_safe_choices() {
++        let st = TransferState::default();
++        assert_eq!(st.exts(), [".ARW", ".CR2", ".CR3", ".RAF", ".NEF", ".RW2"]);
++        assert!(st.recursive && st.source.is_empty() && st.list.is_empty() && st.last_dest.is_empty());
++        assert_eq!((st.match_mode, st.action, st.on_conflict), (MatchMode::Exact, Action::Copy, OnConflict::Skip));
++        assert_eq!(FilterMode::default(), FilterMode::Transfer);
++    }
++
++    #[test]
++    fn extensions_follow_the_ticks_then_the_custom_field() {
++        let mut st = TransferState {
++            ticks: [true, false, false, false, true, false],
++            custom_exts: "jpg, .xmp  cos".into(),
++            ..TransferState::default()
++        };
++        assert_eq!(st.exts(), [".ARW", ".NEF", ".JPG", ".XMP", ".COS"]);
++        st.ticks = [false; BRAND_EXTS.len()];
++        st.custom_exts.clear();
++        assert!(st.exts().is_empty());
++    }
++
++    #[test]
++    fn custom_extensions_tolerate_semicolons_and_wildcards() {
++        let mut st = TransferState { ticks: [false; BRAND_EXTS.len()], ..TransferState::default() };
++        for typed in ["jpg;xmp", "*.jpg, *.xmp", " .JPG ;  xmp; ", "jpg xmp"] {
++            st.custom_exts = typed.into();
++            assert_eq!(st.exts(), [".JPG", ".XMP"], "{typed:?}");
++        }
++        // Chỉ có dấu phân cách và dấu sao: không đuôi nào (không thành đuôi ".;", ".*" hay ".").
++        for typed in [" , ; ", "*", "*.", ";;", ".", ", ,"] {
++            st.custom_exts = typed.into();
++            assert!(st.exts().is_empty(), "{typed:?}");
++        }
++    }
++
++    #[test]
++    fn dropped_folders_fill_the_source_then_the_list() {
++        let tmp = tempfile::tempdir().unwrap();
++        let (shoot, picks, other) =
++            (dir(&tmp.path().join("shoot")), dir(&tmp.path().join("picks")), dir(&tmp.path().join("other")));
++        let mut st = TransferState::default();
++        // Hai thư mục thả cùng lúc: nguồn rồi danh sách.
++        let dropped = st.apply_drop(&[shoot.clone(), picks.clone()]);
++        assert_eq!(dropped, [Dropped::Source(text(&shoot)), Dropped::List(text(&picks))]);
++        assert_eq!((st.source.as_str(), st.list.as_str()), (text(&shoot).as_str(), text(&picks).as_str()));
++        // Đủ cả hai ô: thư mục mới thay thư mục nguồn, danh sách giữ nguyên.
++        assert_eq!(st.apply_drop(std::slice::from_ref(&other)), [Dropped::Source(text(&other))]);
++        assert_eq!((st.source.as_str(), st.list.as_str()), (text(&other).as_str(), text(&picks).as_str()));
++    }
++
++    #[test]
++    fn a_dropped_text_file_is_always_the_list() {
++        let tmp = tempfile::tempdir().unwrap();
++        let (shoot, picks) = (dir(&tmp.path().join("shoot")), dir(&tmp.path().join("picks")));
++        let (txt, csv) = (file(&tmp.path().join("khach.TXT")), file(&tmp.path().join("khach.csv")));
++        let mut st = TransferState::default();
++        st.apply_drop(std::slice::from_ref(&shoot));
++        st.apply_drop(&[picks]);
++        assert_eq!(st.apply_drop(std::slice::from_ref(&txt)), [Dropped::List(text(&txt))]);
++        assert_eq!(st.list, text(&txt));
++        assert_eq!(st.apply_drop(std::slice::from_ref(&csv)), [Dropped::List(text(&csv))]);
++        assert_eq!(st.source, text(&shoot), "file danh sách không đụng tới thư mục nguồn");
++    }
++
++    #[test]
++    fn dropping_the_source_again_leaves_the_list_alone_and_other_items_are_ignored() {
++        let tmp = tempfile::tempdir().unwrap();
++        let shoot = dir(&tmp.path().join("shoot"));
++        let photo = file(&tmp.path().join("DSC0001.ARW"));
++        let mut st = TransferState::default();
++        st.apply_drop(std::slice::from_ref(&shoot));
++        assert_eq!(st.apply_drop(std::slice::from_ref(&shoot)), [Dropped::Source(text(&shoot))]);
++        assert!(st.list.is_empty(), "thả lại chính thư mục nguồn không biến nó thành danh sách lọc");
++        assert_eq!(st.apply_drop(&[photo, tmp.path().join("khong_co")]), [Dropped::Ignored, Dropped::Ignored]);
++        assert_eq!(st.source, text(&shoot));
++    }
++
++    fn report(summary: Summary, missing: &[&str], mode: MatchMode) -> TransferReport {
++        TransferReport {
++            summary,
++            missing: missing.iter().map(|s| s.to_string()).collect(),
++            dest: PathBuf::from("/out"),
++            action: Action::Copy,
++            match_mode: mode,
++        }
++    }
++
++    fn texts(lines: &[(LogKind, String)]) -> Vec<&str> {
++        lines.iter().map(|(_, t)| t.as_str()).collect()
++    }
++
++    #[test]
++    fn a_clean_run_reports_one_total_line() {
++        let summary = Summary { total: 3, done: 3, ..Summary::default() };
++        let lines = report_lines(Lang::Vi, &report(summary, &[], MatchMode::Exact));
++        assert_eq!(
++            lines,
++            [(
++                LogKind::Total,
++                fill(tr(Lang::Vi, "msg_tr_done_copy"), &[("done", "3"), ("total", "3"), ("dest", "/out")])
++            )]
++        );
++    }
++
++    #[test]
++    fn a_busy_run_lists_counts_details_and_missing_entries_in_order() {
++        let summary = Summary {
++            total: 5,
++            done: 3,
++            overwritten: 1,
++            renamed: 1,
++            skipped: 1,
++            failed: 1,
++            notable: vec![
++                Item { name: "a.ARW".into(), outcome: Outcome::Overwritten },
++                Item { name: "b.ARW".into(), outcome: Outcome::Renamed("b_1.ARW".into()) },
++                Item { name: "c.ARW".into(), outcome: Outcome::Skipped },
++                Item { name: "d.ARW".into(), outcome: Outcome::Failed("denied".into()) },
++            ],
++        };
++        let lines = report_lines(Lang::En, &report(summary, &["x.ARW", "y"], MatchMode::Exact));
++        let kinds: Vec<LogKind> = lines.iter().map(|(k, _)| *k).collect();
++        assert_eq!(
++            kinds,
++            [
++                LogKind::Warning, // kết quả (có lỗi)
++                LogKind::Plain,   // các số đếm
++                LogKind::Warning, // ghi đè
++                LogKind::Plain,   // đổi tên
++                LogKind::Plain,   // bỏ qua
++                LogKind::Error,   // lỗi
++                LogKind::Warning, // tiêu đề các mục thiếu
++                LogKind::Plain,
++                LogKind::Plain,
++                LogKind::Hint, // gợi ý "chỉ trùng tên" vì có mục `y` không có đuôi
++            ]
++        );
++        let t = texts(&lines);
++        assert_eq!(t[1], "Skipped 1 · Renamed 1 · Overwritten 1 · Failed 1");
++        assert!(t[3].contains("b.ARW → b_1.ARW"), "{}", t[3]);
++        assert!(t[5].contains("d.ARW") && t[5].contains("denied"), "{}", t[5]);
++        assert_eq!((t[7], t[8]), ("   • x.ARW", "   • y"));
++    }
++
++    #[test]
++    fn the_name_only_hint_needs_exact_mode_and_an_extensionless_entry() {
++        let lines = |mode, missing: &[&str]| report_lines(Lang::Vi, &report(Summary::default(), missing, mode));
++        let has_hint = |l: &[(LogKind, String)]| l.iter().any(|(_, t)| t == tr(Lang::Vi, "msg_tr_hint_name_only"));
++        assert!(has_hint(&lines(MatchMode::Exact, &["DSC0001"])));
++        assert!(!has_hint(&lines(MatchMode::Exact, &["DSC0001.JPG"])), "mục đã có đuôi thì gợi ý không đúng chỗ");
++        assert!(!has_hint(&lines(MatchMode::NameOnly, &["DSC0001"])), "đã ở kiểu chỉ trùng tên");
++    }
++
++    #[test]
++    fn long_detail_and_missing_lists_are_capped() {
++        let notable: Vec<Item> =
++            (0..150).map(|i| Item { name: format!("f{i}.ARW"), outcome: Outcome::Skipped }).collect();
++        let summary = Summary { total: 150, skipped: 150, notable, ..Summary::default() };
++        let missing: Vec<String> = (0..45).map(|i| format!("m{i}.ARW")).collect();
++        let missing: Vec<&str> = missing.iter().map(String::as_str).collect();
++        let lines = report_lines(Lang::En, &report(summary, &missing, MatchMode::NameOnly));
++        // 1 kết quả + 1 số đếm + 100 chi tiết + 1 "và N nữa" + 1 tiêu đề + 20 mục + 1 "và N nữa".
++        assert_eq!(lines.len(), 1 + 1 + 100 + 1 + 1 + 20 + 1);
++        assert_eq!(lines[102].1, "… and 50 more");
++        assert_eq!(lines.last().unwrap().1, "… and 25 more");
++    }
++
++    #[test]
++    fn every_transfer_message_exists_in_every_language() {
++        let keys = [
++            "msg_tr_missing",
++            "msg_tr_more",
++            "msg_tr_hint_name_only",
++            "msg_tr_done_copy",
++            "msg_tr_done_move",
++            "lbl_tr_cnt_skipped",
++            "lbl_tr_cnt_renamed",
++            "lbl_tr_cnt_overwritten",
++            "lbl_tr_cnt_failed",
++            "msg_tr_item_skipped",
++            "msg_tr_item_overwritten",
++            "msg_tr_item_renamed",
++            "msg_tr_item_failed",
++            "msg_tr_item_source_kept",
++            "msg_tr_list_empty",
++            "msg_tr_list_not_text",
++            "msg_tr_list_read_error",
++            "msg_tr_dest_error",
++            "msg_tr_none_scanned",
++            "msg_tr_none_matched",
++            "msg_tr_copying",
++            "msg_tr_moving",
++            "mode_filter_transfer",
++            "mode_filter_selects",
++        ];
++        for lang in Lang::ALL {
++            for key in keys {
++                assert_ne!(tr(lang, key), key, "thiếu chữ cho {key}");
++            }
++            for mode in FilterMode::ALL {
++                assert_ne!(tr(lang, mode.label_key()), mode.label_key());
++            }
++        }
++    }
++}
+diff -ruN a/crates/peamark-app/src/tools/mod.rs b/crates/peamark-app/src/tools/mod.rs
+--- a/crates/peamark-app/src/tools/mod.rs	2026-12-10 12:13:02.555465172 +0700
++++ b/crates/peamark-app/src/tools/mod.rs	2026-12-12 09:14:44.960217757 +0700
+@@ -191,6 +191,11 @@
+     out
+ }
+ 
++/// Chuỗi dán vào ô đường dẫn đã bỏ khoảng trắng và dấu nháy kép quanh nó ("Copy as path" của Explorer thêm nháy).
++pub fn clean_path_text(text: &str) -> &str {
++    text.trim().trim_matches('"').trim()
++}
++
+ /// Chuỗi người dùng nhập thành đường dẫn thư mục đã chuẩn hoá nếu đó đúng là một thư mục.
+ pub fn existing_dir(text: &str) -> Option<std::path::PathBuf> {
+     (!text.is_empty() && Path::new(text).is_dir()).then(|| pathutil::normpath(Path::new(text)))
+diff -ruN a/crates/peamark-app/src/ui/filter.rs b/crates/peamark-app/src/ui/filter.rs
+--- a/crates/peamark-app/src/ui/filter.rs	2026-12-07 00:37:38.000000000 +0700
++++ b/crates/peamark-app/src/ui/filter.rs	2026-12-12 19:16:30.325549062 +0700
+@@ -1,24 +1,41 @@
+-//! Trang Lọc file: lọc RAW theo ảnh khách đã chọn (ba nút của `_execute_smart_sync`).
++//! Trang Lọc file, hai chế độ chọn bằng thanh ở đầu trang:
++//!
++//! - **Lọc & Sao chép** (mặc định): thư mục nguồn, danh sách lọc tuỳ chọn (file .txt hoặc thư mục), kiểu khớp, đuôi file
++//!   theo hãng máy ảnh, sao chép/di chuyển, cách xử lý trùng tên và nút BẮT ĐẦU. Không có ô thư mục đích: hộp chọn thư
++//!   mục lưu chỉ mở khi bấm BẮT ĐẦU. Thư mục và file .txt kéo từ Explorer thả vào cửa sổ được xếp vào ô nguồn / danh sách
++//!   (xem `TransferState::apply_drop`).
++//! - **Lọc RAW → Selects**: lọc RAW theo ảnh khách đã chọn (ba nút của `_execute_smart_sync`).
+ //!
+ //! Trang này và trang Tạo list (`build_list.rs`) là hai nửa của một tab ở bản Python. Mỗi trang có thư mục dự án riêng
+ //! (`FilterState::filter_dir` ở trang này, vẽ bằng `project_dir_card`) và bộ đuôi file riêng (`ExtPick`, vẽ bằng
+ //! `ext_row`): ba nút lọc RAW chỉ đọc thư mục của trang này, và hai chế độ "theo thư mục" và "tự động quét" chỉ đọc bộ
+-//! đuôi file của trang này (`FilterState::filter_exts`).
++//! đuôi file của trang này (`FilterState::filter_exts`). Chế độ Lọc & Sao chép có các ô riêng (`FilterState::transfer`).
+ 
+-use eframe::egui::{Checkbox, Label, Ui};
++use eframe::egui::{
++    Align, Align2, Checkbox, Context, CornerRadius, Id, Label, LayerId, Layout, Order, RichText, Stroke, StrokeKind, Ui,
++};
+ use peamark_core::{
+     i18n::{Lang, tooltip, tr},
+-    tools::filter::BUILD_EXTS,
++    tools::{
++        filter::BUILD_EXTS,
++        transfer::{Action, BRAND_EXTS, MatchMode, OnConflict},
++    },
+ };
+ 
+ use super::{
+-    tool_common::{busy_indicator, caption, log_fill_height, log_view, path_row, progress_block, small_edit, with_tip},
+-    widgets::{Tone, button, card, dim},
++    tool_common::{
++        busy_indicator, caption, caption_tip, log_fill_height, log_view, path_row, path_row_hint, progress_block,
++        small_edit, with_tip,
++    },
++    widgets::{Tone, button, card, dim, icon_button, segmented},
+ };
+ use crate::{
+     app::{BrowseTarget, PeaMarkApp},
+-    theme::Palette,
+-    tools::filter::{ExtPick, SyncMode},
++    theme::{Palette, font, font_bold},
++    tools::{
++        LogKind, LogLine,
++        filter::{ExtPick, FilterMode, SyncMode},
++    },
+ };
+ 
+ /// Thẻ "Thư mục dự án" (ô nhập và nút chọn thư mục), ghi thẳng vào thư mục `dir` của trang gọi (`FilterState::list_dir`
+@@ -55,10 +72,226 @@
+     });
+ }
+ 
++/// Dòng trạng thái của chế độ Lọc & Sao chép: chữ của dòng log, tô màu theo loại dòng.
++fn status_text(line: &LogLine, pal: &Palette) -> RichText {
++    let text = RichText::new(line.text.as_str());
++    match line.kind {
++        LogKind::Total => text.font(font_bold(13.5)).color(pal.success),
++        LogKind::Success => text.font(font(13.5)).color(pal.success),
++        LogKind::Warning => text.font(font_bold(13.5)).color(pal.warning),
++        LogKind::Error => text.font(font_bold(13.5)).color(pal.danger),
++        LogKind::Plain | LogKind::Header | LogKind::Hint => text.font(font(13.5)).color(pal.text_dim),
++    }
++}
++
++/// Khoảng cách giữa các thẻ của trang này: hơi chặt hơn các trang khác để nút BẮT ĐẦU còn nằm trong cửa sổ mặc định.
++const CARD_GAP: f32 = 6.0;
++
+ impl PeaMarkApp {
+     pub(crate) fn ui_filter_page(&mut self, ui: &mut Ui) {
+         let pal = self.pal;
+         let lang = self.lang();
++        let busy = self.tools.filter.busy;
++        let mode = self.tools.filter.mode;
++        let mut picked: Option<FilterMode> = None;
++
++        card(ui, &pal, |ui| {
++            ui.horizontal(|ui| {
++                caption(ui, &pal, tr(lang, "lbl_filter_mode"));
++                let modes: Vec<(FilterMode, String)> =
++                    FilterMode::ALL.iter().map(|m| (*m, tr(lang, m.label_key()).to_string())).collect();
++                picked = ui.add_enabled_ui(!busy, |ui| segmented(ui, &pal, "filter_mode", &modes, mode, 420.0)).inner;
++            });
++        });
++        if let Some(new_mode) = picked {
++            // Log chung của hai chế độ: đổi chế độ thì bắt đầu lại từ log trống, khỏi lẫn kết quả của chế độ kia.
++            self.tools.filter.mode = new_mode;
++            self.tools.filter.log.clear();
++        }
++
++        ui.add_space(CARD_GAP);
++        match self.tools.filter.mode {
++            FilterMode::Transfer => self.ui_transfer_body(ui),
++            FilterMode::Selects => self.ui_selects_body(ui),
++        }
++    }
++
++    /// Lọc & Sao chép: thẻ nguồn + danh sách lọc (cạnh nhau), thẻ đuôi file + hành động + BẮT ĐẦU, rồi log.
++    fn ui_transfer_body(&mut self, ui: &mut Ui) {
++        let pal = self.pal;
++        let lang = self.lang();
++        let st = &mut self.tools.filter;
++        let busy = st.busy;
++        let has_list = !st.transfer.list.trim().is_empty();
++        let (mut browse_source, mut browse_list_dir, mut pick_list_file, mut clear_list, mut start) =
++            (false, false, false, false, false);
++
++        // Thư mục nguồn (trái) và danh sách lọc (phải) cạnh nhau, cùng thứ tự với luật kéo-thả (nguồn rồi danh sách).
++        card(ui, &pal, |ui| {
++            ui.columns(2, |cols| {
++                let ui = &mut cols[0];
++                caption_tip(ui, &pal, tr(lang, "lbl_tr_source"), tooltip(lang, "tt_tr_source"));
++                ui.add_space(4.0);
++                browse_source = path_row_hint(
++                    ui,
++                    &pal,
++                    "tr_source",
++                    &mut st.transfer.source,
++                    !busy,
++                    tr(lang, "btn_browse"),
++                    tr(lang, "ph_tr_source"),
++                    |_| {},
++                );
++
++                let ui = &mut cols[1];
++                caption_tip(ui, &pal, tr(lang, "lbl_tr_list"), tooltip(lang, "tt_tr_list"));
++                ui.add_space(4.0);
++                browse_list_dir = path_row_hint(
++                    ui,
++                    &pal,
++                    "tr_list",
++                    &mut st.transfer.list,
++                    !busy,
++                    tooltip(lang, "tt_tr_pick_list_dir"),
++                    tr(lang, "ph_tr_list"),
++                    |ui| {
++                        // Vẽ từ phải sang trái: "×" ở ngoài cùng, rồi 📄, rồi 📁 (của hàng).
++                        ui.add_enabled_ui(!busy && has_list, |ui| {
++                            if icon_button(ui, &pal, "×").on_hover_text(tooltip(lang, "tt_tr_clear_list")).clicked() {
++                                clear_list = true;
++                            }
++                        });
++                        ui.add_enabled_ui(!busy, |ui| {
++                            if icon_button(ui, &pal, "📄").on_hover_text(tooltip(lang, "tt_tr_pick_txt")).clicked() {
++                                pick_list_file = true;
++                            }
++                        });
++                    },
++                );
++            });
++
++            ui.add_space(10.0);
++            // Kiểu khớp chỉ có tác dụng khi có danh sách lọc.
++            ui.add_enabled_ui(!busy && has_list, |ui| {
++                ui.horizontal_wrapped(|ui| {
++                    ui.add(Label::new(dim(tr(lang, "lbl_tr_match"), &pal)));
++                    for mode in MatchMode::ALL {
++                        let radio = ui.radio_value(&mut st.transfer.match_mode, mode, tr(lang, mode.label_key()));
++                        with_tip(radio, tooltip(lang, "tt_tr_match"));
++                    }
++                });
++            });
++        });
++
++        ui.add_space(CARD_GAP);
++        card(ui, &pal, |ui| {
++            // Đuôi file cần quét: theo hãng, rồi đuôi nhập tay và "gồm cả thư mục con".
++            caption(ui, &pal, tr(lang, "lbl_tr_exts"));
++            ui.add_space(4.0);
++            ui.add_enabled_ui(!busy, |ui| {
++                ui.horizontal_wrapped(|ui| {
++                    let mut brand = "";
++                    for (tick, (ext, name)) in st.transfer.ticks.iter_mut().zip(BRAND_EXTS) {
++                        // Mỗi hãng một nhãn; Canon có hai đuôi nên chỉ ghi nhãn ở đuôi đầu.
++                        if name != brand {
++                            if !brand.is_empty() {
++                                ui.add_space(10.0);
++                            }
++                            ui.add(Label::new(dim(name, &pal)));
++                            brand = name;
++                        }
++                        ui.add(Checkbox::new(tick, ext.to_lowercase()));
++                    }
++                });
++                ui.add_space(2.0);
++                ui.horizontal_wrapped(|ui| {
++                    ui.add(Label::new(dim(tr(lang, "lbl_tr_custom_exts"), &pal)));
++                    small_edit(
++                        ui,
++                        "tr_custom_exts",
++                        &mut st.transfer.custom_exts,
++                        180.0,
++                        tr(lang, "ph_tr_custom_exts"),
++                        !busy,
++                    );
++                    ui.add_space(8.0);
++                    let recursive = ui.add(Checkbox::new(&mut st.transfer.recursive, tr(lang, "chk_tr_recursive")));
++                    with_tip(recursive, tooltip(lang, "tt_tr_recursive"));
++                });
++            });
++
++            // Hành động (kèm nút BẮT ĐẦU ở bên phải, như màn của RAW Preset Toolkit) và cách xử lý trùng tên.
++            ui.add_space(10.0);
++            ui.horizontal(|ui| {
++                ui.add_enabled_ui(!busy, |ui| {
++                    ui.add(Label::new(dim(tr(lang, "lbl_tr_action"), &pal)));
++                    for action in Action::ALL {
++                        let radio = ui.radio_value(&mut st.transfer.action, action, tr(lang, action.label_key()));
++                        if action == Action::Move {
++                            with_tip(radio, tooltip(lang, "tt_tr_move"));
++                        }
++                    }
++                });
++                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
++                    let response = button(ui, &pal, Tone::Primary, tr(lang, "btn_tr_start"), !busy, 200.0);
++                    start = with_tip(response, tooltip(lang, "tt_tr_start")).clicked();
++                });
++            });
++            ui.add_enabled_ui(!busy, |ui| {
++                ui.horizontal_wrapped(|ui| {
++                    ui.add(Label::new(dim(tr(lang, "lbl_tr_conflict"), &pal)));
++                    for conflict in OnConflict::ALL {
++                        let radio =
++                            ui.radio_value(&mut st.transfer.on_conflict, conflict, tr(lang, conflict.label_key()));
++                        match conflict {
++                            OnConflict::Overwrite => with_tip(radio, tooltip(lang, "tt_tr_overwrite")),
++                            OnConflict::KeepBoth => with_tip(radio, tooltip(lang, "tt_tr_keep_both")),
++                            OnConflict::Skip => radio,
++                        };
++                    }
++                });
++            });
++
++            // Dòng trạng thái nằm ngay dưới nút: tiến trình khi đang chạy; sau đó là dòng kết quả (hay lỗi) đầu tiên của
++            // log để không phải cuộn xuống log mới biết kết quả; chưa chạy thì nhắc rằng nơi lưu được hỏi sau.
++            ui.add_space(10.0);
++            if let Some(progress) = &st.progress {
++                progress_block(ui, &pal, &progress.text, progress.fraction());
++            } else if let Some(line) = st.log.lines().first() {
++                ui.add(Label::new(status_text(line, &pal)).truncate());
++            } else {
++                ui.add(Label::new(dim(tr(lang, "lbl_tr_dest_note"), &pal)).truncate());
++            }
++        });
++        if busy && st.progress.is_none() {
++            ui.add_space(8.0);
++            ui.horizontal(|ui| busy_indicator(ui, &pal, tr(lang, "lbl_working")));
++        }
++
++        ui.add_space(CARD_GAP);
++        log_view(ui, &pal, "filter_log", &st.log, log_fill_height(ui), false);
++
++        if browse_source {
++            self.browse_dir(BrowseTarget::TransferSource);
++        }
++        if browse_list_dir {
++            self.browse_dir(BrowseTarget::TransferListDir);
++        }
++        if pick_list_file {
++            self.browse_file(BrowseTarget::TransferListFile);
++        }
++        if clear_list {
++            self.tools.filter.transfer.list.clear();
++        }
++        if start {
++            self.click_transfer_start();
++        }
++    }
++
++    /// Lọc RAW → Selects: ba nút của `_execute_smart_sync`.
++    fn ui_selects_body(&mut self, ui: &mut Ui) {
++        let pal = self.pal;
++        let lang = self.lang();
+         let st = &mut self.tools.filter;
+         let busy = st.busy;
+         let mut sync: Option<SyncMode> = None;
+@@ -107,4 +340,29 @@
+             self.click_sync(mode);
+         }
+     }
++
++    /// Khi có file đang được kéo qua cửa sổ (và trang đang nhận kéo-thả): phủ một lớp mờ có viền và dòng chữ "Thả ... vào
++    /// đây" lên cả cửa sổ.
++    pub(crate) fn ui_drop_overlay(&self, ctx: &Context) {
++        if !self.drop_target_active() || ctx.input(|i| i.raw.hovered_files.is_empty()) {
++            return;
++        }
++        let pal = self.pal;
++        let rect = ctx.content_rect();
++        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("filter_drop_overlay")));
++        painter.rect_filled(rect, CornerRadius::ZERO, pal.accent.gamma_multiply(0.14));
++        painter.rect_stroke(
++            rect.shrink(10.0),
++            CornerRadius::same(16),
++            Stroke::new(3.0, pal.accent),
++            StrokeKind::Inside,
++        );
++        painter.text(
++            rect.center(),
++            Align2::CENTER_CENTER,
++            tr(self.lang(), "lbl_tr_drop_overlay"),
++            font_bold(24.0),
++            pal.accent,
++        );
++    }
+ }
+diff -ruN a/crates/peamark-app/src/ui/tool_common.rs b/crates/peamark-app/src/ui/tool_common.rs
+--- a/crates/peamark-app/src/ui/tool_common.rs	2026-12-08 05:41:06.000000000 +0700
++++ b/crates/peamark-app/src/ui/tool_common.rs	2026-12-12 09:15:38.977217073 +0700
+@@ -28,6 +28,12 @@
+     ui.add(Label::new(RichText::new(text).font(font_bold(12.5)).color(pal.text_dim)));
+ }
+ 
++/// Nhãn nhóm có gợi ý khi rê chuột vào chữ.
++pub fn caption_tip(ui: &mut Ui, pal: &Palette, text: &str, tip: &str) {
++    let label = Label::new(RichText::new(text).font(font_bold(12.5)).color(pal.text_dim)).sense(Sense::hover());
++    with_tip(ui.add(label), tip);
++}
++
+ /// Hàng đường dẫn: ô nhập kéo giãn hết chỗ rồi nút 📁; `extra` vẽ thêm nút ở bên phải (vd. "+" và "×").
+ /// Trả về `true` khi bấm nút chọn thư mục.
+ pub fn path_row(
+@@ -39,6 +45,21 @@
+     browse_tip: &str,
+     extra: impl FnOnce(&mut Ui),
+ ) -> bool {
++    path_row_hint(ui, pal, salt, text, enabled, browse_tip, "", extra)
++}
++
++/// Như [`path_row`] nhưng ô nhập có chữ gợi ý mờ khi còn trống.
++#[allow(clippy::too_many_arguments)]
++pub fn path_row_hint(
++    ui: &mut Ui,
++    pal: &Palette,
++    salt: impl AsIdSalt,
++    text: &mut String,
++    enabled: bool,
++    browse_tip: &str,
++    hint: &str,
++    extra: impl FnOnce(&mut Ui),
++) -> bool {
+     let mut browse = false;
+     ui.horizontal(|ui| {
+         // Vẽ từ phải sang trái: nút phụ, nút 📁, rồi ô nhập lấy hết phần còn lại.
+@@ -51,7 +72,11 @@
+             });
+             ui.add_enabled(
+                 enabled,
+-                TextEdit::singleline(text).id_salt(salt).desired_width(f32::INFINITY).margin(Margin::symmetric(12, 9)),
++                TextEdit::singleline(text)
++                    .id_salt(salt)
++                    .hint_text(hint)
++                    .desired_width(f32::INFINITY)
++                    .margin(Margin::symmetric(12, 9)),
+             );
+         });
+     });
+diff -ruN a/crates/peamark-core/src/i18n.rs b/crates/peamark-core/src/i18n.rs
+--- a/crates/peamark-core/src/i18n.rs	2026-12-10 06:56:02.794616888 +0700
++++ b/crates/peamark-core/src/i18n.rs	2026-12-12 19:15:31.217676694 +0700
+@@ -126,6 +126,206 @@
+     t!("btn_sync_folder", "📁 THEO THƯ MỤC", "📁 BY FOLDER", "📁 按文件夹"),
+     t!("btn_sync_img", "📸 TỰ ĐỘNG QUÉT", "📸 AUTO SCAN", "📸 按图像"),
+     t!("btn_sync_txt", "📄 THEO TXT", "📄 BY TXT", "📄 按 TXT"),
++    // ---- Tab Lọc file: thanh chế độ và chế độ "Lọc & Sao chép" (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit) ----
++    t!("lbl_filter_mode", "Chế độ:", "Mode:", "模式:"),
++    t!("mode_filter_transfer", "Lọc & Sao chép", "Filter & Copy", "过滤并复制"),
++    t!("mode_filter_selects", "Lọc RAW → Selects", "RAW → Selects", "RAW → Selects"),
++    t!(
++        "lbl_tr_source",
++        "Thư mục nguồn (chứa file cần lọc)",
++        "Source folder (the files to filter)",
++        "源文件夹（待过滤的文件）"
++    ),
++    t!("ph_tr_source", "Chọn hoặc kéo-thả thư mục vào đây", "Pick or drop a folder here", "选择或拖放文件夹到此处"),
++    t!("lbl_tr_list", "Danh sách lọc (tuỳ chọn)", "Filter list (optional)", "过滤列表（可选）"),
++    t!(
++        "ph_tr_list",
++        "Bỏ trống: lấy mọi file khớp đuôi",
++        "Empty: take every matching file",
++        "留空：取所有符合扩展名的文件"
++    ),
++    t!("lbl_tr_match", "Kiểu khớp khi lọc theo danh sách", "How to match the list", "列表匹配方式"),
++    t!(
++        "opt_tr_match_exact",
++        "Khớp 100% cả tên lẫn đuôi file",
++        "Exact: name and extension must both match",
++        "完全匹配：文件名和扩展名都必须一致"
++    ),
++    t!(
++        "opt_tr_match_name",
++        "Chỉ cần trùng tên file (bỏ qua đuôi)",
++        "Name only (ignore the extension)",
++        "仅文件名相同（忽略扩展名）"
++    ),
++    t!("lbl_tr_exts", "Đuôi file cần quét", "File extensions to scan", "要扫描的文件扩展名"),
++    t!(
++        "lbl_tr_custom_exts",
++        "Đuôi khác (cách nhau bởi dấu phẩy):",
++        "Other extensions (comma-separated):",
++        "其他扩展名（用逗号分隔）："
++    ),
++    t!("ph_tr_custom_exts", "vd: jpg, xmp, cos", "e.g. jpg, xmp, cos", "例如：jpg, xmp, cos"),
++    t!("chk_tr_recursive", "Gồm cả thư mục con", "Include subfolders", "包含子文件夹"),
++    t!("lbl_tr_action", "Hành động:", "Action:", "操作："),
++    t!("opt_tr_copy", "Sao chép (Copy)", "Copy", "复制 (Copy)"),
++    t!("opt_tr_move", "Di chuyển (Move)", "Move", "移动 (Move)"),
++    t!(
++        "lbl_tr_conflict",
++        "Nếu trùng tên ở đích:",
++        "If the name already exists at the destination:",
++        "如果目标位置已有同名文件："
++    ),
++    t!("opt_tr_overwrite", "Ghi đè", "Overwrite", "覆盖"),
++    t!("opt_tr_skip", "Bỏ qua", "Skip", "跳过"),
++    t!("opt_tr_keep_both", "Đổi tên (giữ cả hai)", "Rename (keep both)", "重命名（两者都保留）"),
++    t!("btn_tr_start", "▶ BẮT ĐẦU", "▶ START", "▶ 开始"),
++    t!(
++        "lbl_tr_dest_note",
++        "Thư mục lưu được hỏi khi bấm BẮT ĐẦU.",
++        "You choose where to save when you press START.",
++        "点击“开始”后再选择保存位置。"
++    ),
++    t!(
++        "lbl_tr_drop_overlay",
++        "Thả thư mục hoặc file .txt vào đây",
++        "Drop a folder or a .txt file here",
++        "将文件夹或 .txt 文件拖放到此处"
++    ),
++    t!(
++        "msg_tr_dropped_source",
++        "Đã đặt làm thư mục nguồn: {path}",
++        "Set as the source folder: {path}",
++        "已设为源文件夹：{path}"
++    ),
++    t!(
++        "msg_tr_dropped_list",
++        "Đã đặt làm danh sách lọc: {path}",
++        "Set as the filter list: {path}",
++        "已设为过滤列表：{path}"
++    ),
++    t!(
++        "msg_tr_dropped_ignored",
++        "Chỉ nhận thư mục hoặc file .txt: đã bỏ qua {n} mục.",
++        "Only folders and .txt files are accepted: {n} item(s) ignored.",
++        "仅接受文件夹或 .txt 文件：已忽略 {n} 项。"
++    ),
++    t!(
++        "title_tr_pick_dest",
++        "Chọn thư mục để lưu file",
++        "Choose the folder to save the files to",
++        "选择保存文件的文件夹"
++    ),
++    t!(
++        "title_tr_pick_list_dir",
++        "Chọn thư mục làm danh sách lọc",
++        "Select the folder to use as the filter list",
++        "选择作为过滤列表的文件夹"
++    ),
++    t!(
++        "msg_tr_list_missing",
++        "❌ Không tìm thấy danh sách lọc: {path}",
++        "❌ Filter list not found: {path}",
++        "❌ 找不到过滤列表：{path}"
++    ),
++    t!(
++        "msg_tr_list_read_error",
++        "❌ Không đọc được danh sách lọc: {e}",
++        "❌ Could not read the filter list: {e}",
++        "❌ 无法读取过滤列表：{e}"
++    ),
++    t!(
++        "msg_tr_list_not_text",
++        "❌ Danh sách lọc phải là file văn bản .txt hoặc một thư mục.",
++        "❌ The filter list must be a .txt text file or a folder.",
++        "❌ 过滤列表必须是 .txt 文本文件或文件夹。"
++    ),
++    t!(
++        "msg_tr_list_empty",
++        "❌ Danh sách lọc không có tên file nào. Bấm × để bỏ danh sách nếu muốn lấy toàn bộ file khớp đuôi.",
++        "❌ The filter list has no file names. Press × to clear it if you want every file with a matching extension.",
++        "❌ 过滤列表中没有文件名。如需取所有扩展名匹配的文件，请点击 × 清除列表。"
++    ),
++    t!(
++        "msg_tr_same_dir",
++        "❌ Thư mục lưu không được trùng với thư mục nguồn.",
++        "❌ The destination folder cannot be the source folder.",
++        "❌ 目标文件夹不能与源文件夹相同。"
++    ),
++    t!(
++        "msg_tr_dest_error",
++        "❌ Không tạo được thư mục lưu: {e}",
++        "❌ Could not create the destination folder: {e}",
++        "❌ 无法创建目标文件夹：{e}"
++    ),
++    t!("msg_tr_scanning", "Đang quét và lọc file...", "Scanning and filtering...", "正在扫描并过滤文件…"),
++    t!("msg_tr_copying", "Đang sao chép: {name} ({i}/{n})", "Copying: {name} ({i}/{n})", "正在复制：{name}（{i}/{n}）"),
++    t!("msg_tr_moving", "Đang di chuyển: {name} ({i}/{n})", "Moving: {name} ({i}/{n})", "正在移动：{name}（{i}/{n}）"),
++    t!(
++        "msg_tr_none_scanned",
++        "⚠️ Không tìm thấy file nào có đuôi đã chọn trong thư mục nguồn.",
++        "⚠️ No files with the selected extensions were found in the source folder.",
++        "⚠️ 在源文件夹中没有找到所选扩展名的文件。"
++    ),
++    t!(
++        "msg_tr_none_matched",
++        "⚠️ Đã quét {n} file nhưng không có file nào khớp danh sách lọc.",
++        "⚠️ Scanned {n} files but none matches the filter list.",
++        "⚠️ 已扫描 {n} 个文件，但没有文件匹配过滤列表。"
++    ),
++    t!(
++        "msg_tr_done_copy",
++        "✅ Đã sao chép {done}/{total} file vào: {dest}",
++        "✅ Copied {done}/{total} files to: {dest}",
++        "✅ 已复制 {done}/{total} 个文件到：{dest}"
++    ),
++    t!(
++        "msg_tr_done_move",
++        "✅ Đã di chuyển {done}/{total} file vào: {dest}",
++        "✅ Moved {done}/{total} files to: {dest}",
++        "✅ 已移动 {done}/{total} 个文件到：{dest}"
++    ),
++    t!("lbl_tr_cnt_skipped", "Bỏ qua {n}", "Skipped {n}", "跳过 {n}"),
++    t!("lbl_tr_cnt_renamed", "Đổi tên {n}", "Renamed {n}", "重命名 {n}"),
++    t!("lbl_tr_cnt_overwritten", "Ghi đè {n}", "Overwritten {n}", "覆盖 {n}"),
++    t!("lbl_tr_cnt_failed", "Lỗi {n}", "Failed {n}", "失败 {n}"),
++    t!(
++        "msg_tr_item_skipped",
++        "⏭ {name}: ở đích đã có file cùng tên, bỏ qua",
++        "⏭ {name}: a file with this name already exists at the destination, skipped",
++        "⏭ {name}：目标位置已有同名文件，已跳过"
++    ),
++    t!(
++        "msg_tr_item_overwritten",
++        "♻ {name}: đã ghi đè file cùng tên ở đích",
++        "♻ {name}: overwrote the file with the same name at the destination",
++        "♻ {name}：已覆盖目标位置的同名文件"
++    ),
++    t!(
++        "msg_tr_item_renamed",
++        "✏ {name} → {new}: ở đích đã có file cùng tên, lưu với tên mới",
++        "✏ {name} → {new}: the name was already taken at the destination, saved under a new name",
++        "✏ {name} → {new}：目标位置已有同名文件，已用新名称保存"
++    ),
++    t!("msg_tr_item_failed", "❌ {name}: {e}", "❌ {name}: {e}", "❌ {name}：{e}"),
++    t!(
++        "msg_tr_item_source_kept",
++        "❌ {name}: đã chép sang đích nhưng không xoá được file gốc ({e})",
++        "❌ {name}: copied to the destination but the original could not be deleted ({e})",
++        "❌ {name}：已复制到目标位置，但无法删除原文件（{e}）"
++    ),
++    t!("msg_tr_more", "… và {n} dòng nữa", "… and {n} more", "…另有 {n} 条"),
++    t!(
++        "msg_tr_missing",
++        "⚠️ {n} mục trong danh sách không có file nào khớp:",
++        "⚠️ {n} list entries have no matching file:",
++        "⚠️ 列表中有 {n} 项没有匹配的文件："
++    ),
++    t!(
++        "msg_tr_hint_name_only",
++        "💡 Danh sách ghi tên không kèm đuôi? Hãy chọn kiểu khớp \"Chỉ cần trùng tên file (bỏ qua đuôi)\".",
++        "💡 Does the list give names without extensions? Choose the \"Name only (ignore the extension)\" match type.",
++        "💡 列表中的名称不带扩展名？请选择“仅文件名相同（忽略扩展名）”匹配方式。"
++    ),
+     // ---- Tab Preset (LR → C1, C1 → C1, LR → LR) ----
+     t!("btn_convert_lr", "CHUYỂN ĐỔI", "⚡ CONVERT NOW", "⚡ 立即转换"),
+     t!("mode_preset_lrc1", "LR → C1", "LR → C1", "LR → C1"),
+@@ -705,6 +905,72 @@
+         "根据 .txt 列表中的文件名过滤和复制 RAW"
+     ),
+     t!(
++        "tt_tr_list",
++        "Chỉ lấy các file có tên nằm trong danh sách: file .txt (mỗi tên một hàng, hoặc cách nhau bởi dấu phẩy) hoặc một thư mục (lấy tên mọi file trong đó). Để trống thì lấy toàn bộ file khớp đuôi. Cũng có thể kéo-thả file .txt hoặc thư mục vào cửa sổ.",
++        "Only take files whose names are in the list: a .txt file (one name per line, or comma-separated) or a folder (the names of all files in it). Leave it empty to take every file with a matching extension. You can also drop a .txt file or a folder onto the window.",
++        "只取名称在列表中的文件：.txt 文件（每行一个名称，或用逗号分隔）或文件夹（其中所有文件的名称）。留空则取所有扩展名匹配的文件。也可以把 .txt 文件或文件夹拖放到窗口中。"
++    ),
++    t!(
++        "tt_tr_source",
++        "Thư mục chứa các file cần lọc. Kéo-thả thư mục vào cửa sổ cũng được: thư mục đầu tiên thành thư mục nguồn, thư mục tiếp theo thành danh sách lọc (file .txt luôn thành danh sách lọc).",
++        "The folder holding the files to filter. You can also drop folders onto the window: the first folder becomes the source, the next one the filter list (a .txt file is always the filter list).",
++        "存放待过滤文件的文件夹。也可以把文件夹拖放到窗口中：第一个文件夹作为源文件夹，下一个作为过滤列表（.txt 文件始终作为过滤列表）。"
++    ),
++    t!(
++        "tt_tr_pick_txt",
++        "Chọn file .txt làm danh sách lọc",
++        "Pick a .txt file as the filter list",
++        "选择 .txt 文件作为过滤列表"
++    ),
++    t!(
++        "tt_tr_pick_list_dir",
++        "Chọn thư mục làm danh sách lọc (lấy tên mọi file trong đó, kể cả thư mục con)",
++        "Pick a folder as the filter list (the names of all files in it, subfolders included)",
++        "选择文件夹作为过滤列表（其中所有文件的名称，包括子文件夹）"
++    ),
++    t!(
++        "tt_tr_clear_list",
++        "Bỏ danh sách lọc (lấy toàn bộ file khớp đuôi)",
++        "Clear the filter list (take every file with a matching extension)",
++        "清除过滤列表（取所有扩展名匹配的文件）"
++    ),
++    t!(
++        "tt_tr_match",
++        "Chỉ có tác dụng khi có danh sách lọc. \"Chỉ trùng tên\": mục DSC0001 hay DSC0001.JPG đều khớp DSC0001.ARW (và DSC0001.ARW.cos của Capture One).",
++        "Only matters when there is a filter list. \"Name only\": an entry DSC0001 or DSC0001.JPG matches DSC0001.ARW (and Capture One's DSC0001.ARW.cos).",
++        "仅在有过滤列表时生效。“仅文件名相同”：条目 DSC0001 或 DSC0001.JPG 都匹配 DSC0001.ARW（以及 Capture One 的 DSC0001.ARW.cos）。"
++    ),
++    t!(
++        "tt_tr_recursive",
++        "Quét cả các thư mục con của thư mục nguồn. File vẫn được lưu phẳng vào thư mục lưu.",
++        "Also scan the subfolders of the source folder. Files are still saved flat into the destination folder.",
++        "同时扫描源文件夹的子文件夹。文件仍会平铺保存到目标文件夹。"
++    ),
++    t!(
++        "tt_tr_move",
++        "Di chuyển: file gốc bị xoá khỏi thư mục nguồn sau khi sang thư mục lưu",
++        "Move: the originals are removed from the source folder once they are in the destination",
++        "移动：文件到达目标文件夹后，将从源文件夹中删除原文件"
++    ),
++    t!(
++        "tt_tr_overwrite",
++        "Cẩn thận: file cùng tên đã có ở thư mục lưu sẽ bị thay bằng file nguồn",
++        "Careful: a file with the same name already in the destination is replaced by the source file",
++        "注意：目标文件夹中已有的同名文件将被源文件替换"
++    ),
++    t!(
++        "tt_tr_keep_both",
++        "File nguồn được lưu với tên mới: DSC0001_1.ARW, DSC0001_2.ARW...",
++        "The source file is saved under a new name: DSC0001_1.ARW, DSC0001_2.ARW...",
++        "源文件将以新名称保存：DSC0001_1.ARW、DSC0001_2.ARW……"
++    ),
++    t!(
++        "tt_tr_start",
++        "Quét thư mục nguồn, lọc theo danh sách rồi hỏi thư mục lưu để sao chép/di chuyển",
++        "Scan the source folder, filter by the list, then ask where to save and copy/move",
++        "扫描源文件夹，按列表过滤，然后询问保存位置并复制/移动"
++    ),
++    t!(
+         "tt_chk_autostart",
+         "Tự động mở ứng dụng khi khởi động máy tính",
+         "Automatically run the app when Windows starts",
+@@ -792,9 +1058,9 @@
+     ),
+     t!(
+         "tt_tab_tools",
+-        "Lọc file RAW dựa trên ảnh/txt khách gửi",
+-        "Filter RAW files based on retouched images",
+-        "基于修饰图像的智能 RAW 过滤"
++        "Lọc file theo danh sách (.txt hoặc thư mục) rồi sao chép/di chuyển; hoặc lọc RAW theo ảnh khách chọn vào Selects",
++        "Filter files by a list (.txt or folder) and copy/move them; or filter RAW into Selects by the client's picks",
++        "按列表（.txt 或文件夹）过滤文件并复制/移动；或根据客户选片将 RAW 过滤到 Selects"
+     ),
+     t!(
+         "tt_tab_preset",
+diff -ruN a/crates/peamark-core/src/tools/mod.rs b/crates/peamark-core/src/tools/mod.rs
+--- a/crates/peamark-core/src/tools/mod.rs	2026-12-08 08:23:46.035804720 +0700
++++ b/crates/peamark-core/src/tools/mod.rs	2026-12-12 03:27:20.106999569 +0700
+@@ -14,6 +14,7 @@
+ pub mod pytext;
+ pub mod space;
+ pub mod text;
++pub mod transfer;
+ 
+ /// `VIDEO_EXTS` của `PeaTools.py`.
+ pub const VIDEO_EXTS: &[&str] = &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".mpeg", ".mpg", ".mxf"];
+diff -ruN a/crates/peamark-core/src/tools/transfer.rs b/crates/peamark-core/src/tools/transfer.rs
+--- a/crates/peamark-core/src/tools/transfer.rs	1970-01-01 08:00:00.000000000 +0800
++++ b/crates/peamark-core/src/tools/transfer.rs	2026-12-12 09:13:04.224078194 +0700
+@@ -0,0 +1,1295 @@
++//! Tab Lọc file, chế độ "Lọc & Sao chép": lấy các file có đuôi đã chọn trong thư mục nguồn (RAW của các hãng máy ảnh và
++//! đuôi tuỳ ý), tuỳ chọn chỉ giữ những file có trong một danh sách lọc (file `.txt` hoặc một thư mục), rồi sao chép hoặc
++//! di chuyển sang thư mục đích.
++//!
++//! Luồng này học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, khác ở chỗ thư mục đích không có sẵn trên
++//! giao diện: giao diện chỉ hỏi lúc bấm Bắt đầu. Khác với "Lọc RAW → Selects" (module `filter`: so khớp mờ theo số trong
++//! tên rồi dời vào thư mục `Selects` của dự án), ở đây việc so khớp là đúng tên:
++//!
++//! - [`MatchMode::Exact`]: cả tên lẫn đuôi phải giống mục trong danh sách (`DSC0001.ARW`), không phân biệt hoa thường.
++//! - [`MatchMode::NameOnly`]: chỉ cần trùng tên, bỏ qua đuôi (`DSC0001` hay `DSC0001.JPG` trong danh sách đều khớp
++//!   `DSC0001.ARW`). File đi kèm của Capture One (`DSC0001.ARW.cos`) cũng được tính là tên `DSC0001`.
++//!
++//! Các hàm ở đây không hỏi người dùng gì và không gọi server (tab này miễn phí): chọn thư mục đích và hiện kết quả nằm ở
++//! giao diện, xen giữa [`FilterList::load`] -> [`plan`] -> [`run`].
++//!
++//! # Danh sách lọc
++//!
++//! Danh sách là file văn bản (UTF-8 có hoặc không có BOM, hoặc UTF-16 có BOM) hoặc một thư mục (mọi file trong đó, kể cả
++//! thư mục con, lấy tên đầy đủ). Trong file văn bản, các mục cách nhau bởi xuống dòng, dấu phẩy, dấu chấm phẩy hoặc dấu
++//! tab; dấu nháy quanh tên và phần đường dẫn đứng trước tên bị bỏ (dán trực tiếp được kết quả "Copy as path" của
++//! Explorer). Mục có khoảng trắng bên trong được thử nguyên văn trước (`IMG 0001.ARW`); không có file nào khớp thì mới
++//! tách theo khoảng trắng (danh sách một hàng `DSC0001 DSC0002`).
++//!
++//! # Trùng tên ở đích
++//!
++//! Đích là một thư mục phẳng: file của các thư mục con khác nhau có thể trùng tên. [`OnConflict`] quyết định cách xử lý
++//! khi đích đã có file cùng tên. File trùng tên với một file vừa được đặt vào đích CHÍNH TRONG LẦN CHẠY NÀY thì không bao
++//! giờ bị ghi đè (chọn Ghi đè cũng đổi tên), để một file nguồn không xoá mất file nguồn khác.
++
++use std::{
++    collections::{BTreeSet, HashMap, HashSet},
++    fmt, fs, io,
++    path::{Path, PathBuf},
++};
++
++use super::{
++    RAW_EXTS,
++    filter::matches_ext,
++    has_ext,
++    pathutil::{self, abspath, basename, compare_logical, copy2, splitext, walk},
++};
++
++/// Các ô tick đuôi file theo hãng máy ảnh, đúng thứ tự hiển thị: (đuôi viết hoa kèm dấu chấm, hãng).
++pub const BRAND_EXTS: [(&str, &str); 6] = [
++    (".ARW", "Sony"),
++    (".CR2", "Canon"),
++    (".CR3", "Canon"),
++    (".RAF", "Fujifilm"),
++    (".NEF", "Nikon"),
++    (".RW2", "Panasonic"),
++];
++
++/// File danh sách lớn hơn mức này không được coi là danh sách (một danh sách tên file chỉ vài trăm KB; lớn hơn nhiều khả
++/// năng là ảnh hay RAW kéo nhầm vào ô danh sách).
++pub const MAX_LIST_BYTES: u64 = 8 * 1024 * 1024;
++
++/// Số lần thử đặt tên mới (`name_1`, `name_2`...) trước khi bỏ cuộc.
++const MAX_RENAME_TRIES: u32 = 9999;
++
++/// File rác của macOS ("._DSC0001.ARW" do AppleDouble sinh ra khi chép sang ổ exFAT/FAT) mang đúng đuôi RAW nhưng không
++/// phải ảnh: luôn bị bỏ qua khi quét.
++fn is_appledouble(name: &str) -> bool {
++    name.starts_with("._")
++}
++
++/// Tên file rác không đáng nằm trong danh sách lấy từ một thư mục.
++fn is_junk_name(name: &str) -> bool {
++    let lower = name.to_lowercase();
++    is_appledouble(name) || matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Các lựa chọn
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Kiểu khớp khi lọc theo danh sách.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum MatchMode {
++    /// Khớp 100% cả tên lẫn đuôi file. Mặc định.
++    #[default]
++    Exact,
++    /// Chỉ cần trùng tên file, bỏ qua đuôi.
++    NameOnly,
++}
++
++impl MatchMode {
++    /// Theo thứ tự hiển thị trên giao diện.
++    pub const ALL: [MatchMode; 2] = [MatchMode::Exact, MatchMode::NameOnly];
++
++    pub fn label_key(self) -> &'static str {
++        match self {
++            MatchMode::Exact => "opt_tr_match_exact",
++            MatchMode::NameOnly => "opt_tr_match_name",
++        }
++    }
++}
++
++/// Sao chép (giữ file gốc) hay di chuyển (xoá file gốc sau khi sang đích).
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum Action {
++    /// Sao chép. Mặc định: không động tới file gốc.
++    #[default]
++    Copy,
++    Move,
++}
++
++impl Action {
++    pub const ALL: [Action; 2] = [Action::Copy, Action::Move];
++
++    pub fn label_key(self) -> &'static str {
++        match self {
++            Action::Copy => "opt_tr_copy",
++            Action::Move => "opt_tr_move",
++        }
++    }
++}
++
++/// Cách xử lý khi thư mục đích đã có file cùng tên.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum OnConflict {
++    /// Ghi đè file ở đích.
++    Overwrite,
++    /// Bỏ qua file nguồn, giữ nguyên file ở đích. Mặc định: không làm mất dữ liệu nào, chạy lại nhiều lần vẫn an toàn.
++    #[default]
++    Skip,
++    /// Giữ cả hai: file nguồn được lưu với tên mới `tên_1.đuôi`, `tên_2.đuôi`...
++    KeepBoth,
++}
++
++impl OnConflict {
++    /// Theo thứ tự hiển thị trên giao diện (như màn của RAW Preset Toolkit).
++    pub const ALL: [OnConflict; 3] = [OnConflict::Overwrite, OnConflict::Skip, OnConflict::KeepBoth];
++
++    pub fn label_key(self) -> &'static str {
++        match self {
++            OnConflict::Overwrite => "opt_tr_overwrite",
++            OnConflict::Skip => "opt_tr_skip",
++            OnConflict::KeepBoth => "opt_tr_keep_both",
++        }
++    }
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Danh sách lọc
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Lỗi nạp danh sách lọc.
++#[derive(Debug)]
++pub enum ListError {
++    /// Không đọc được file hoặc thư mục.
++    Io(io::Error),
++    /// Không phải file văn bản (quá lớn, hoặc có byte NUL như ảnh/RAW).
++    NotText,
++}
++
++impl fmt::Display for ListError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            ListError::Io(e) => write!(f, "{e}"),
++            ListError::NotText => f.write_str("not a text file"),
++        }
++    }
++}
++
++impl std::error::Error for ListError {}
++
++/// Một mục của danh sách: tên file như người dùng ghi (đã bỏ nháy và đường dẫn).
++#[derive(Clone, Debug, PartialEq, Eq)]
++struct Entry {
++    name: String,
++    /// Được phép tách theo khoảng trắng khi nguyên văn không khớp file nào (chỉ với mục từ file văn bản).
++    splittable: bool,
++}
++
++/// Danh sách lọc: các tên file (có hoặc không có đuôi) cần giữ lại.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct FilterList {
++    entries: Vec<Entry>,
++}
++
++impl FilterList {
++    /// Từ nội dung file văn bản. Bỏ mục trống và mục trùng (không phân biệt hoa thường), giữ thứ tự xuất hiện.
++    pub fn from_text(text: &str) -> FilterList {
++        let mut seen = HashSet::new();
++        let mut entries = Vec::new();
++        for part in text.split(['\n', '\r', ',', ';', '\t']) {
++            if let Some(name) = clean_entry(part)
++                && seen.insert(name.to_lowercase())
++            {
++                let splittable = name.chars().any(char::is_whitespace);
++                entries.push(Entry { name, splittable });
++            }
++        }
++        FilterList { entries }
++    }
++
++    /// Từ một thư mục: tên đầy đủ của mọi file trong đó (kể cả thư mục con), trừ file rác của hệ điều hành. Tên được giữ
++    /// nguyên văn (không tách theo khoảng trắng).
++    pub fn from_folder(dir: &Path) -> FilterList {
++        let mut seen = HashSet::new();
++        let mut names = Vec::new();
++        walk(dir, |_, _, files| {
++            for file in files {
++                if !is_junk_name(file) && seen.insert(file.to_lowercase()) {
++                    names.push(file.clone());
++                }
++            }
++            true
++        });
++        names.sort_by(|a, b| compare_logical(a, b).then_with(|| a.cmp(b)));
++        FilterList { entries: names.into_iter().map(|name| Entry { name, splittable: false }).collect() }
++    }
++
++    /// Nạp từ đường dẫn người dùng chọn: thư mục thì liệt kê file, ngược lại đọc như file văn bản.
++    pub fn load(path: &Path) -> Result<FilterList, ListError> {
++        if path.is_dir() {
++            return Ok(FilterList::from_folder(path));
++        }
++        let meta = fs::metadata(path).map_err(ListError::Io)?;
++        if meta.len() > MAX_LIST_BYTES {
++            return Err(ListError::NotText);
++        }
++        let bytes = fs::read(path).map_err(ListError::Io)?;
++        Ok(FilterList::from_text(&decode_text(&bytes)?))
++    }
++
++    /// Số mục.
++    pub fn len(&self) -> usize {
++        self.entries.len()
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.entries.is_empty()
++    }
++
++    /// Tên các mục theo thứ tự trong danh sách.
++    pub fn names(&self) -> impl Iterator<Item = &str> {
++        self.entries.iter().map(|e| e.name.as_str())
++    }
++}
++
++/// Bỏ khoảng trắng, dấu nháy quanh tên và phần đường dẫn đứng trước tên. Rỗng thì `None`.
++fn clean_entry(raw: &str) -> Option<String> {
++    let trimmed = raw.trim().trim_matches(|c| matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’')).trim();
++    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
++    (!name.is_empty()).then(|| name.to_string())
++}
++
++/// Giải mã file văn bản: UTF-8 (BOM bỏ đi), UTF-16 LE/BE theo BOM; byte hỏng thành U+FFFD. Có byte NUL thì không phải văn
++/// bản.
++fn decode_text(bytes: &[u8]) -> Result<String, ListError> {
++    fn utf16(bytes: &[u8], read: fn([u8; 2]) -> u16) -> String {
++        let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| read([pair[0], pair[1]])).collect();
++        String::from_utf16_lossy(&units)
++    }
++    let text = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
++        String::from_utf8_lossy(rest).into_owned()
++    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
++        utf16(rest, u16::from_le_bytes)
++    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
++        utf16(rest, u16::from_be_bytes)
++    } else {
++        String::from_utf8_lossy(bytes).into_owned()
++    };
++    if text.contains('\0') { Err(ListError::NotText) } else { Ok(text) }
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Quét và so khớp
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Đường dẫn để so sánh: đã giải symlink nếu được (không thì chỉ chuẩn hoá), viết thường trên Windows.
++fn compare_key(path: &Path) -> PathBuf {
++    let resolved = fs::canonicalize(path).unwrap_or_else(|_| abspath(path));
++    if cfg!(windows) { PathBuf::from(resolved.to_string_lossy().to_lowercase()) } else { resolved }
++}
++
++/// Hai đường dẫn trỏ tới cùng một mục không (thư mục đích trùng thư mục nguồn...).
++pub fn same_path(a: &Path, b: &Path) -> bool {
++    compare_key(a) == compare_key(b)
++}
++
++/// `child` nằm trong `parent` (khác chính `parent`) không.
++pub fn is_inside(child: &Path, parent: &Path) -> bool {
++    let (child, parent) = (compare_key(child), compare_key(parent));
++    child != parent && child.starts_with(parent)
++}
++
++fn file_name(path: &Path) -> String {
++    basename(path)
++}
++
++/// Mọi file có đuôi khớp `exts` trong `source` (chỉ cấp trên cùng nếu không `recursive`), theo thứ tự tên như Explorer.
++/// Thư mục `dest` nằm trong `source` bị bỏ qua để file vừa chép/dời không bị quét lại.
++pub fn scan(source: &Path, dest: &Path, exts: &[String], recursive: bool) -> Vec<PathBuf> {
++    let skip = is_inside(dest, source).then(|| compare_key(dest));
++    let mut found = Vec::new();
++    walk(source, |root, dirs, files| {
++        found.extend(files.iter().filter(|f| !is_appledouble(f) && matches_ext(f, exts)).map(|f| root.join(f)));
++        if !recursive {
++            dirs.clear();
++        } else if let Some(skip) = &skip {
++            dirs.retain(|d| compare_key(&root.join(d)) != *skip);
++        }
++        true
++    });
++    found.sort_by(|a, b| {
++        compare_logical(&a.to_string_lossy(), &b.to_string_lossy()).then_with(|| a.as_os_str().cmp(b.as_os_str()))
++    });
++    found
++}
++
++/// Phần sau dấu chấm cuối có giống một đuôi file thật không: 1-5 ký tự chữ-số ASCII và có ít nhất một chữ cái (`jpg`,
++/// `cr3`, `mp4`; không phải `0001` của tên `IMG.0001`).
++fn looks_like_ext(ext_with_dot: &str) -> bool {
++    let ext = ext_with_dot.strip_prefix('.').unwrap_or("");
++    (1..=5).contains(&ext.len())
++        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
++        && ext.bytes().any(|b| b.is_ascii_alphabetic())
++}
++
++/// Tên có đuôi file thật không (`DSC0001.JPG` có; `DSC0001` và `IMG.0001` không).
++pub fn has_file_extension(name: &str) -> bool {
++    looks_like_ext(splitext(name).1)
++}
++
++/// Tên không đuôi của một tên file (đã viết thường). Nếu phần còn lại vẫn kết thúc bằng đuôi RAW (`dsc0001.arw.cos`, file
++/// đi kèm của Capture One) thì có thêm tên bỏ luôn đuôi RAW đó (`dsc0001`). Phần sau dấu chấm cuối không giống đuôi file
++/// (`img.0001`) thì giữ nguyên tên.
++fn stem_keys(lower: &str) -> Vec<String> {
++    let (stem, ext) = splitext(lower);
++    if !looks_like_ext(ext) {
++        return vec![lower.to_string()];
++    }
++    let mut keys = vec![stem.to_string()];
++    let (inner, inner_ext) = splitext(stem);
++    if has_ext(RAW_EXTS, inner_ext) {
++        keys.push(inner.to_string());
++    }
++    keys
++}
++
++/// Các khoá của một tên file trong chỉ mục: nguyên tên thường (khớp đủ) hoặc tên không đuôi (chỉ trùng tên).
++fn file_keys(name: &str, mode: MatchMode) -> Vec<String> {
++    let lower = name.to_lowercase();
++    match mode {
++        MatchMode::Exact => vec![lower],
++        MatchMode::NameOnly => stem_keys(&lower),
++    }
++}
++
++/// Các khoá tra cứu của một mục danh sách. Ở chế độ chỉ trùng tên, mục có đuôi (`DSC0001.JPG`) tra cả tên không đuôi lẫn
++/// nguyên văn (nguyên văn để khớp `DSC0001.JPG.cos`).
++fn entry_keys(name: &str, mode: MatchMode) -> Vec<String> {
++    let lower = name.to_lowercase();
++    match mode {
++        MatchMode::Exact => vec![lower],
++        MatchMode::NameOnly => {
++            let mut keys = vec![lower.clone()];
++            for key in stem_keys(&lower) {
++                if !keys.contains(&key) {
++                    keys.push(key);
++                }
++            }
++            keys
++        }
++    }
++}
++
++/// Kết quả lọc một danh sách các file đã quét.
++struct Selection {
++    /// Chỉ số các file được chọn, tăng dần (theo thứ tự quét).
++    chosen: BTreeSet<usize>,
++    /// Các mục của danh sách không có file khớp, theo thứ tự xuất hiện, không trùng.
++    missing: Vec<String>,
++}
++
++fn select(files: &[PathBuf], list: &FilterList, mode: MatchMode) -> Selection {
++    let mut index: HashMap<String, Vec<usize>> = HashMap::new();
++    for (i, path) in files.iter().enumerate() {
++        for key in file_keys(&file_name(path), mode) {
++            index.entry(key).or_default().push(i);
++        }
++    }
++    let lookup = |name: &str| -> Vec<usize> {
++        entry_keys(name, mode).iter().filter_map(|key| index.get(key)).flatten().copied().collect()
++    };
++
++    let mut chosen = BTreeSet::new();
++    let mut missing = Vec::new();
++    let mut reported = HashSet::new();
++    let mut report = |name: &str| {
++        if reported.insert(name.to_lowercase()) {
++            missing.push(name.to_string());
++        }
++    };
++    for entry in &list.entries {
++        let hits = lookup(&entry.name);
++        if !hits.is_empty() {
++            chosen.extend(hits);
++            continue;
++        }
++        if entry.splittable {
++            // Không có file nào tên đúng nguyên văn: coi là danh sách một hàng cách nhau bởi khoảng trắng.
++            let parts: Vec<(&str, Vec<usize>)> =
++                entry.name.split_whitespace().map(|part| (part, lookup(part))).collect();
++            if parts.iter().any(|(_, hits)| !hits.is_empty()) {
++                for (part, hits) in parts {
++                    if hits.is_empty() {
++                        report(part);
++                    } else {
++                        chosen.extend(hits);
++                    }
++                }
++                continue;
++            }
++        }
++        report(&entry.name);
++    }
++    Selection { chosen, missing }
++}
++
++/// Việc sẽ làm: các file được chọn và những gì cần báo cho người dùng.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct Plan {
++    /// File sẽ sao chép/di chuyển, theo thứ tự quét.
++    pub files: Vec<PathBuf>,
++    /// Số file có đuôi khớp trong thư mục nguồn (trước khi lọc theo danh sách).
++    pub scanned: usize,
++    /// Các mục của danh sách không có file nào khớp.
++    pub missing: Vec<String>,
++}
++
++/// Quét `source` rồi (nếu có danh sách) giữ lại các file khớp danh sách theo `mode`. `dest` chỉ dùng để không quét lại
++/// chính thư mục đích khi nó nằm trong `source`.
++pub fn plan(
++    source: &Path,
++    dest: &Path,
++    exts: &[String],
++    recursive: bool,
++    filter: Option<(&FilterList, MatchMode)>,
++) -> Plan {
++    let found = scan(source, dest, exts, recursive);
++    let scanned = found.len();
++    match filter {
++        None => Plan { files: found, scanned, missing: Vec::new() },
++        Some((list, mode)) => {
++            let Selection { chosen, missing } = select(&found, list, mode);
++            let files = chosen.into_iter().map(|i| found[i].clone()).collect();
++            Plan { files, scanned, missing }
++        }
++    }
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Sao chép / di chuyển
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Kết quả của một file.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum Outcome {
++    /// Đã sang đích với tên gốc.
++    Done,
++    /// Đã sang đích và ghi đè file cùng tên có sẵn.
++    Overwritten,
++    /// Đích đã có file cùng tên: file được lưu với tên mới này.
++    Renamed(String),
++    /// Bỏ qua: đích đã có file cùng tên (hoặc chính file này).
++    Skipped,
++    /// Không làm được; chuỗi là thông báo lỗi của hệ thống.
++    Failed(String),
++    /// Chỉ khi di chuyển: đã chép sang đích nhưng không xoá được file gốc (đang bị chương trình khác giữ...), nên file
++    /// vẫn còn ở cả hai nơi.
++    SourceKept(String),
++}
++
++/// Một dòng đáng chú ý của kết quả (mọi file không phải [`Outcome::Done`]).
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Item {
++    pub name: String,
++    pub outcome: Outcome,
++}
++
++/// Tổng kết một lần chạy.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct Summary {
++    /// Số file đã xử lý.
++    pub total: usize,
++    /// Số file đã sang đích (gồm cả ghi đè và đổi tên).
++    pub done: usize,
++    pub overwritten: usize,
++    pub renamed: usize,
++    pub skipped: usize,
++    /// Số file lỗi (gồm cả [`Outcome::SourceKept`]).
++    pub failed: usize,
++    /// Mọi file không phải [`Outcome::Done`], theo thứ tự xử lý.
++    pub notable: Vec<Item>,
++}
++
++impl Summary {
++    fn record(&mut self, name: &str, outcome: Outcome) {
++        match &outcome {
++            Outcome::Done => self.done += 1,
++            Outcome::Overwritten => {
++                self.done += 1;
++                self.overwritten += 1;
++            }
++            Outcome::Renamed(_) => {
++                self.done += 1;
++                self.renamed += 1;
++            }
++            Outcome::Skipped => self.skipped += 1,
++            Outcome::Failed(_) | Outcome::SourceKept(_) => self.failed += 1,
++        }
++        if outcome != Outcome::Done {
++            self.notable.push(Item { name: name.to_string(), outcome });
++        }
++    }
++}
++
++/// Tên tạm khi chép: file đích chỉ xuất hiện (đổi tên) khi đã chép trọn vẹn, nên không bao giờ có file dở dang mang tên
++/// thật, và ghi đè thất bại giữa chừng không làm hỏng file cũ.
++fn temp_path(dst: &Path) -> PathBuf {
++    dst.with_file_name(format!(".{}.peatmp", basename(dst)))
++}
++
++fn copy_via_temp(src: &Path, dst: &Path) -> io::Result<()> {
++    let tmp = temp_path(dst);
++    let result = copy2(src, &tmp).and_then(|()| fs::rename(&tmp, dst));
++    if result.is_err() {
++        let _ = fs::remove_file(&tmp);
++    }
++    result
++}
++
++/// Lỗi khi đặt một file vào đích.
++enum PlaceError {
++    Failed(io::Error),
++    /// Di chuyển: đã chép nhưng không xoá được file gốc.
++    SourceKept(io::Error),
++}
++
++fn place(src: &Path, dst: &Path, action: Action) -> Result<(), PlaceError> {
++    match action {
++        Action::Copy => copy_via_temp(src, dst).map_err(PlaceError::Failed),
++        Action::Move => {
++            if fs::rename(src, dst).is_ok() {
++                return Ok(());
++            }
++            // Khác ổ đĩa (hoặc đổi tên bị từ chối): chép trọn vẹn rồi mới xoá bản gốc.
++            copy_via_temp(src, dst).map_err(PlaceError::Failed)?;
++            fs::remove_file(src).map_err(PlaceError::SourceKept)
++        }
++    }
++}
++
++/// Tên còn trống dạng `tên_N.đuôi` (N từ 1), không trùng file có sẵn ở `dest` lẫn tên đã dùng trong lần chạy này.
++fn free_name(dest: &Path, name: &str, claimed: &HashSet<String>) -> Option<String> {
++    let (stem, ext) = splitext(name);
++    (1..=MAX_RENAME_TRIES)
++        .map(|n| format!("{stem}_{n}{ext}"))
++        .find(|candidate| !claimed.contains(&candidate.to_lowercase()) && !pathutil::exists(&dest.join(candidate)))
++}
++
++/// Cách đặt tên file ở đích.
++enum Target {
++    /// Tên gốc, đích chưa có.
++    Plain,
++    /// Tên gốc, ghi đè file có sẵn.
++    Overwrite,
++    /// Tên mới.
++    Renamed(String),
++}
++
++fn transfer_one(
++    src: &Path,
++    dest: &Path,
++    name: &str,
++    action: Action,
++    on_conflict: OnConflict,
++    claimed: &mut HashSet<String>,
++) -> Outcome {
++    let target = dest.join(name);
++    let on_disk = pathutil::exists(&target);
++    if on_disk && same_path(src, &target) {
++        return Outcome::Skipped;
++    }
++    let placed_in_run = claimed.contains(&name.to_lowercase());
++    let how = if !on_disk && !placed_in_run {
++        Target::Plain
++    } else {
++        match on_conflict {
++            OnConflict::Skip => return Outcome::Skipped,
++            // Ghi đè chỉ áp dụng cho file có sẵn từ trước, không cho file vừa đặt vào trong lần chạy này.
++            OnConflict::Overwrite if !placed_in_run => Target::Overwrite,
++            OnConflict::Overwrite | OnConflict::KeepBoth => match free_name(dest, name, claimed) {
++                Some(new_name) => Target::Renamed(new_name),
++                None => return Outcome::Failed("no free file name".to_string()),
++            },
++        }
++    };
++    let final_name = match &how {
++        Target::Renamed(new_name) => new_name.as_str(),
++        Target::Plain | Target::Overwrite => name,
++    };
++    match place(src, &dest.join(final_name), action) {
++        Ok(()) => {
++            claimed.insert(final_name.to_lowercase());
++            match how {
++                Target::Plain => Outcome::Done,
++                Target::Overwrite => Outcome::Overwritten,
++                Target::Renamed(new_name) => Outcome::Renamed(new_name),
++            }
++        }
++        Err(PlaceError::Failed(e)) => Outcome::Failed(e.to_string()),
++        Err(PlaceError::SourceKept(e)) => {
++            // Bản chép đã nằm ở đích: giữ tên đó để file sau không đè lên.
++            claimed.insert(final_name.to_lowercase());
++            Outcome::SourceKept(e.to_string())
++        }
++    }
++}
++
++/// Sao chép/di chuyển `files` vào `dest` (tạo nếu chưa có), từng file một. `progress(đã xong, tổng, tên file)` được gọi
++/// sau mỗi file. Lỗi của một file chỉ bỏ qua file đó (có trong [`Summary::notable`]); `Err` chỉ khi không tạo được `dest`.
++pub fn run(
++    files: &[PathBuf],
++    dest: &Path,
++    action: Action,
++    on_conflict: OnConflict,
++    mut progress: impl FnMut(usize, usize, &str),
++) -> io::Result<Summary> {
++    fs::create_dir_all(dest)?;
++    let total = files.len();
++    let mut summary = Summary { total, ..Summary::default() };
++    let mut claimed = HashSet::new();
++    for (i, src) in files.iter().enumerate() {
++        let name = file_name(src);
++        let outcome = transfer_one(src, dest, &name, action, on_conflict, &mut claimed);
++        summary.record(&name, outcome);
++        progress(i + 1, total, &name);
++    }
++    Ok(summary)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::i18n::{Lang, tr};
++
++    fn write(dir: &Path, name: &str, content: &str) -> PathBuf {
++        fs::create_dir_all(dir).unwrap();
++        let path = dir.join(name);
++        fs::write(&path, content).unwrap();
++        path
++    }
++
++    fn exts(list: &[&str]) -> Vec<String> {
++        list.iter().map(|s| s.to_string()).collect()
++    }
++
++    fn names(paths: &[PathBuf]) -> Vec<String> {
++        paths.iter().map(|p| file_name(p)).collect()
++    }
++
++    fn listing(dir: &Path) -> Vec<String> {
++        let mut out = Vec::new();
++        walk(dir, |root, _, files| {
++            for f in files {
++                out.push(root.strip_prefix(dir).unwrap().join(f).to_string_lossy().replace('\\', "/"));
++            }
++            true
++        });
++        out.sort();
++        out
++    }
++
++    fn entry_names(list: &FilterList) -> Vec<&str> {
++        list.names().collect()
++    }
++
++    fn plan_names(source: &Path, ext_list: &[&str], list: &str, mode: MatchMode) -> (Vec<String>, Vec<String>) {
++        let list = FilterList::from_text(list);
++        let plan = plan(source, &source.join("__dest__"), &exts(ext_list), true, Some((&list, mode)));
++        (names(&plan.files), plan.missing)
++    }
++
++    // ---- Giao diện: nhãn và đuôi file ----
++
++    #[test]
++    fn option_labels_exist_in_every_language() {
++        for lang in Lang::ALL {
++            for key in MatchMode::ALL
++                .iter()
++                .map(|m| m.label_key())
++                .chain(Action::ALL.iter().map(|a| a.label_key()))
++                .chain(OnConflict::ALL.iter().map(|c| c.label_key()))
++            {
++                assert_ne!(tr(lang, key), key, "thiếu chữ cho {key}");
++            }
++        }
++    }
++
++    #[test]
++    fn defaults_are_the_safest_choices() {
++        assert_eq!(MatchMode::default(), MatchMode::Exact);
++        assert_eq!(Action::default(), Action::Copy);
++        assert_eq!(OnConflict::default(), OnConflict::Skip);
++    }
++
++    #[test]
++    fn brand_extensions_cover_the_six_camera_formats() {
++        let exts: Vec<&str> = BRAND_EXTS.iter().map(|(ext, _)| *ext).collect();
++        assert_eq!(exts, [".ARW", ".CR2", ".CR3", ".RAF", ".NEF", ".RW2"]);
++        let brands: Vec<&str> = BRAND_EXTS.iter().map(|(_, brand)| *brand).collect();
++        assert_eq!(brands, ["Sony", "Canon", "Canon", "Fujifilm", "Nikon", "Panasonic"]);
++    }
++
++    // ---- Danh sách: đọc file văn bản ----
++
++    #[test]
++    fn text_list_splits_on_lines_commas_semicolons_and_tabs() {
++        let list = FilterList::from_text("a.ARW\r\nb.ARW, c.ARW;d.ARW\te.ARW\n\n  \n");
++        assert_eq!(entry_names(&list), ["a.ARW", "b.ARW", "c.ARW", "d.ARW", "e.ARW"]);
++        assert_eq!(list.len(), 5);
++        assert!(!list.is_empty());
++        assert!(FilterList::from_text(" \n,;\t\r").is_empty());
++    }
++
++    #[test]
++    fn text_list_drops_quotes_paths_and_duplicates() {
++        let list = FilterList::from_text(
++            "\"D:\\Shoot 1\\DSC0001.ARW\"\n'/mnt/x/DSC0002.ARW'\n“DSC0003.ARW”\nDSC0001.arw\n\"\"\n",
++        );
++        assert_eq!(entry_names(&list), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
++    }
++
++    #[test]
++    fn list_files_are_decoded_from_utf8_bom_and_utf16() {
++        let dir = tempfile::tempdir().unwrap();
++        let read = |name: &str, bytes: &[u8]| {
++            let path = dir.path().join(name);
++            fs::write(&path, bytes).unwrap();
++            FilterList::load(&path).map(|l| l.names().map(str::to_string).collect::<Vec<_>>())
++        };
++        let want = ["ảnh 1.ARW", "b.ARW"];
++        assert_eq!(read("plain.txt", "ảnh 1.ARW\nb.ARW".as_bytes()).unwrap(), want);
++        let mut bom = vec![0xEF, 0xBB, 0xBF];
++        bom.extend("ảnh 1.ARW\r\nb.ARW\r\n".as_bytes());
++        assert_eq!(read("bom.txt", &bom).unwrap(), want, "BOM không dính vào tên đầu tiên");
++        let units: Vec<u16> = "ảnh 1.ARW\r\nb.ARW".encode_utf16().collect();
++        let mut le = vec![0xFF, 0xFE];
++        le.extend(units.iter().flat_map(|u| u.to_le_bytes()));
++        assert_eq!(read("le.txt", &le).unwrap(), want);
++        let mut be = vec![0xFE, 0xFF];
++        be.extend(units.iter().flat_map(|u| u.to_be_bytes()));
++        assert_eq!(read("be.txt", &be).unwrap(), want);
++        assert!(read("empty.txt", b"").unwrap().is_empty());
++    }
++
++    #[test]
++    fn invalid_utf8_becomes_replacement_characters_not_missing_bytes() {
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("ansi.txt");
++        fs::write(&path, b"a\xffb.ARW\nok.ARW").unwrap();
++        let list = FilterList::load(&path).unwrap();
++        assert_eq!(entry_names(&list), ["a\u{fffd}b.ARW", "ok.ARW"]);
++    }
++
++    #[test]
++    fn binary_missing_and_oversized_lists_are_rejected() {
++        let dir = tempfile::tempdir().unwrap();
++        let binary = dir.path().join("photo.jpg");
++        fs::write(&binary, b"\xff\xd8\xff\xe0\x00\x10JFIF\x00").unwrap();
++        assert!(matches!(FilterList::load(&binary), Err(ListError::NotText)));
++        // UTF-16 không có BOM cũng không đọc được: có byte NUL.
++        let nobom = dir.path().join("nobom.txt");
++        fs::write(&nobom, b"a\x00b\x00").unwrap();
++        assert!(matches!(FilterList::load(&nobom), Err(ListError::NotText)));
++        assert!(matches!(FilterList::load(&dir.path().join("khong_co.txt")), Err(ListError::Io(_))));
++        let big = dir.path().join("big.txt");
++        fs::File::create(&big).unwrap().set_len(MAX_LIST_BYTES + 1).unwrap();
++        assert!(matches!(FilterList::load(&big), Err(ListError::NotText)));
++        assert!(!ListError::NotText.to_string().is_empty());
++    }
++
++    // ---- Danh sách: lấy từ thư mục ----
++
++    #[test]
++    fn folder_list_takes_every_file_name_recursively_without_junk() {
++        let dir = tempfile::tempdir().unwrap();
++        let sel = dir.path().join("Selects");
++        write(&sel, "IMG 0002.JPG", "");
++        write(&sel, "IMG_0010.JPG", "");
++        write(&sel.join("sub"), "IMG_0001.jpg", "");
++        write(&sel, "Thumbs.db", "");
++        write(&sel, "desktop.ini", "");
++        write(&sel, "._IMG_0003.JPG", "");
++        write(&sel, ".DS_Store", "");
++        // Đường dẫn là thư mục thì `load` liệt kê file; tên có khoảng trắng giữ nguyên văn.
++        let list = FilterList::load(&sel).unwrap();
++        assert_eq!(entry_names(&list), ["IMG 0002.JPG", "IMG_0001.jpg", "IMG_0010.JPG"]);
++        assert!(list.entries.iter().all(|e| !e.splittable));
++    }
++
++    #[test]
++    fn empty_folder_gives_an_empty_list() {
++        let dir = tempfile::tempdir().unwrap();
++        assert!(FilterList::load(dir.path()).unwrap().is_empty());
++    }
++
++    // ---- Quét ----
++
++    #[test]
++    fn scan_picks_the_chosen_extensions_case_insensitively_and_sorts_like_explorer() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        for name in ["IMG_10.ARW", "img_2.arw", "IMG_1.ARW", "IMG_1.JPG", "notes.txt", "x.Cr3"] {
++            write(&src, name, "");
++        }
++        write(&src.join("card2"), "IMG_5.NEF", "");
++        let found = scan(&src, &dir.path().join("dest"), &exts(&[".ARW", ".CR3", ".NEF"]), true);
++        let rel: Vec<String> =
++            found.iter().map(|p| p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/")).collect();
++        // Sắp theo đường dẫn đầy đủ, số trong tên so như số (IMG_2 trước IMG_10), không phân biệt hoa thường.
++        assert_eq!(rel, ["card2/IMG_5.NEF", "IMG_1.ARW", "img_2.arw", "IMG_10.ARW", "x.Cr3"]);
++    }
++
++    #[test]
++    fn scan_without_recursion_stays_in_the_top_folder() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src, "a.ARW", "");
++        write(&src.join("sub"), "b.ARW", "");
++        let found = scan(&src, &dir.path().join("dest"), &exts(&[".ARW"]), false);
++        assert_eq!(names(&found), ["a.ARW"]);
++        assert_eq!(names(&scan(&src, &dir.path().join("dest"), &exts(&[".ARW"]), true)), ["a.ARW", "b.ARW"]);
++    }
++
++    #[test]
++    fn scan_skips_macos_appledouble_files_and_accepts_custom_extensions() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        for name in ["DSC1.ARW", "._DSC1.ARW", "doc.PDF", "note.pdf", "DSC1.ARW.cos"] {
++            write(&src, name, "");
++        }
++        let mut wanted = exts(&[".ARW"]);
++        wanted.extend(crate::tools::text::parse_custom_exts("pdf, cos"));
++        assert_eq!(
++            names(&scan(&src, &dir.path().join("dest"), &wanted, true)),
++            ["doc.PDF", "DSC1.ARW", "DSC1.ARW.cos", "note.pdf"]
++        );
++    }
++
++    #[test]
++    fn scan_leaves_out_a_destination_that_lives_inside_the_source() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src, "a.ARW", "");
++        write(&src.join("Picked"), "a.ARW", "");
++        write(&src.join("Other"), "b.ARW", "");
++        let found = scan(&src, &src.join("Picked"), &exts(&[".ARW"]), true);
++        let rel: Vec<String> =
++            found.iter().map(|p| p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/")).collect();
++        assert_eq!(rel, ["a.ARW", "Other/b.ARW"]);
++        // Đích ở ngoài nguồn thì không bỏ thư mục nào, kể cả thư mục trùng tên.
++        let found = scan(&src, &dir.path().join("Picked"), &exts(&[".ARW"]), true);
++        assert_eq!(found.len(), 3);
++    }
++
++    #[test]
++    fn path_relations_ignore_trailing_separators_and_dots() {
++        let dir = tempfile::tempdir().unwrap();
++        let a = dir.path().join("a");
++        fs::create_dir_all(a.join("b")).unwrap();
++        assert!(same_path(&a, &a.join(".")));
++        assert!(same_path(&a, &a.join("b").join("..")));
++        assert!(!same_path(&a, &a.join("b")));
++        assert!(is_inside(&a.join("b"), &a));
++        assert!(!is_inside(&a, &a), "chính nó không tính là nằm trong");
++        assert!(!is_inside(&a, &a.join("b")));
++        // Cả hai chưa tồn tại: vẫn so sánh theo chữ.
++        assert!(same_path(&dir.path().join("x"), &dir.path().join("x").join(".")));
++        assert!(is_inside(&dir.path().join("x").join("y"), &dir.path().join("x")));
++    }
++
++    // ---- Lọc theo danh sách ----
++
++    #[test]
++    fn only_real_looking_extensions_are_stripped_in_name_only_mode() {
++        assert!(looks_like_ext(".jpg") && looks_like_ext(".CR3") && looks_like_ext(".mp4") && looks_like_ext(".7z"));
++        assert!(!looks_like_ext(".0001") && !looks_like_ext(".") && !looks_like_ext("") && !looks_like_ext(".toolong"));
++        assert!(!looks_like_ext(".a b") && !looks_like_ext(".ảnh"));
++        assert!(has_file_extension("DSC0001.JPG") && !has_file_extension("DSC0001") && !has_file_extension("IMG.0001"));
++        assert_eq!(stem_keys("dsc0001.arw"), ["dsc0001"]);
++        assert_eq!(stem_keys("dsc0001.arw.cos"), ["dsc0001.arw", "dsc0001"]);
++        assert_eq!(stem_keys("dsc0001.jpg.cos"), ["dsc0001.jpg"]);
++        assert_eq!(stem_keys("img.0001"), ["img.0001"]);
++        assert_eq!(stem_keys("dsc0001"), ["dsc0001"]);
++        assert_eq!(entry_keys("DSC0001.JPG", MatchMode::NameOnly), ["dsc0001.jpg", "dsc0001"]);
++        assert_eq!(entry_keys("IMG.0001", MatchMode::NameOnly), ["img.0001"]);
++        assert_eq!(entry_keys("DSC0001.ARW", MatchMode::Exact), ["dsc0001.arw"]);
++    }
++
++    fn shoot(dir: &Path) -> PathBuf {
++        let src = dir.join("src");
++        for name in ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW", "DSC0001.JPG", "DSC0002.XMP"] {
++            write(&src, name, name);
++        }
++        src
++    }
++
++    #[test]
++    fn no_list_takes_every_scanned_file() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, None);
++        assert_eq!(names(&plan.files), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
++        assert_eq!((plan.scanned, plan.missing.is_empty()), (3, true));
++    }
++
++    #[test]
++    fn exact_mode_needs_the_whole_name_including_the_extension() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let (files, missing) =
++            plan_names(&src, &[".ARW", ".JPG"], "dsc0001.arw\nDSC0003.ARW\nDSC0002\nDSC0002.JPG\n", MatchMode::Exact);
++        assert_eq!(files, ["DSC0001.ARW", "DSC0003.ARW"]);
++        // Thiếu đuôi hoặc sai đuôi thì không khớp và được báo lại.
++        assert_eq!(missing, ["DSC0002", "DSC0002.JPG"]);
++    }
++
++    #[test]
++    fn name_only_mode_ignores_the_extension_on_both_sides() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        // Danh sách ghi tên ảnh JPG khách chọn, thư mục nguồn có RAW và JPG cùng tên.
++        let (files, missing) =
++            plan_names(&src, &[".ARW", ".JPG"], "DSC0001.jpg\nDSC0003\nDSC0009.JPG\n", MatchMode::NameOnly);
++        assert_eq!(files, ["DSC0001.ARW", "DSC0001.JPG", "DSC0003.ARW"]);
++        assert_eq!(missing, ["DSC0009.JPG"]);
++    }
++
++    #[test]
++    fn name_only_mode_counts_capture_one_sidecars_under_the_raw_name() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        for name in ["DSC0001.ARW", "DSC0001.ARW.cos", "DSC0002.ARW.cos", "DSC0003.JPG.cos"] {
++            write(&src, name, "");
++        }
++        let (files, _) = plan_names(&src, &[".ARW", ".COS"], "DSC0001\nDSC0002", MatchMode::NameOnly);
++        assert_eq!(files, ["DSC0001.ARW", "DSC0001.ARW.cos", "DSC0002.ARW.cos"]);
++        // Mục ghi đầy đủ tên RAW cũng kéo theo file .cos của nó.
++        let (files, _) = plan_names(&src, &[".ARW", ".COS"], "DSC0001.ARW", MatchMode::NameOnly);
++        assert_eq!(files, ["DSC0001.ARW", "DSC0001.ARW.cos"]);
++        // JPG không phải RAW nên `.JPG.cos` chỉ khớp khi ghi đủ `DSC0003.JPG`.
++        let (files, _) = plan_names(&src, &[".COS"], "DSC0003.JPG", MatchMode::NameOnly);
++        assert_eq!(files, ["DSC0003.JPG.cos"]);
++        // Khớp đủ thì phải ghi đúng cả đuôi `.cos`.
++        let (files, _) = plan_names(&src, &[".ARW", ".COS"], "DSC0001.ARW", MatchMode::Exact);
++        assert_eq!(files, ["DSC0001.ARW"]);
++    }
++
++    #[test]
++    fn name_only_mode_keeps_dots_inside_names() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src, "IMG.0001.ARW", "");
++        write(&src, "IMG.ARW", "");
++        let (files, missing) = plan_names(&src, &[".ARW"], "IMG.0001", MatchMode::NameOnly);
++        assert_eq!(files, ["IMG.0001.ARW"]);
++        assert!(missing.is_empty());
++    }
++
++    #[test]
++    fn a_list_may_be_one_line_separated_by_spaces_or_commas() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        for text in [
++            "DSC0001.ARW DSC0003.ARW",
++            "DSC0001.ARW, DSC0003.ARW",
++            "DSC0001.ARW;DSC0003.ARW",
++            "DSC0001.ARW\tDSC0003.ARW",
++        ] {
++            let (files, missing) = plan_names(&src, &[".ARW"], text, MatchMode::Exact);
++            assert_eq!(files, ["DSC0001.ARW", "DSC0003.ARW"], "{text:?}");
++            assert!(missing.is_empty(), "{text:?}");
++        }
++        // Một phần của hàng không có file: chỉ phần đó được báo thiếu (không báo cả hàng).
++        let (files, missing) = plan_names(&src, &[".ARW"], "DSC0001.ARW DSC0009.ARW", MatchMode::Exact);
++        assert_eq!((files, missing), (vec!["DSC0001.ARW".to_string()], vec!["DSC0009.ARW".to_string()]));
++        // Không phần nào khớp: báo nguyên hàng.
++        let (files, missing) = plan_names(&src, &[".ARW"], "X1.ARW X2.ARW", MatchMode::Exact);
++        assert_eq!((files, missing), (Vec::<String>::new(), vec!["X1.ARW X2.ARW".to_string()]));
++    }
++
++    #[test]
++    fn a_name_with_spaces_is_tried_whole_before_splitting() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src, "IMG 0001.ARW", "");
++        write(&src, "0001.ARW", "");
++        let (files, _) = plan_names(&src, &[".ARW"], "IMG 0001.ARW", MatchMode::Exact);
++        assert_eq!(files, ["IMG 0001.ARW"], "tên nguyên văn khớp thì không tách ra thêm 0001.ARW");
++    }
++
++    #[test]
++    fn a_folder_list_is_never_split_on_spaces() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src, "0001.ARW", "");
++        let picks = dir.path().join("picks");
++        write(&picks, "IMG 0001.JPG", "");
++        let list = FilterList::load(&picks).unwrap();
++        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, Some((&list, MatchMode::NameOnly)));
++        assert!(plan.files.is_empty(), "tên có khoảng trắng của thư mục không được tách thành 0001");
++        assert_eq!(plan.missing, ["IMG 0001.JPG"]);
++    }
++
++    #[test]
++    fn missing_entries_are_reported_once_in_list_order() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let (files, missing) = plan_names(&src, &[".ARW"], "Z.ARW\nDSC0002.ARW\ny.arw\nz.arw\nZ.ARW", MatchMode::Exact);
++        assert_eq!(files, ["DSC0002.ARW"]);
++        assert_eq!(missing, ["Z.ARW", "y.arw"]);
++    }
++
++    #[test]
++    fn an_empty_list_matches_nothing_instead_of_everything() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let list = FilterList::from_text("");
++        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, Some((&list, MatchMode::Exact)));
++        assert!(plan.files.is_empty());
++        assert_eq!(plan.scanned, 3);
++    }
++
++    #[test]
++    fn same_named_files_in_different_folders_are_all_selected() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = dir.path().join("src");
++        write(&src.join("card1"), "DSC0001.ARW", "one");
++        write(&src.join("card2"), "DSC0001.ARW", "two");
++        let (files, _) = plan_names(&src, &[".ARW"], "dsc0001.arw", MatchMode::Exact);
++        assert_eq!(files, ["DSC0001.ARW", "DSC0001.ARW"]);
++    }
++
++    // ---- Sao chép / di chuyển ----
++
++    fn run_all(src: &Path, out: &Path, action: Action, conflict: OnConflict) -> Summary {
++        let plan = plan(src, out, &exts(&[".ARW"]), true, None);
++        run(&plan.files, out, action, conflict, |_, _, _| {}).unwrap()
++    }
++
++    #[test]
++    fn copy_keeps_the_sources_and_creates_the_destination() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("deep").join("out");
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::Skip);
++        assert_eq!((summary.total, summary.done, summary.skipped, summary.failed), (3, 3, 0, 0));
++        assert!(summary.notable.is_empty());
++        assert_eq!(listing(&out), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
++        assert_eq!(fs::read_to_string(out.join("DSC0002.ARW")).unwrap(), "DSC0002.ARW");
++        assert_eq!(listing(&src).len(), 5, "sao chép không đụng tới file gốc");
++    }
++
++    #[test]
++    fn move_takes_the_files_out_of_the_source() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        let summary = run_all(&src, &out, Action::Move, OnConflict::Skip);
++        assert_eq!((summary.total, summary.done), (3, 3));
++        assert_eq!(listing(&out), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
++        assert_eq!(listing(&src), ["DSC0001.JPG", "DSC0002.XMP"], "chỉ file khớp đuôi bị dời");
++    }
++
++    #[test]
++    fn copy_preserves_modification_times_and_leaves_no_temp_file() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400 * 30);
++        let file = fs::File::options().write(true).open(src.join("DSC0001.ARW")).unwrap();
++        file.set_modified(old).unwrap();
++        drop(file);
++        let out = dir.path().join("out");
++        run_all(&src, &out, Action::Copy, OnConflict::Skip);
++        let copied = fs::metadata(out.join("DSC0001.ARW")).unwrap().modified().unwrap();
++        let drift = copied.duration_since(old).unwrap_or_else(|e| e.duration());
++        assert!(drift.as_secs() < 2, "thời gian sửa đổi phải giữ nguyên: {drift:?}");
++        assert!(listing(&out).iter().all(|n| !n.ends_with(".peatmp")), "{:?}", listing(&out));
++    }
++
++    #[test]
++    fn skip_leaves_existing_destination_files_alone() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        write(&out, "DSC0002.ARW", "OLD");
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::Skip);
++        assert_eq!((summary.done, summary.skipped), (2, 1));
++        assert_eq!(summary.notable, [Item { name: "DSC0002.ARW".into(), outcome: Outcome::Skipped }]);
++        assert_eq!(fs::read_to_string(out.join("DSC0002.ARW")).unwrap(), "OLD");
++    }
++
++    #[test]
++    fn skip_with_move_keeps_the_source_of_a_skipped_file() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        write(&out, "DSC0002.ARW", "OLD");
++        run_all(&src, &out, Action::Move, OnConflict::Skip);
++        assert!(src.join("DSC0002.ARW").exists(), "file bị bỏ qua phải còn ở nguồn");
++        assert!(!src.join("DSC0001.ARW").exists());
++    }
++
++    #[test]
++    fn overwrite_replaces_existing_destination_files() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        write(&out, "DSC0002.ARW", "OLD");
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::Overwrite);
++        assert_eq!((summary.done, summary.overwritten, summary.skipped, summary.failed), (3, 1, 0, 0));
++        assert_eq!(summary.notable, [Item { name: "DSC0002.ARW".into(), outcome: Outcome::Overwritten }]);
++        assert_eq!(fs::read_to_string(out.join("DSC0002.ARW")).unwrap(), "DSC0002.ARW");
++        assert_eq!(listing(&out), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
++    }
++
++    #[test]
++    fn overwrite_with_move_replaces_and_removes_the_source() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        write(&out, "DSC0001.ARW", "OLD");
++        let summary = run_all(&src, &out, Action::Move, OnConflict::Overwrite);
++        assert_eq!((summary.done, summary.overwritten), (3, 1));
++        assert_eq!(fs::read_to_string(out.join("DSC0001.ARW")).unwrap(), "DSC0001.ARW");
++        assert!(!src.join("DSC0001.ARW").exists());
++    }
++
++    #[test]
++    fn keep_both_numbers_the_new_names_until_one_is_free() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        write(&out, "DSC0002.ARW", "OLD");
++        write(&out, "DSC0002_1.ARW", "OLD1");
++        write(&out, "DSC0002_2.ARW", "OLD2");
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::KeepBoth);
++        assert_eq!((summary.done, summary.renamed), (3, 1));
++        assert_eq!(
++            summary.notable,
++            [Item { name: "DSC0002.ARW".into(), outcome: Outcome::Renamed("DSC0002_3.ARW".into()) }]
++        );
++        assert_eq!(fs::read_to_string(out.join("DSC0002.ARW")).unwrap(), "OLD");
++        assert_eq!(fs::read_to_string(out.join("DSC0002_3.ARW")).unwrap(), "DSC0002.ARW");
++    }
++
++    #[test]
++    fn same_name_from_two_folders_is_never_overwritten_in_one_run() {
++        // Hai thẻ nhớ cùng có DSC0001.ARW: dù chọn gì, file thứ hai không được đè lên file thứ nhất vừa chép.
++        for (conflict, second) in [
++            (OnConflict::Overwrite, Outcome::Renamed("DSC0001_1.ARW".into())),
++            (OnConflict::KeepBoth, Outcome::Renamed("DSC0001_1.ARW".into())),
++            (OnConflict::Skip, Outcome::Skipped),
++        ] {
++            let dir = tempfile::tempdir().unwrap();
++            let src = dir.path().join("src");
++            write(&src.join("card1"), "DSC0001.ARW", "one");
++            write(&src.join("card2"), "DSC0001.ARW", "two");
++            let out = dir.path().join("out");
++            let summary = run_all(&src, &out, Action::Copy, conflict);
++            assert_eq!(summary.notable, [Item { name: "DSC0001.ARW".into(), outcome: second.clone() }], "{conflict:?}");
++            assert_eq!(fs::read_to_string(out.join("DSC0001.ARW")).unwrap(), "one", "{conflict:?}");
++            if second == Outcome::Skipped {
++                assert_eq!(listing(&out), ["DSC0001.ARW"]);
++            } else {
++                assert_eq!(fs::read_to_string(out.join("DSC0001_1.ARW")).unwrap(), "two", "{conflict:?}");
++            }
++        }
++    }
++
++    #[test]
++    fn a_name_taken_by_a_folder_is_a_conflict_not_a_crash() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        fs::create_dir_all(out.join("DSC0002.ARW")).unwrap();
++        // Ghi đè lên một thư mục không làm được: báo lỗi, các file khác vẫn chạy, không để lại file tạm.
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::Overwrite);
++        assert_eq!((summary.done, summary.failed), (2, 1));
++        assert!(
++            matches!(&summary.notable[0], Item { name, outcome: Outcome::Failed(e) } if name == "DSC0002.ARW" && !e.is_empty())
++        );
++        assert!(out.join("DSC0002.ARW").is_dir());
++        assert!(!out.join(".DSC0002.ARW.peatmp").exists());
++        assert!(src.join("DSC0002.ARW").exists());
++        // Giữ cả hai thì đổi tên và thành công.
++        let summary = run_all(&src, &out, Action::Copy, OnConflict::KeepBoth);
++        assert!(summary.notable.iter().any(|i| i.outcome == Outcome::Renamed("DSC0002_1.ARW".into())), "{summary:?}");
++    }
++
++    #[test]
++    fn a_failed_move_keeps_the_source_and_leaves_nothing_behind() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        fs::create_dir_all(out.join("DSC0001.ARW")).unwrap();
++        let summary = run_all(&src, &out, Action::Move, OnConflict::Overwrite);
++        assert_eq!((summary.done, summary.failed), (2, 1));
++        assert!(src.join("DSC0001.ARW").exists(), "dời lỗi thì file gốc còn nguyên");
++        assert!(!out.join(".DSC0001.ARW.peatmp").exists());
++    }
++
++    #[test]
++    fn a_file_is_never_transferred_onto_itself() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        for action in Action::ALL {
++            for conflict in OnConflict::ALL {
++                let files = [src.join("DSC0001.ARW")];
++                let summary = run(&files, &src, action, conflict, |_, _, _| {}).unwrap();
++                assert_eq!((summary.done, summary.skipped), (0, 1), "{action:?} {conflict:?}");
++                assert_eq!(fs::read_to_string(src.join("DSC0001.ARW")).unwrap(), "DSC0001.ARW");
++            }
++        }
++    }
++
++    #[test]
++    fn progress_reports_every_file_in_order() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = dir.path().join("out");
++        let plan = plan(&src, &out, &exts(&[".ARW"]), true, None);
++        let mut seen = Vec::new();
++        run(&plan.files, &out, Action::Copy, OnConflict::Skip, |done, total, name| {
++            seen.push((done, total, name.to_string()))
++        })
++        .unwrap();
++        assert_eq!(
++            seen,
++            [(1, 3, "DSC0001.ARW".to_string()), (2, 3, "DSC0002.ARW".to_string()), (3, 3, "DSC0003.ARW".to_string())]
++        );
++    }
++
++    #[test]
++    fn a_destination_that_cannot_be_created_is_an_error() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let blocker = write(dir.path(), "out", "i am a file");
++        let files = [src.join("DSC0001.ARW")];
++        assert!(run(&files, &blocker.join("sub"), Action::Copy, OnConflict::Skip, |_, _, _| {}).is_err());
++    }
++
++    #[test]
++    fn nothing_to_do_still_succeeds_and_creates_the_destination() {
++        let dir = tempfile::tempdir().unwrap();
++        let out = dir.path().join("out");
++        let summary = run(&[], &out, Action::Copy, OnConflict::Skip, |_, _, _| panic!("không có file nào")).unwrap();
++        assert_eq!(summary, Summary::default());
++        assert!(out.is_dir());
++    }
++
++    #[test]
++    fn destination_inside_the_source_is_not_scanned_again_on_the_next_run() {
++        let dir = tempfile::tempdir().unwrap();
++        let src = shoot(dir.path());
++        let out = src.join("Picked");
++        let first = plan(&src, &out, &exts(&[".ARW"]), true, None);
++        run(&first.files, &out, Action::Copy, OnConflict::Skip, |_, _, _| {}).unwrap();
++        let second = plan(&src, &out, &exts(&[".ARW"]), true, None);
++        assert_eq!(second.scanned, 3, "các bản đã chép trong Picked không bị quét lại");
++        let summary = run(&second.files, &out, Action::Copy, OnConflict::Skip, |_, _, _| {}).unwrap();
++        assert_eq!((summary.done, summary.skipped), (0, 3), "chạy lại thì mọi file đều đã có ở đích");
++    }
++
++    #[test]
++    fn summary_counts_every_outcome() {
++        let mut summary = Summary::default();
++        summary.record("a", Outcome::Done);
++        summary.record("b", Outcome::Overwritten);
++        summary.record("c", Outcome::Renamed("c_1".into()));
++        summary.record("d", Outcome::Skipped);
++        summary.record("e", Outcome::Failed("x".into()));
++        summary.record("f", Outcome::SourceKept("y".into()));
++        assert_eq!(
++            (summary.done, summary.overwritten, summary.renamed, summary.skipped, summary.failed),
++            (3, 1, 1, 1, 2)
++        );
++        assert_eq!(summary.notable.len(), 5, "file thành công bình thường không có trong danh sách đáng chú ý");
++    }
++}

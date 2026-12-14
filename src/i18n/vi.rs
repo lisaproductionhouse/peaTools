@@ -169,8 +169,6 @@ pub static STRINGS: Strings = Strings {
     list_fmt_custom: "Dấu phân cách",
     list_export: "XUẤT .TXT",
     list_copy: "SAO CHÉP",
-    list_preview: "Xem trước",
-    list_preview_count: "{n} tên file",
     list_saved_copy: "Đã sao chép {n} tên file vào clipboard.",
     list_saved_file: "Đã xuất {n} tên file ra:",
     list_save_failed: "Không ghi được file:",

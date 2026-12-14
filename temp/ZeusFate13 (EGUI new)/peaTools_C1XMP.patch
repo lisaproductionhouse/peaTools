@@ -1,0 +1,3551 @@
+diff -ruN a/README.md b/README.md
+--- a/README.md	2026-12-09 04:51:03.114880382 +0700
++++ b/README.md	2026-12-09 04:51:03.123352329 +0700
+@@ -44,7 +44,7 @@
+ 
+ | Thư mục | Nội dung |
+ | --- | --- |
+-| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/nle`, `tools/pytext`). |
++| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
+ | `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, LR → C1, C1 → XMP, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
+ | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
+ 
+@@ -66,6 +66,7 @@
+ | 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
+ | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
+ | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong |
++| 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
+ | 4 | NLE Convert (`capcut_to_fcp7.php`, `fcp7_to_capcut.php`): quét project CapCut, timecode/fps từ sidecar Sony hoặc metadata nhúng trong file video, relink file media, lưu XML / xuất project CapCut | xong |
+ | 5–6 | Release/dist profile, cửa sổ tự vừa màn hình nhỏ, nhật ký chẩn đoán và hộp báo lỗi nghiêm trọng, rà khay/khởi động cùng Windows/chạy một bản | xong (phần chỉ chạy trên Windows chưa thử; còn kiểm thử thủ công cuối) |
+ 
+@@ -145,9 +146,10 @@
+ 
+ ## Việc cần kiểm tra bằng tay trên Windows (Bước 3)
+ 
+-Luồng gọi server của hai công cụ (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau
+-đó) và việc ghi/sao lưu file đã có test tự động với máy chủ giả. Cần thử bằng tay những phần chỉ có trên Windows, trên
+-một thư mục mẫu đã sao lưu:
++Luồng gọi server của LR → C1 (một request chuyển đổi, server trừ phí trong chính request đó, ghi log sử dụng sau đó) và
++việc ghi/sao lưu file của cả hai công cụ đã có test tự động với máy chủ giả. C1 → XMP khác LR → C1: phần tính toán chạy
++trên máy (xem mục "Cách C1 → XMP chạy và tính phí" ngay dưới). Cần thử bằng tay những phần chỉ có trên Windows, trên một
++thư mục mẫu đã sao lưu:
+ 
+ - **LR → C1**: nút thư mục ở ô đường dẫn lọc `*.xmp;*.lrtemplate` (kèm "Tất cả file"). Sau khi chuyển đổi, hộp "Lưu" gợi ý
+   `<tên>_Converted.costyle`, chỉ lọc `.costyle`, **tự thêm đuôi `.costyle`** khi gõ tên không có đuôi và **hỏi ghi đè** khi
+@@ -155,16 +157,50 @@
+ - **LR → C1, bấm Huỷ ở hộp "Lưu"**: trang hiện dòng cảnh báo vàng và nút "LƯU LẠI KẾT QUẢ"; bấm nút đó lưu được file mà
+   không bị trừ phí thêm lần nữa (bản Python mất kết quả ở trường hợp này).
+ - **C1 → XMP, chế độ C1 → LR**: chọn thư mục `.cos`, file XMP mẫu (hộp chọn lọc `*.xmp`) và thư mục xuất; kiểm tra các file
+-  `.xmp` sinh ra (tên bỏ `.cos`/`.ARW`) và hộp "Hoàn tất! Đã xử lý thành công: n/tổng".
++  `.xmp` sinh ra và hộp "Hoàn tất! Đã xử lý thành công: n/tổng". Tên `.xmp` bỏ cả `.cos` lẫn dấu đuôi RAW mà Capture One
++  chèn vào: `TenAnh_ARW.cos`, `TenAnh.ARW.cos` và `TenAnh.COS` đều ra `TenAnh.xmp`, đúng sidecar của `TenAnh.ARW` mà
++  Lightroom đọc (bản cũ ra `TenAnh_ARW.xmp` nên Lightroom không nhận). Chỉ bỏ hậu tố khi nó là đuôi RAW đã biết (arw, cr2,
++  cr3, nef, raf, dng, orf, rw2, pef, srw), nên `Chuyen_Di_2024.cos` giữ nguyên tên. Mở thử một file `.xmp` kết quả trong
++  Lightroom: Exposure/Shadows/Saturation/White Balance phải đúng, các phần khác của mẫu (preset, metadata) không đổi.
++- **C1 → LR, ô Rotation** (mặc định tắt, chỉ có ở chế độ này): tick thì góc xoay của `.cos` (0/90/180/270°) được chép vào
++  `tiff:Orientation` của XMP (1/6/3/8). Thử với một ảnh dọc chụp xoay và xem Lightroom có hiện đúng chiều không.
++- **C1 → LR, file `.xmp` đã có sẵn trong thư mục xuất**: bản cũ được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY TRONG
++  thư mục xuất trước khi ghi đè (chỉ tạo thư mục này khi thật sự có file bị ghi đè); dòng log của file đó ghi "(đã sao lưu
++  file .xmp cũ)" và hộp "Hoàn tất" nêu thư mục sao lưu. Bản cũ chỉ ghi đè không sao lưu.
+ - **C1 → XMP, chế độ C1 → C1 và LR → LR**: thư mục `backup_<ngày>_<giờ>` được tạo ngay trong thư mục nguồn và chứa bản gốc
+-  (giữ nguyên ngày giờ sửa của file); file nguồn bị ghi đè đúng chỗ cũ. Ô WB (C1 → C1) / Brightness (LR → LR) bị khoá và
+-  bỏ tick.
+-- **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` mới dùng `\r\n` (như `open(..., "w")` của Python),
+-  còn nội dung gửi lên server luôn dùng `\n`. Nếu Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
++  (giữ nguyên ngày giờ sửa của file); bản gốc được chép TRƯỚC khi ghi đè nên không sao lưu được thì file không bị đụng tới.
++  File nguồn bị sửa tại chỗ đúng các giá trị được chọn, mọi byte khác (kể cả dấu xuống dòng CRLF/LF, thụt dòng, tiêu đề
++  XML) giữ nguyên; giá trị mới được ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó trong `.cos`. File không đọc được hoặc
++  không phải UTF-8 bị bỏ qua nguyên vẹn (báo ở log). Ô WB (C1 → C1), Brightness (LR → LR) và Rotation (cả hai chế độ) bị
++  khoá và bỏ tick.
++- **Xuống dòng của file ghi ra**: trên Windows file `.costyle`/`.xmp` MỚI dùng `\r\n` (như `open(..., "w")` của Python),
++  còn nội dung gửi lên server luôn dùng `\n`; file `.cos`/`.xmp` sửa tại chỗ giữ nguyên dấu xuống dòng gốc. Nếu
++  Capture One/Lightroom đọc file mà báo lỗi thì báo lại.
+ - **Số dư**: đặt giá cho `lr_c1` và `c1_xmp` trên server; số Gold/Xu phải giảm đúng một lần cho cả lô C1 → XMP và bảng
+-  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy.
++  `usage_logs` có đúng một dòng `LR to C1` / `C1 to XMP` mỗi lần chạy. Thử cả hai cách tính phí của C1 → XMP (bên dưới).
+ - **Cửa sổ 900×620**: trang C1 → XMP cuộn được, không có phần nào bị cắt ngang (thư mục + template tự xếp cạnh nhau khi đủ
+-  rộng).
++  rộng); ô Rotation nằm dưới lưới thông số.
++
++### Cách C1 → XMP chạy và tính phí
++
++- **Chạy hoàn toàn trên máy** (cả ba chế độ khi không cần White Balance từ server): đọc file → trừ phí → tạo thư mục
++  xuất/sao lưu → tính và ghi từng file → ghi log sử dụng một lần. Phí trừ MỘT lần cho cả lô qua `deduct_balance.php` với
++  khoá giá `c1_xmp` (như Dọn dẹp, Lọc file, Dung lượng), nên **server phải chấp nhận `tool_key=c1_xmp` ở
++  `deduct_balance.php`** (trước đây khoá này chỉ dùng để tra giá, còn việc trừ phí do `c1_to_xmp.php` làm). Nếu server từ
++  chối, ứng dụng báo "Thanh toán thất bại", không ghi/sao lưu file nào và không ghi log sử dụng. Không đọc được file nguồn
++  nào thì dừng trước khi trừ phí.
++- **C1 → LR có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request với đúng payload cũ
++  (kèm cả ô tick/bù trừ), server trừ phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint từ XMP
++  server trả về; mọi thông số khác (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ server cho
++  White Balance: `.cos` lưu White Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu chỉnh trên một
++  máy ảnh và chưa kiểm chứng với dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên file, phản hồi
++  lỗi, nội dung rỗng hay XMP không có White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
++- **Giả định chưa kiểm chứng với server thật** (mình không có mã `c1_to_xmp.php`): C1 → LR tính `giá trị trong .cos + bù
++  trừ` (đúng với ý nghĩa các ô bù trừ trên giao diện); `.cos` thiếu giá trị nào thì bỏ qua giá trị đó. Khoảng kẹp giá
++  trị: Exposure XMP ±5, Temperature 2000–50000, Tint ±150, Exposure `.cos` ±4, các thanh trượt khác ±100. Nếu kết quả C1 →
++  LR (không White Balance) lệch bản server cũ trên cùng một file thì báo lại để chỉnh công thức/khoảng kẹp.
++- Vì tính ở máy nên (giống ba công cụ Dọn dẹp/Lọc file/Dung lượng) server không còn kiểm soát được việc trừ phí của lần
++  chạy không có White Balance: người dùng cố ý sửa ứng dụng có thể bỏ qua bước trừ phí.
+ 
+ ## Việc cần kiểm tra bằng tay trên Windows (Bước 4)
+ 
+diff -ruN a/crates/peamark-app/src/app/flow_tests/tool_flows.rs b/crates/peamark-app/src/app/flow_tests/tool_flows.rs
+--- a/crates/peamark-app/src/app/flow_tests/tool_flows.rs	2026-12-09 04:51:03.116426705 +0700
++++ b/crates/peamark-app/src/app/flow_tests/tool_flows.rs	2026-12-09 04:51:03.121376517 +0700
+@@ -1836,8 +1836,24 @@
+ 
+ // ----- C1 → XMP --------------------------------------------------------------------------------------------------
+ 
+-/// Nội dung file XMP mẫu (ghi ra đĩa với CRLF; server nhận với `\n`).
+-const TEMPLATE: &str = "<x:xmpmeta>\n  <crs:Name>Mẫu</crs:Name>\n</x:xmpmeta>\n";
++/// File XMP mẫu của Lightroom (LF; ghi ra đĩa với CRLF). Có đủ các thuộc tính mà bản chạy ở máy cần ghi vào; thêm một
++/// thuộc tính lạ (`crs:Name`) để thấy các byte còn lại của mẫu được giữ nguyên.
++const TEMPLATE: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
++ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
++  <rdf:Description rdf:about=""
++    xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
++    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
++   tiff:Orientation="1"
++   crs:Temperature="5500"
++   crs:Tint="+0"
++   crs:Exposure2012="+0.50"
++   crs:Shadows2012="+10"
++   crs:Saturation="-5"
++   crs:Name="Mẫu">
++  </rdf:Description>
++ </rdf:RDF>
++</x:xmpmeta>
++"#;
+ 
+ /// `root/src` là thư mục nguồn, `root/out` là thư mục xuất (chế độ C1 → LR), `root/mau.xmp` là file XMP mẫu.
+ struct C1xBox {
+@@ -1856,13 +1872,52 @@
+     }
+ }
+ 
+-/// Nội dung file nguồn trên đĩa (CRLF) và nội dung server nhận được (`\n`).
+-fn source_on_disk(name: &str) -> String {
+-    format!("nguồn {name}\r\ndòng hai\r\n")
+-}
+-
+-fn source_sent(name: &str) -> String {
+-    format!("nguồn {name}\ndòng hai\n")
++/// Nội dung (LF) của file nguồn `name` trong các test. Chữ cái đầu của tên quyết định Exposure đang áp dụng (A: -0.3,
++/// B: 0.4, còn lại 1.0) để mỗi file ra một kết quả riêng; file `D*` là file hỏng.
++///
++/// - `.cos`: `AL` ghi đè Exposure; Brightness, Saturation, ShadowRecovery, Rotation (90°) và WhiteBalance chỉ có ở `DL`.
++///   File hỏng không phải XML.
++/// - `.xmp` (chế độ LR → LR): chính `TEMPLATE`. File hỏng thiếu thuộc tính bắt buộc `crs:Saturation`.
++fn source_lf(mode: C1Mode, name: &str) -> String {
++    let first = name.as_bytes()[0];
++    if mode == C1Mode::LrToLr {
++        return match first {
++            b'D' => TEMPLATE.replace("   crs:Saturation=\"-5\"\n", ""),
++            b'A' => TEMPLATE.replace("+0.50", "-0.30"),
++            b'B' => TEMPLATE.replace("+0.50", "+0.40"),
++            _ => TEMPLATE.replace("+0.50", "+1.00"),
++        };
++    }
++    let exposure = match first {
++        b'D' => return "không phải XML\n".to_string(),
++        b'A' => "-0.3",
++        b'B' => "0.4",
++        _ => "1.0",
++    };
++    format!(
++        r#"<?xml version="1.0"?>
++<IMG>
++	<VAR Engine="1300">
++		<DL>
++			<E K="Brightness" V="0" />
++			<E K="Exposure" V="0.2" />
++			<E K="Rotation" V="90" />
++			<E K="Saturation" V="5" />
++			<E K="ShadowRecovery" V="15" />
++			<E K="WhiteBalance" V="2;1;1.5" />
++		</DL>
++		<AL>
++			<E K="Exposure" V="{exposure}" />
++		</AL>
++	</VAR>
++</IMG>
++"#
++    )
++}
++
++/// Nội dung file nguồn trên đĩa (CRLF, như file tạo trên Windows).
++fn source_on_disk(mode: C1Mode, name: &str) -> String {
++    source_lf(mode, name).replace('\n', "\r\n")
+ }
+ 
+ /// Dựng thư mục nguồn có các file `names` (cộng một file của chế độ khác, phải bị bỏ qua), chọn chế độ `mode` và điền
+@@ -1872,7 +1927,7 @@
+     fs::create_dir_all(b.src()).unwrap();
+     fs::create_dir_all(b.out()).unwrap();
+     for name in names {
+-        fs::write(b.src().join(name), source_on_disk(name)).unwrap();
++        fs::write(b.src().join(name), source_on_disk(mode, name)).unwrap();
+     }
+     let other = if mode == C1Mode::LrToLr { "Z.cos" } else { "Z.xmp" };
+     write(&b.src().join(other), "bỏ qua");
+@@ -1884,10 +1939,9 @@
+     b
+ }
+ 
+-/// Đặt các ô tick và bù trừ về giá trị dễ nhận ra (chỉ dùng ở chế độ C1 → LR, nơi không ô nào bị khoá).
+-fn set_offsets(h: &mut Harness) -> (C1Checks, C1Offsets) {
++/// Đặt các ô bù trừ về giá trị dễ nhận ra.
++fn set_offsets(h: &mut Harness) -> C1Offsets {
+     let c1x = &mut h.app.tools.c1x;
+-    c1x.checks = C1Checks { exposure: true, brightness: false, wb: true, shadows: true, saturation: false };
+     c1x.offsets = C1OffsetText {
+         exposure: "0.3".into(),
+         brightness: "-4".into(),
+@@ -1896,7 +1950,80 @@
+         shadows: "5".into(),
+         saturation: "0".into(),
+     };
+-    (c1x.checks, C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 })
++    C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 }
++}
++
++/// Đặt các ô tick của chế độ C1 → LR: Exposure và Shadows bật, Brightness và Saturation tắt; White Balance và Rotation
++/// do từng test chọn.
++fn set_checks(h: &mut Harness, wb: bool, rotation: bool) -> C1Checks {
++    let checks = C1Checks { exposure: true, brightness: false, wb, shadows: true, saturation: false, rotation };
++    h.app.tools.c1x.checks = checks;
++    checks
++}
++
++/// XMP mong đợi khi chạy C1 → LR với `set_offsets` và `set_checks(.., rotation: true)` (không White Balance): Exposure là
++/// `exposure`, Shadows = 15 + 5, Rotation 90° → Orientation 6. Mọi byte còn lại của mẫu giữ nguyên.
++fn lr_from_cos(exposure: &str) -> String {
++    TEMPLATE
++        .replace(r#"crs:Exposure2012="+0.50""#, &format!(r#"crs:Exposure2012="{exposure}""#))
++        .replace(r#"crs:Shadows2012="+10""#, r#"crs:Shadows2012="+20""#)
++        .replace(r#"tiff:Orientation="1""#, r#"tiff:Orientation="6""#)
++}
++
++/// Như `lr_from_cos` nhưng có tick White Balance: Temperature/Tint là của server (đã gồm bù trừ nên được ghi nguyên).
++fn lr_with_server_wb(exposure: &str, temperature: &str, tint: &str) -> String {
++    lr_from_cos(exposure)
++        .replace(r#"crs:Temperature="5500""#, &format!(r#"crs:Temperature="{temperature}""#))
++        .replace(r#"crs:Tint="+0""#, &format!(r#"crs:Tint="{tint}""#))
++}
++
++/// XMP mà server giả trả về: chỉ Temperature và Tint có nghĩa, các thông số khác cố tình sai để chứng minh bị bỏ qua.
++fn server_xmp(temperature: &str, tint: &str) -> String {
++    TEMPLATE
++        .replace(r#"crs:Temperature="5500""#, &format!(r#"crs:Temperature="{temperature}""#))
++        .replace(r#"crs:Tint="+0""#, &format!(r#"crs:Tint="{tint}""#))
++        .replace(r#"crs:Exposure2012="+0.50""#, r#"crs:Exposure2012="+4.00""#)
++        .replace(r#"crs:Shadows2012="+10""#, r#"crs:Shadows2012="-80""#)
++        .replace(r#"tiff:Orientation="1""#, r#"tiff:Orientation="3""#)
++}
++
++/// Nội dung mong đợi (CRLF) của file nguồn `name` sau khi chạy một chế độ ghi đè tại chỗ với `set_offsets` và ô tick mặc
++/// định của chế độ: đúng các giá trị được chọn đổi, mọi byte khác giữ nguyên.
++fn edited_in_place(mode: C1Mode, name: &str) -> String {
++    let is_a = name.starts_with('A');
++    let swaps: Vec<(&str, &str)> = match mode {
++        // `.cos`: Exposure ở `AL` cộng 0.3; Brightness ở `DL` 0 - 4; ShadowRecovery ở `DL` 15 + 5. Saturation + 0 không đổi.
++        C1Mode::C1ToC1 => vec![
++            if is_a {
++                (r#"K="Exposure" V="-0.3""#, r#"K="Exposure" V="0""#)
++            } else {
++                (r#"K="Exposure" V="0.4""#, r#"K="Exposure" V="0.7""#)
++            },
++            (r#"K="Brightness" V="0""#, r#"K="Brightness" V="-4""#),
++            (r#"K="ShadowRecovery" V="15""#, r#"K="ShadowRecovery" V="20""#),
++        ],
++        // `.xmp`: Brightness bị khoá; White Balance cộng thẳng (5500 + 50, 0 - 2).
++        C1Mode::LrToLr => vec![
++            if is_a {
++                (r#"crs:Exposure2012="-0.30""#, r#"crs:Exposure2012="0.00""#)
++            } else {
++                (r#"crs:Exposure2012="+0.40""#, r#"crs:Exposure2012="+0.70""#)
++            },
++            (r#"crs:Shadows2012="+10""#, r#"crs:Shadows2012="+15""#),
++            (r#"crs:Temperature="5500""#, r#"crs:Temperature="5550""#),
++            (r#"crs:Tint="+0""#, r#"crs:Tint="-2""#),
++        ],
++        C1Mode::C1ToLr => unreachable!("chế độ này không sửa tại chỗ"),
++    };
++    swaps.iter().fold(source_on_disk(mode, name), |text, &(from, to)| {
++        assert!(text.contains(from), "{from:?} không có trong file gốc của {name}");
++        text.replace(from, to)
++    })
++}
++
++/// Phần đầu của câu báo "không phải XML" (phần sau là lời của bộ đọc XML).
++fn xml_error_prefix() -> String {
++    fill(text("msg_c1x_err_xml"), &[("e", "")])
+ }
+ 
+ /// Request `c1_to_xmp.php` duy nhất của lần chạy: trả về `batch_json` nguyên văn và dạng đã giải mã.
+@@ -1914,13 +2041,17 @@
+     batch["items"].as_array().unwrap().iter().map(|item| item["filename"].as_str().unwrap()).collect()
+ }
+ 
++/// Các file `.cos` mà server phải nhận được: nội dung đã đổi xuống dòng về `\n`.
+ fn batch_items(names: &[&str]) -> Vec<BatchItem> {
+-    names.iter().map(|name| BatchItem { filename: name.to_string(), cos_data: source_sent(name) }).collect()
++    names
++        .iter()
++        .map(|name| BatchItem { filename: name.to_string(), cos_data: source_lf(C1Mode::C1ToLr, name) })
++        .collect()
+ }
+ 
+-/// Thư mục sao lưu `backup_<ngày>_<giờ>` mà chế độ ghi đè tại chỗ tạo trong thư mục nguồn.
+-fn backup_dirs(src: &Path) -> Vec<PathBuf> {
+-    let mut found: Vec<PathBuf> = fs::read_dir(src)
++/// Thư mục sao lưu `backup_<ngày>_<giờ>` mà một lần chạy tạo trong `dir`.
++fn backup_dirs(dir: &Path) -> Vec<PathBuf> {
++    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+         .unwrap()
+         .map(|entry| entry.unwrap().path())
+         .filter(|path| path.is_dir() && path.file_name().unwrap().to_string_lossy().starts_with("backup_"))
+@@ -1929,36 +2060,130 @@
+     found
+ }
+ 
++/// Bấm BẮT ĐẦU rồi chờ hộp thoại tổng kết và log sử dụng của lần chạy.
++fn run_c1x(h: &mut Harness) {
++    h.app.click_c1x_start();
++    assert!(h.app.tools.c1x.busy, "nút phải bị khoá ngay khi bấm");
++    h.pump_until("hộp thoại tổng kết", |a| a.dialog.is_some());
++    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
++}
++
++/// Log sử dụng duy nhất của lần chạy, và kiểm tra nó được ghi SAU `before` (request trừ phí hoặc chuyển đổi).
++fn only_usage_after(h: &Harness, before: &str) -> Recorded {
++    let order = paths(&h.server.requests());
++    let first = order.iter().position(|p| p == before).unwrap_or_else(|| panic!("không có {before}: {order:?}"));
++    let usage_at = order.iter().position(|p| p == "POST /log_usage.php").unwrap();
++    assert!(first < usage_at, "thứ tự request: {order:?}");
++    let usage = h.server.requests_to("/log_usage.php");
++    assert_eq!(usage.len(), 1, "log sử dụng đúng MỘT lần cho cả lô");
++    assert_eq!(usage[0].header("authorization"), Some("Bearer jwt.new"));
++    assert_eq!(field(&usage[0], "tool_name"), "C1 to XMP");
++    usage[0].clone()
++}
++
++/// Request `deduct_balance.php` duy nhất của lần chạy: gửi bằng token đăng nhập và khoá giá `c1_xmp`.
++fn only_deduction(h: &Harness) {
++    let deducts = h.server.requests_to("/deduct_balance.php");
++    assert_eq!(deducts.len(), 1, "trừ phí đúng MỘT lần cho cả lô");
++    assert_eq!(deducts[0].header("authorization"), Some("Bearer jwt.new"));
++    assert_eq!(field(&deducts[0], "tool_key"), "c1_xmp");
++}
++
+ #[test]
+-fn c1x_c1_to_lr_sends_one_batch_writes_each_result_and_logs_usage_once() {
+-    let mut h = logged_in("c1x_lr", json!({"c1_xmp": 3}));
+-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["B.cos", "A.cos", "C.COS"]);
+-    let (checks, offsets) = set_offsets(&mut h);
++fn c1x_c1_to_lr_without_white_balance_runs_on_this_machine_and_charges_through_deduct_balance() {
++    let mut h = logged_in("c1x_lr_local", json!({"c1_xmp": 3}));
++    let names = ["B.ARW.cos", "A_ARW.cos", "C.COS", "D.cos"];
++    let b = c1x_box(&mut h, C1Mode::C1ToLr, &names);
++    set_offsets(&mut h);
++    set_checks(&mut h, false, true);
++    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++    h.set_script(|s| s.deduct = ok_deduct(9, 3, 3, 0));
++
++    run_c1x(&mut h);
++
++    // Hộp chọn thư mục xuất mở với đúng tiêu đề; không tick White Balance thì không cần server tính gì.
++    assert_eq!(h.picks.lock().unwrap().folder_calls, [(text("msg_c1x_choose_output").to_string(), String::new())]);
++    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
++
++    // Mỗi file thành công thành một file `.xmp` đặt tên theo RAW (bỏ `_ARW`, `.ARW`, `.COS`); mọi byte của mẫu giữ nguyên
++    // trừ các thuộc tính được đồng bộ. File hỏng không để lại gì, file nguồn không bị đụng tới.
++    assert_eq!(fs::read_to_string(b.out().join("A.xmp")).unwrap(), on_disk(&lr_from_cos("0.00")));
++    assert_eq!(fs::read_to_string(b.out().join("B.xmp")).unwrap(), on_disk(&lr_from_cos("+0.70")));
++    assert_eq!(fs::read_to_string(b.out().join("C.xmp")).unwrap(), on_disk(&lr_from_cos("+1.30")));
++    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 3);
++    for name in names {
++        assert_eq!(fs::read_to_string(b.src().join(name)).unwrap(), source_on_disk(C1Mode::C1ToLr, name));
++    }
++    let lines = log_of(&h.app.tools.c1x.log);
++    assert_eq!(lines.len(), 4);
++    assert_eq!(lines[0], (LogKind::Success, "✅ A_ARW.cos  ->  A.xmp".to_string()));
++    assert_eq!(lines[1], (LogKind::Success, "✅ B.ARW.cos  ->  B.xmp".to_string()));
++    assert_eq!(lines[2], (LogKind::Success, "✅ C.COS  ->  C.xmp".to_string()));
++    assert_eq!(lines[3].0, LogKind::Error);
++    assert!(lines[3].1.starts_with(&format!("❌ D.cos: {}", xml_error_prefix())), "{}", lines[3].1);
++    let summary = format!("{}: 3/4\n{}", text("msg_c1x_done"), dir_text(&b.out()));
++    assert_eq!(info_dialog(&h), ("dlg_success", summary));
++    assert!(!h.app.tools.c1x.busy && h.app.tools.c1x.sending.is_none());
++
++    // Phí tính MỘT lần cho cả lô qua deduct_balance.php (khoá c1_xmp); số dư mới lấy từ phản hồi của nó.
++    only_deduction(&h);
++    let account = h.app.session.account();
++    assert_eq!((account.gold, account.coin), (9, 3));
++    let usage = only_usage_after(&h, "POST /deduct_balance.php");
++    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 4, "success_count": 3}"#);
++    assert_eq!(field(&usage, "gold_deducted"), "3");
++    assert_eq!(field(&usage, "coin_deducted"), "0");
++}
++
++#[test]
++fn c1x_c1_to_lr_with_white_balance_sends_one_batch_and_takes_only_temperature_and_tint_from_the_server() {
++    let mut h = logged_in("c1x_lr_wb", json!({"c1_xmp": 3}));
++    let names = ["A_ARW.cos", "B.ARW.cos", "C.COS", "D.cos"];
++    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["B.ARW.cos", "A_ARW.cos", "C.COS", "D.cos"]);
++    let offsets = set_offsets(&mut h);
++    let checks = set_checks(&mut h, true, true);
+     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+     let results = json!([
+-        {"filename": "A.cos", "status": "success", "xmp_content": "<xmp>A</xmp>\nhai"},
+-        {"filename": "B.cos", "status": "success", "xmp_content": "<xmp>B</xmp>"},
++        {"filename": "A_ARW.cos", "status": "success", "xmp_content": server_xmp("4321", "-9")},
++        {"filename": "B.ARW.cos", "status": "success", "xmp_content": server_xmp("6000", "+7")},
+         {"filename": "C.COS", "status": "error", "message": "File hỏng"},
++        // Server nói ổn nhưng `.cos` ở máy không phải XML: không tạo file.
++        {"filename": "D.cos", "status": "success", "xmp_content": server_xmp("5000", "+1")},
+     ]);
+     h.set_script(|s| s.c1x_convert = ok_batch(results, 9, 3));
+ 
+-    h.app.click_c1x_start();
+-    assert!(h.app.tools.c1x.busy, "nút phải bị khoá ngay khi bấm");
+-    h.pump_until("hộp thoại tổng kết", |a| a.dialog.is_some());
+-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
++    run_c1x(&mut h);
+ 
+     // Hộp chọn thư mục xuất mở với đúng tiêu đề rồi mới tới server.
+     assert_eq!(h.picks.lock().unwrap().folder_calls, [(text("msg_c1x_choose_output").to_string(), String::new())]);
+ 
+-    // Một request cho cả lô: file sắp theo mã ký tự (đuôi không phân biệt hoa thường), xuống dòng về `\n`, kèm file mẫu.
++    // Giao thức với server không đổi: một request cho cả lô, đúng các khoá của bản cũ (Rotation không bao giờ lên server),
++    // file sắp theo mã ký tự, xuống dòng về `\n`, kèm file mẫu.
+     let (raw, sent) = sent_batch(&h);
+-    let names = ["A.cos", "B.cos", "C.COS"];
++    assert_eq!(raw, convert_core::batch_json(C1Mode::C1ToLr, &checks, &offsets, &batch_items(&names), Some(TEMPLATE)));
++    let mut keys: Vec<&str> = sent.as_object().unwrap().keys().map(String::as_str).collect();
++    keys.sort_unstable();
+     assert_eq!(
+-        raw,
+-        convert_core::batch_json(C1Mode::C1ToLr, &checks, &offsets, batch_items(&names), Some(TEMPLATE.into()))
++        keys,
++        [
++            "bri_offset",
++            "exp_offset",
++            "items",
++            "mode",
++            "opt_brightness",
++            "opt_exposure",
++            "opt_saturation",
++            "opt_shadows",
++            "opt_wb",
++            "sat_offset",
++            "sha_offset",
++            "temp_offset",
++            "tint_offset",
++            "xmp_template"
++        ]
+     );
+     assert_eq!(sent_names(&sent), names);
+-    assert_eq!(sent["items"][0]["cos_data"], source_sent("A.cos"));
++    assert_eq!(sent["items"][0]["cos_data"], source_lf(C1Mode::C1ToLr, "A_ARW.cos"));
+     assert_eq!(sent["mode"], "c1_to_lr");
+     assert_eq!(sent["xmp_template"], TEMPLATE);
+     assert_eq!(
+@@ -1970,19 +2195,18 @@
+         (0.3.into(), (-4).into(), 50.into())
+     );
+ 
+-    // Mỗi file thành công thành một file .xmp trong thư mục xuất; file lỗi không để lại gì.
+-    assert_eq!(fs::read_to_string(b.out().join("A.xmp")).unwrap(), on_disk("<xmp>A</xmp>\nhai"));
+-    assert_eq!(fs::read_to_string(b.out().join("B.xmp")).unwrap(), on_disk("<xmp>B</xmp>"));
++    // Temperature/Tint lấy của server; Exposure, Shadows và Rotation tính ở máy từ `.cos` (không lấy của server).
++    assert_eq!(fs::read_to_string(b.out().join("A.xmp")).unwrap(), on_disk(&lr_with_server_wb("0.00", "4321", "-9")));
++    assert_eq!(fs::read_to_string(b.out().join("B.xmp")).unwrap(), on_disk(&lr_with_server_wb("+0.70", "6000", "+7")));
+     assert_eq!(fs::read_dir(b.out()).unwrap().count(), 2);
+-    assert_eq!(
+-        log_of(&h.app.tools.c1x.log),
+-        [
+-            (LogKind::Success, "✅ A.cos  ->  A.xmp".to_string()),
+-            (LogKind::Success, "✅ B.cos  ->  B.xmp".to_string()),
+-            (LogKind::Error, "❌ C.COS: File hỏng".to_string()),
+-        ]
+-    );
+-    let summary = format!("{}: 2/3\n{}", text("msg_c1x_done"), dir_text(&b.out()));
++    let lines = log_of(&h.app.tools.c1x.log);
++    assert_eq!(lines.len(), 4);
++    assert_eq!(lines[0], (LogKind::Success, "✅ A_ARW.cos  ->  A.xmp".to_string()));
++    assert_eq!(lines[1], (LogKind::Success, "✅ B.ARW.cos  ->  B.xmp".to_string()));
++    assert_eq!(lines[2], (LogKind::Error, "❌ C.COS: File hỏng".to_string()));
++    assert_eq!(lines[3].0, LogKind::Error);
++    assert!(lines[3].1.starts_with(&format!("❌ D.cos: {}", xml_error_prefix())), "{}", lines[3].1);
++    let summary = format!("{}: 2/4\n{}", text("msg_c1x_done"), dir_text(&b.out()));
+     assert_eq!(info_dialog(&h), ("dlg_success", summary));
+     assert!(!h.app.tools.c1x.busy && h.app.tools.c1x.sending.is_none());
+ 
+@@ -1992,51 +2216,72 @@
+     assert_eq!((account.gold, account.coin), (9, 3));
+ 
+     // Log sử dụng ghi đúng MỘT lần cho cả lô, sau request chuyển đổi.
+-    let order = paths(&h.server.requests());
+-    let convert_at = order.iter().position(|p| p == "POST /c1_to_xmp.php").unwrap();
+-    let usage_at = order.iter().position(|p| p == "POST /log_usage.php").unwrap();
+-    assert!(convert_at < usage_at, "thứ tự request: {order:?}");
+-    let usage = h.server.requests_to("/log_usage.php");
+-    assert_eq!(usage.len(), 1);
+-    assert_eq!(usage[0].header("authorization"), Some("Bearer jwt.new"));
+-    assert_eq!(field(&usage[0], "tool_name"), "C1 to XMP");
+-    assert_eq!(field(&usage[0], "details"), r#"{"mode": "c1_to_lr", "file_count": 3, "success_count": 2}"#);
+-    assert_eq!(field(&usage[0], "gold_deducted"), "3");
+-    assert_eq!(field(&usage[0], "coin_deducted"), "0");
++    let usage = only_usage_after(&h, "POST /c1_to_xmp.php");
++    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 4, "success_count": 2}"#);
++    assert_eq!(field(&usage, "gold_deducted"), "3");
++    assert_eq!(field(&usage, "coin_deducted"), "0");
++}
++
++#[test]
++fn c1x_c1_to_lr_backs_up_an_xmp_that_already_exists_before_overwriting_it() {
++    let mut h = logged_in("c1x_lr_backup", json!({"c1_xmp": 2}));
++    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A_ARW.cos", "B_ARW.cos"]);
++    set_offsets(&mut h);
++    set_checks(&mut h, false, true);
++    // `A.xmp` đã có sẵn trong thư mục xuất (bản người dùng đã chỉnh tay); `B.xmp` thì chưa.
++    let mine = "<x:xmpmeta>bản của người dùng</x:xmpmeta>\r\n";
++    fs::write(b.out().join("A.xmp"), mine).unwrap();
++    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++
++    run_c1x(&mut h);
++
++    // Bản cũ được sao lưu nguyên byte vào thư mục con kèm thời gian rồi mới bị ghi đè; `B.xmp` mới nên không có bản sao lưu.
++    let backups = backup_dirs(&b.out());
++    assert_eq!(backups.len(), 1);
++    assert_eq!(fs::read_to_string(backups[0].join("A.xmp")).unwrap(), mine);
++    assert_eq!(fs::read_dir(&backups[0]).unwrap().count(), 1);
++    assert_eq!(fs::read_to_string(b.out().join("A.xmp")).unwrap(), on_disk(&lr_from_cos("0.00")));
++    assert_eq!(fs::read_to_string(b.out().join("B.xmp")).unwrap(), on_disk(&lr_from_cos("+0.70")));
++    assert_eq!(
++        log_of(&h.app.tools.c1x.log),
++        [
++            (LogKind::Success, fill(text("msg_c1x_item_converted_backup"), &[("src", "A_ARW.cos"), ("dst", "A.xmp")])),
++            (LogKind::Success, "✅ B_ARW.cos  ->  B.xmp".to_string()),
++        ]
++    );
++    let summary = format!(
++        "{}: 2/2\n{}\n{}:\n{}",
++        text("msg_c1x_done"),
++        dir_text(&b.out()),
++        text("msg_c1x_backup_note"),
++        dir_text(&backups[0])
++    );
++    assert_eq!(info_dialog(&h), ("dlg_success", summary));
+ }
+ 
+-/// Hai chế độ ghi đè tại chỗ: sao lưu bản gốc rồi ghi đè, không hỏi thư mục xuất và không gửi file mẫu.
++/// Hai chế độ ghi đè tại chỗ: tính ngay ở máy, trừ phí qua deduct_balance.php, sao lưu bản gốc rồi chỉ sửa các giá trị được
++/// chọn (mọi byte khác, kể cả dấu xuống dòng, giữ nguyên). Không hỏi thư mục xuất và không gửi gì lên server chuyển đổi.
+ fn run_in_place(name: &str, mode: C1Mode) {
+     let ext = mode.source_ext();
+-    let (a, b_name) = (format!("A{ext}"), format!("B{ext}"));
++    let (a, b_name, d) = (format!("A{ext}"), format!("B{ext}"), format!("D{ext}"));
+     let mut h = logged_in(name, json!({"c1_xmp": 2}));
+-    let b = c1x_box(&mut h, mode, &[&a, &b_name]);
++    let b = c1x_box(&mut h, mode, &[&a, &b_name, &d]);
+     // Chế độ này không cần file mẫu nên ô để trống vẫn bắt đầu được.
+     h.app.tools.c1x.template.clear();
+-    let (checks, offsets) = (h.app.tools.c1x.checks, h.app.tools.c1x.offsets.parse().unwrap());
+-    let results = json!([
+-        {"filename": a, "status": "success", "xmp_content": "mới A\nhai"},
+-        {"filename": b_name, "status": "error", "message": "Không đọc được"},
+-    ]);
+-    h.set_script(|s| s.c1x_convert = ok_batch(results, 10, 2));
++    set_offsets(&mut h);
++    // Ô tick giữ mặc định: ô bị khoá của chế độ đã được bỏ tick từ lúc chọn chế độ, Rotation mặc định tắt.
++    let checks = h.app.tools.c1x.checks;
++    assert_eq!(
++        (checks.wb, checks.brightness, checks.rotation),
++        (mode != C1Mode::C1ToC1, mode != C1Mode::LrToLr, false)
++    );
++    h.set_script(|s| s.deduct = ok_deduct(10, 3, 2, 0));
+ 
+-    h.app.click_c1x_start();
+-    assert!(h.app.tools.c1x.busy);
+-    h.pump_until("hộp thoại tổng kết", |a| a.dialog.is_some());
+-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
++    run_c1x(&mut h);
+     assert!(h.picks.lock().unwrap().folder_calls.is_empty(), "chế độ này không hỏi thư mục xuất");
++    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty(), "tính ngay ở máy, không gửi file lên server");
+ 
+-    // Ô bị khoá của chế độ đã được bỏ tick từ lúc chọn chế độ và đi lên server là `false`; không có file mẫu.
+-    let (raw, sent) = sent_batch(&h);
+-    let names = [a.as_str(), b_name.as_str()];
+-    assert_eq!(raw, convert_core::batch_json(mode, &checks, &offsets, batch_items(&names), None));
+-    assert_eq!(sent["mode"], mode.code());
+-    assert!(sent.get("xmp_template").is_none(), "chế độ ghi đè tại chỗ không gửi file mẫu");
+-    assert_eq!(sent_names(&sent), names, "file của chế độ khác (Z.*) bị bỏ qua");
+-    assert_eq!(sent["opt_wb"], mode != C1Mode::C1ToC1);
+-    assert_eq!(sent["opt_brightness"], mode != C1Mode::LrToLr);
+-
+-    // Bản gốc được sao lưu (chỉ file đã được ghi đè), rồi file nguồn bị ghi đè đúng chỗ.
++    // Bản gốc được sao lưu nguyên byte (chỉ file đã được ghi đè), rồi file nguồn bị sửa đúng chỗ.
+     let backups = backup_dirs(&b.src());
+     assert_eq!(backups.len(), 1);
+     let stamp = backups[0].file_name().unwrap().to_string_lossy().into_owned();
+@@ -2048,32 +2293,45 @@
+             && parts.iter().all(|p| p.bytes().all(|c| c.is_ascii_digit())),
+         "tên thư mục sao lưu: {stamp}"
+     );
+-    assert_eq!(fs::read_to_string(backups[0].join(&a)).unwrap(), source_on_disk(&a), "bản sao lưu giữ nguyên byte gốc");
+-    assert!(!backups[0].join(&b_name).exists(), "file lỗi không được sao lưu");
+-    assert_eq!(fs::read_to_string(b.src().join(&a)).unwrap(), on_disk("mới A\nhai"));
+-    assert_eq!(fs::read_to_string(b.src().join(&b_name)).unwrap(), source_on_disk(&b_name), "file lỗi giữ nguyên");
++    for file in [&a, &b_name] {
++        assert_eq!(
++            fs::read_to_string(backups[0].join(file)).unwrap(),
++            source_on_disk(mode, file),
++            "bản sao lưu của {file}"
++        );
++        assert_eq!(fs::read_to_string(b.src().join(file)).unwrap(), edited_in_place(mode, file), "{file} sau khi sửa");
++    }
++    assert!(!backups[0].join(&d).exists(), "file lỗi không được sao lưu");
++    assert_eq!(fs::read_to_string(b.src().join(&d)).unwrap(), source_on_disk(mode, &d), "file lỗi giữ nguyên");
++    let other = if mode == C1Mode::LrToLr { "Z.cos" } else { "Z.xmp" };
++    assert_eq!(fs::read_to_string(b.src().join(other)).unwrap(), "bỏ qua", "file của chế độ khác không bị đụng tới");
++    assert!(!backups[0].join(other).exists());
+ 
+-    assert_eq!(
+-        log_of(&h.app.tools.c1x.log),
+-        [
+-            (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &a)])),
+-            (LogKind::Error, format!("❌ {b_name}: Không đọc được")),
+-        ]
+-    );
+-    let summary = format!("{}: 1/2\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
++    let lines = log_of(&h.app.tools.c1x.log);
++    assert_eq!(lines.len(), 3);
++    assert_eq!(lines[0], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &a)])));
++    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", &b_name)])));
++    assert_eq!(lines[2].0, LogKind::Error);
++    let reason = match mode {
++        C1Mode::C1ToC1 => xml_error_prefix(),
++        _ => fill(text("msg_c1x_err_attr"), &[("what", "crs:Saturation")]),
++    };
++    assert!(lines[2].1.starts_with(&format!("❌ {d}: {reason}")), "{}", lines[2].1);
++    let summary = format!("{}: 2/3\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
+     assert_eq!(info_dialog(&h), ("dlg_success", summary));
+-    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
++
++    only_deduction(&h);
+     assert_eq!(h.app.session.account().gold, 10);
+-    let usage = &h.server.requests_to("/log_usage.php")[0];
++    let usage = only_usage_after(&h, "POST /deduct_balance.php");
+     assert_eq!(
+-        field(usage, "details"),
+-        format!(r#"{{"mode": "{}", "file_count": 2, "success_count": 1}}"#, mode.code())
++        field(&usage, "details"),
++        format!(r#"{{"mode": "{}", "file_count": 3, "success_count": 2}}"#, mode.code())
+     );
+-    assert_eq!(field(usage, "gold_deducted"), "2");
++    assert_eq!(field(&usage, "gold_deducted"), "2");
+ }
+ 
+ #[test]
+-fn c1x_c1_to_c1_backs_up_the_originals_then_overwrites_them_in_place() {
++fn c1x_c1_to_c1_backs_up_the_originals_then_edits_them_in_place() {
+     run_in_place("c1x_c1c1", C1Mode::C1ToC1);
+ }
+ 
+@@ -2083,6 +2341,82 @@
+ }
+ 
+ #[test]
++fn c1x_in_place_modes_leave_files_that_are_not_valid_utf8_alone() {
++    let mut h = logged_in("c1x_utf8", json!({"c1_xmp": 2}));
++    let b = c1x_box(&mut h, C1Mode::C1ToC1, &["A.cos"]);
++    // Có byte 0xFF giữa file: đọc kiểu "bỏ byte lạ" rồi ghi đè sẽ làm hỏng file gốc nên file này bị bỏ qua nguyên vẹn.
++    let broken = b"<IMG><VAR><DL/></VAR>\xff</IMG>".to_vec();
++    fs::write(b.src().join("B.cos"), &broken).unwrap();
++    set_offsets(&mut h);
++
++    run_c1x(&mut h);
++
++    let lines = log_of(&h.app.tools.c1x.log);
++    assert_eq!(lines.len(), 2);
++    assert_eq!(lines[0].0, LogKind::Error);
++    assert!(lines[0].1.starts_with("❌ B.cos: Không đọc được file - "), "{}", lines[0].1);
++    assert_eq!(lines[1], (LogKind::Success, fill(text("msg_c1x_item_updated"), &[("name", "A.cos")])));
++    assert_eq!(fs::read(b.src().join("B.cos")).unwrap(), broken);
++    let backups = backup_dirs(&b.src());
++    assert_eq!(backups.len(), 1);
++    assert!(!backups[0].join("B.cos").exists());
++    // Tổng là số file nguồn trong thư mục (2); log sử dụng đếm số file đã đọc được (1).
++    let summary = format!("{}: 1/2\n{}:\n{}", text("msg_c1x_done"), text("msg_c1x_backup_note"), dir_text(&backups[0]));
++    assert_eq!(info_dialog(&h), ("dlg_success", summary));
++    let usage = only_usage_after(&h, "POST /deduct_balance.php");
++    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_c1", "file_count": 1, "success_count": 1}"#);
++}
++
++#[test]
++fn c1x_local_run_is_free_when_the_price_is_zero() {
++    // Giá mặc định của c1_xmp là 1 nên phải đặt về 0 trong bảng giá của server.
++    let mut h = logged_in("c1x_free", json!({"c1_xmp": 0}));
++    let b = c1x_box(&mut h, C1Mode::C1ToC1, &["A.cos"]);
++    set_offsets(&mut h);
++
++    run_c1x(&mut h);
++
++    assert_eq!(fs::read_to_string(b.src().join("A.cos")).unwrap(), edited_in_place(C1Mode::C1ToC1, "A.cos"));
++    // Miễn phí: không gọi deduct_balance.php; log sử dụng ghi số vừa trừ bằng 0.
++    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
++    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
++    let usage = &h.server.requests_to("/log_usage.php")[0];
++    assert_eq!(field(usage, "gold_deducted"), "0");
++    assert_eq!(field(usage, "coin_deducted"), "0");
++    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
++}
++
++#[test]
++fn c1x_local_run_stops_when_the_payment_is_rejected_and_touches_no_file() {
++    // C1 → LR không tick White Balance cũng chạy ở máy; hai chế độ ghi đè tại chỗ thì luôn chạy ở máy.
++    for mode in [C1Mode::C1ToLr, C1Mode::C1ToC1, C1Mode::LrToLr] {
++        let mut h = logged_in("c1x_rejected", json!({"c1_xmp": 2}));
++        let name = format!("A{}", mode.source_ext());
++        let b = c1x_box(&mut h, mode, &[&name]);
++        set_offsets(&mut h);
++        if mode == C1Mode::C1ToLr {
++            set_checks(&mut h, false, true);
++            h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++        }
++        h.set_script(|s| s.deduct = json!({"status": "error", "message": "Không đủ số dư"}).to_string());
++
++        h.app.click_c1x_start();
++        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
++        h.pump_until("nút mở lại", |a| !a.tools.c1x.busy);
++        h.settle(100);
++
++        assert_eq!(info_dialog(&h), ("title_payment_failed", "Không đủ số dư".to_string()), "{mode:?}");
++        assert_eq!(fs::read_to_string(b.src().join(&name)).unwrap(), source_on_disk(mode, &name), "{mode:?}");
++        assert!(backup_dirs(&b.src()).is_empty(), "{mode:?}: chưa trừ được phí thì không tạo thư mục sao lưu");
++        assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0, "{mode:?}: không tạo file nào");
++        assert!(h.app.tools.c1x.log.is_empty(), "{mode:?}");
++        assert!(h.server.requests_to("/log_usage.php").is_empty(), "thất bại thì không ghi log sử dụng");
++        assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
++        assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
++    }
++}
++
++#[test]
+ fn c1x_start_validates_paths_and_files_before_anything_else() {
+     let mut h = logged_in("c1x_checks", json!({"c1_xmp": 2}));
+     let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+@@ -2124,11 +2458,12 @@
+     h.settle(100);
+     assert!(h.picks.lock().unwrap().folder_calls.is_empty());
+     assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
++    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+     assert!(h.server.requests_to("/log_usage.php").is_empty());
+ }
+ 
+ #[test]
+-fn c1x_stops_quietly_or_with_an_error_before_the_request_when_the_form_cannot_be_used() {
++fn c1x_stops_quietly_or_with_an_error_before_anything_is_charged_when_the_form_cannot_be_used() {
+     let mut h = logged_in("c1x_pre", json!({"c1_xmp": 2}));
+     let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+ 
+@@ -2161,11 +2496,13 @@
+ 
+     h.settle(100);
+     assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
++    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
+     assert!(h.server.requests_to("/log_usage.php").is_empty());
+ }
+ 
+ #[test]
+-fn c1x_batch_errors_are_reported_and_leave_the_disk_and_balance_alone() {
++fn c1x_server_errors_are_reported_and_leave_the_disk_and_balance_alone() {
++    // Mặc định tick White Balance nên C1 → LR hỏi server.
+     let mut h = logged_in("c1x_err", json!({"c1_xmp": 2}));
+     let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos"]);
+ 
+@@ -2234,88 +2571,126 @@
+     assert_eq!(h.app.session.account().gold, 10);
+     assert!(!h.app.tools.c1x.busy);
+ 
++    // Cùng lỗi đó khi chạy ở máy (không tick White Balance): phí đã trừ qua deduct_balance.php thì vẫn là lỗi của cả lô.
++    h.app.dialog = None;
++    set_checks(&mut h, false, false);
++    h.picks.lock().unwrap().folders.push_back(Some(blocker.join("out")));
++    h.set_script(|s| s.deduct = ok_deduct(9, 3, 3, 0));
++    h.app.click_c1x_start();
++    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
++    let (title, body) = info_dialog(&h);
++    assert_eq!(title, "dlg_error");
++    assert!(!body.is_empty());
++    assert_eq!(log_of(&h.app.tools.c1x.log), [(LogKind::Error, fill(text("msg_c1x_batch_error"), &[("e", &body)]))]);
++    assert_eq!(h.app.session.account().gold, 9);
++    assert!(!h.app.tools.c1x.busy);
++
+     h.settle(100);
+     assert!(h.server.requests_to("/log_usage.php").is_empty());
+-    assert!(h.server.requests_to("/deduct_balance.php").is_empty());
++    assert_eq!(
++        h.server.requests_to("/deduct_balance.php").len(),
++        1,
++        "chỉ lần chạy ở máy trừ phí qua deduct_balance.php"
++    );
+ }
+ 
+ #[test]
+-fn c1x_hostile_or_empty_items_from_the_server_never_touch_the_disk() {
++fn c1x_hostile_or_unusable_server_items_never_touch_the_disk() {
+     let mut h = logged_in("c1x_hostile", json!({"c1_xmp": 2}));
+-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos", "C.cos"]);
++    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos", "C.cos", "E.cos", "F.cos"]);
+     h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++    let no_wb = TEMPLATE.replace("   crs:Temperature=\"5500\"\n", "");
+     let results = json!([
+-        {"filename": "../evil.xmp", "status": "success", "xmp_content": "pwn"},
+-        {"filename": "B.cos", "status": "success", "xmp_content": ""},
+-        {"filename": "C.cos", "status": "error"},
++        {"filename": "../evil.xmp", "status": "success", "xmp_content": server_xmp("4000", "+1")},
++        {"filename": "sub\\x.cos", "status": "success", "xmp_content": server_xmp("4000", "+1")},
++        // Tên trông bình thường nhưng không có trong lô đã gửi.
++        {"filename": "Khac.cos", "status": "success", "xmp_content": server_xmp("4000", "+1")},
++        {"filename": "A.cos", "status": "success", "xmp_content": ""},
++        {"filename": "B.cos", "status": "error"},
++        {"filename": "C.cos", "status": "success", "xmp_content": no_wb},
++        {"filename": "F.cos", "status": "success", "xmp_content": "không phải XML"},
++        {"filename": "E.cos", "status": "success", "xmp_content": server_xmp("4000", "+1")},
+     ]);
+     h.set_script(|s| s.c1x_convert = ok_batch(results, 11, 1));
+ 
+-    h.app.click_c1x_start();
+-    h.pump_until("hộp thoại tổng kết", |a| a.dialog.is_some());
+-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
++    run_c1x(&mut h);
+ 
+-    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0);
+-    assert!(!b.root.path().join("evil.xmp").exists(), "tên có `..` không được ghi ra ngoài thư mục xuất");
+-    assert_eq!(
+-        log_of(&h.app.tools.c1x.log),
+-        [
+-            (LogKind::Error, format!("❌ ../evil.xmp: {}", text("msg_c1x_bad_name"))),
+-            (LogKind::Error, format!("❌ B.cos: {}", text("msg_conv_empty_result"))),
+-            (LogKind::Error, format!("❌ C.cos: {}", text("msg_item_unknown_error"))),
+-        ]
+-    );
+-    // Hộp thoại vẫn là "Hoàn tất" như Python (0/3), và server đã trừ phí nên log sử dụng vẫn được ghi.
+-    assert_eq!(info_dialog(&h), ("dlg_success", format!("{}: 0/3\n{}", text("msg_c1x_done"), dir_text(&b.out()))));
+-    let usage = &h.server.requests_to("/log_usage.php")[0];
+-    assert_eq!(field(usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 3, "success_count": 0}"#);
++    // Chỉ `E.xmp` (kết quả dùng được duy nhất) được ghi; tên có `..` không được ghi ra ngoài thư mục xuất.
++    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 1);
++    assert!(b.out().join("E.xmp").is_file());
++    assert!(!b.root.path().join("evil.xmp").exists());
++    let lines = log_of(&h.app.tools.c1x.log);
++    let bad_name = text("msg_c1x_bad_name");
++    assert_eq!(lines.len(), 8);
++    assert_eq!(lines[0], (LogKind::Error, format!("❌ ../evil.xmp: {bad_name}")));
++    assert_eq!(lines[1], (LogKind::Error, format!("❌ sub\\x.cos: {bad_name}")));
++    assert_eq!(lines[2], (LogKind::Error, format!("❌ Khac.cos: {bad_name}")));
++    assert_eq!(lines[3], (LogKind::Error, format!("❌ A.cos: {}", text("msg_conv_empty_result"))));
++    assert_eq!(lines[4], (LogKind::Error, format!("❌ B.cos: {}", text("msg_item_unknown_error"))));
++    assert_eq!(lines[5], (LogKind::Error, format!("❌ C.cos: {}", text("msg_c1x_no_server_wb"))));
++    assert_eq!(lines[6].0, LogKind::Error);
++    assert!(lines[6].1.starts_with(&format!("❌ F.cos: {}", xml_error_prefix())), "{}", lines[6].1);
++    assert_eq!(lines[7], (LogKind::Success, "✅ E.cos  ->  E.xmp".to_string()));
++    // Hộp thoại vẫn là "Hoàn tất" như Python (1/5), và server đã trừ phí nên log sử dụng vẫn được ghi.
++    assert_eq!(info_dialog(&h), ("dlg_success", format!("{}: 1/5\n{}", text("msg_c1x_done"), dir_text(&b.out()))));
++    let usage = only_usage_after(&h, "POST /c1_to_xmp.php");
++    assert_eq!(field(&usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 5, "success_count": 1}"#);
+ }
+ 
+ #[test]
+ fn c1x_unreadable_source_files_are_skipped_and_still_count_in_the_total() {
+-    let mut h = logged_in("c1x_unreadable", json!({"c1_xmp": 2}));
+-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos"]);
+-    // Một thư mục tên `x.cos` cũng có đuôi hợp lệ nên được liệt kê, nhưng không đọc được.
+-    fs::create_dir_all(b.src().join("x.cos")).unwrap();
+-    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+-    let results = json!([
+-        {"filename": "A.cos", "status": "success", "xmp_content": "a"},
+-        {"filename": "B.cos", "status": "success", "xmp_content": "b"},
+-    ]);
+-    h.set_script(|s| s.c1x_convert = ok_batch(results, 11, 1));
+-
+-    h.app.click_c1x_start();
+-    h.pump_until("hộp thoại tổng kết", |a| a.dialog.is_some());
+-    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
+-
+-    let (_, sent) = sent_batch(&h);
+-    assert_eq!(sent_names(&sent), ["A.cos", "B.cos"], "file không đọc được không được gửi");
+-    let lines = h.app.tools.c1x.log.lines().to_vec();
+-    assert_eq!(lines.len(), 3);
+-    assert_eq!(lines[0].kind, LogKind::Error);
+-    assert!(lines[0].text.starts_with("❌ x.cos: Không đọc được file - "), "dòng báo lỗi đọc: {}", lines[0].text);
+-    assert_eq!(lines[1].text, "✅ A.cos  ->  A.xmp");
+-    // Tổng là số file nguồn trong thư mục (3), kể cả file không đọc được; log sử dụng đếm số file đã gửi (2).
+-    assert_eq!(info_dialog(&h).1, format!("{}: 2/3\n{}", text("msg_c1x_done"), dir_text(&b.out())));
+-    let usage = &h.server.requests_to("/log_usage.php")[0];
+-    assert_eq!(field(usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 2, "success_count": 2}"#);
++    // Cả hai cách chạy: ở máy (không tick White Balance) và nhờ server (tick White Balance).
++    for wb in [false, true] {
++        let mut h = logged_in("c1x_unreadable", json!({"c1_xmp": 2}));
++        let b = c1x_box(&mut h, C1Mode::C1ToLr, &["A.cos", "B.cos"]);
++        // Một thư mục tên `x.cos` cũng có đuôi hợp lệ nên được liệt kê, nhưng không đọc được.
++        fs::create_dir_all(b.src().join("x.cos")).unwrap();
++        set_checks(&mut h, wb, false);
++        h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++        let results = json!([
++            {"filename": "A.cos", "status": "success", "xmp_content": server_xmp("4000", "+1")},
++            {"filename": "B.cos", "status": "success", "xmp_content": server_xmp("4000", "+1")},
++        ]);
++        h.set_script(|s| s.c1x_convert = ok_batch(results, 11, 1));
++
++        run_c1x(&mut h);
++
++        if wb {
++            let (_, sent) = sent_batch(&h);
++            assert_eq!(sent_names(&sent), ["A.cos", "B.cos"], "file không đọc được không được gửi");
++        }
++        let lines = h.app.tools.c1x.log.lines().to_vec();
++        assert_eq!(lines.len(), 3, "wb={wb}");
++        assert_eq!(lines[0].kind, LogKind::Error);
++        assert!(lines[0].text.starts_with("❌ x.cos: Không đọc được file - "), "dòng báo lỗi đọc: {}", lines[0].text);
++        assert_eq!(lines[1].text, "✅ A.cos  ->  A.xmp");
++        assert_eq!(lines[2].text, "✅ B.cos  ->  B.xmp");
++        // Tổng là số file nguồn trong thư mục (3), kể cả file không đọc được; log sử dụng đếm số file đã đọc được (2).
++        assert_eq!(info_dialog(&h).1, format!("{}: 2/3\n{}", text("msg_c1x_done"), dir_text(&b.out())));
++        let usage = &h.server.requests_to("/log_usage.php")[0];
++        assert_eq!(field(usage, "details"), r#"{"mode": "c1_to_lr", "file_count": 2, "success_count": 2}"#, "wb={wb}");
++    }
+ }
+ 
+ #[test]
+ fn c1x_nothing_readable_means_nothing_is_sent_or_charged() {
+-    let mut h = logged_in("c1x_none_readable", json!({"c1_xmp": 2}));
+-    let b = c1x_box(&mut h, C1Mode::C1ToLr, &[]);
+-    fs::create_dir_all(b.src().join("x.cos")).unwrap();
+-    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
++    for wb in [false, true] {
++        let mut h = logged_in("c1x_none_readable", json!({"c1_xmp": 2}));
++        let b = c1x_box(&mut h, C1Mode::C1ToLr, &[]);
++        fs::create_dir_all(b.src().join("x.cos")).unwrap();
++        set_checks(&mut h, wb, false);
++        h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+ 
+-    h.app.click_c1x_start();
+-    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+-    assert_eq!(info_dialog(&h), ("dlg_error", text("msg_c1x_nothing_readable").to_string()));
+-    assert_eq!(h.app.tools.c1x.log.lines().len(), 1, "chỉ có dòng báo không đọc được x.cos");
+-    assert!(!h.app.tools.c1x.busy);
+-    h.settle(100);
+-    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+-    assert!(h.server.requests_to("/log_usage.php").is_empty());
++        h.app.click_c1x_start();
++        h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
++        assert_eq!(info_dialog(&h), ("dlg_error", text("msg_c1x_nothing_readable").to_string()), "wb={wb}");
++        assert_eq!(h.app.tools.c1x.log.lines().len(), 1, "chỉ có dòng báo không đọc được x.cos");
++        assert!(!h.app.tools.c1x.busy);
++        h.settle(100);
++        for path in ["/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
++            assert!(h.server.requests_to(path).is_empty(), "{path} (wb={wb})");
++        }
++    }
+ }
+ 
+ // ----- NLE Convert -----------------------------------------------------------------------------------------------
+diff -ruN a/crates/peamark-app/src/app/flow_tests.rs b/crates/peamark-app/src/app/flow_tests.rs
+--- a/crates/peamark-app/src/app/flow_tests.rs	2026-12-09 04:51:03.115845933 +0700
++++ b/crates/peamark-app/src/app/flow_tests.rs	2026-12-09 04:51:03.121423626 +0700
+@@ -1274,6 +1274,7 @@
+                 "lbl_c1x_tint",
+                 "chk_c1x_shadows",
+                 "chk_c1x_saturation",
++                "chk_c1x_rotation",
+                 "btn_c1x_convert",
+             ],
+             &[],
+diff -ruN a/crates/peamark-app/src/app/tool_ctl.rs b/crates/peamark-app/src/app/tool_ctl.rs
+--- a/crates/peamark-app/src/app/tool_ctl.rs	2026-12-09 04:51:03.116364992 +0700
++++ b/crates/peamark-app/src/app/tool_ctl.rs	2026-12-09 04:51:03.121352064 +0700
+@@ -447,13 +447,18 @@
+             }
+         };
+ 
+-        let (template, out_dir) = if mode.needs_template() {
++        let (template, out_dir, backup_dir) = if mode.needs_template() {
+             // `askdirectory` rồi mới đọc file mẫu; huỷ thì thôi (im lặng).
+             let Some(chosen) = (self.hooks.pick_folder)(tr(lang, "msg_c1x_choose_output"), "") else {
+                 return;
+             };
+             match pytext::read_text_strict(Path::new(&template_text)) {
+-                Ok(template) => (Some(template), chosen),
++                Ok(template) => {
++                    // File `.xmp` trùng tên có sẵn trong thư mục xuất được sao lưu vào thư mục con kèm thời gian; thư
++                    // mục đó chỉ được tạo khi thật sự có file bị ghi đè.
++                    let backup = chosen.join(convert_core::backup_folder_name(Local::now().naive_local()));
++                    (Some(template), chosen, backup)
++                }
+                 Err(e) => {
+                     self.dialog = Some(Dialog::Info { title_key: "dlg_error", text: e.to_string() });
+                     return;
+@@ -461,8 +466,8 @@
+             }
+         } else {
+             // Hai chế độ ghi đè tại chỗ: tự tạo thư mục sao lưu kèm thời gian ngay trong thư mục nguồn.
+-            let backup = convert_core::backup_folder_name(Local::now().naive_local());
+-            (None, folder.join(backup))
++            let backup = folder.join(convert_core::backup_folder_name(Local::now().naive_local()));
++            (None, backup.clone(), backup)
+         };
+ 
+         let job = c1xmp_tool::Job {
+@@ -473,6 +478,7 @@
+             offsets,
+             template,
+             out_dir,
++            backup_dir,
+             bill: self.billing("c1_xmp"),
+             lang,
+         };
+diff -ruN a/crates/peamark-app/src/tools/c1xmp.rs b/crates/peamark-app/src/tools/c1xmp.rs
+--- a/crates/peamark-app/src/tools/c1xmp.rs	2026-12-09 04:51:03.116847397 +0700
++++ b/crates/peamark-app/src/tools/c1xmp.rs	2026-12-09 04:51:03.121484446 +0700
+@@ -1,16 +1,27 @@
+-//! Tab C1 → XMP: gửi cả lô file `.cos`/`.xmp` lên `c1_to_xmp.php` trong MỘT request rồi ghi kết quả ra đĩa
+-//! (`start_c1_to_xmp_conversion`).
++//! Tab C1 → XMP (`start_c1_to_xmp_conversion`): đọc cả lô file `.cos`/`.xmp`, tính kết quả ngay trên máy (logic của
++//! peaSuite, xem `peamark_core::tools::c1sync`) rồi ghi ra đĩa, sao lưu bản cũ trước khi ghi đè.
+ //!
+-//! Server trừ phí một lần cho cả lô, ngay trong request này (không có `deduct_balance.php`). Các bước giống bản Python:
+-//! đọc toàn bộ file nguồn vào RAM -> gửi -> áp số dư -> tạo thư mục xuất/sao lưu -> ghi từng file -> ghi log sử dụng
+-//! một lần cho cả lô.
++//! Phí tính MỘT lần cho cả lô, theo hai cách tuỳ trường hợp:
++//!
++//! - C1 → LR có tick White Balance: Temperature/Tint do server tính (mô hình quy đổi vector nằm ở server), nên cả lô được
++//!   gửi lên `c1_to_xmp.php` trong MỘT request và server trừ phí NGAY trong request đó (không có `deduct_balance.php`).
++//!   Chỉ Temperature/Tint trong kết quả của server được dùng, mọi thông số khác tính ở máy.
++//! - Mọi trường hợp còn lại chạy hoàn toàn trên máy và trừ phí qua `deduct_balance.php` (khoá `c1_xmp`) trước khi ghi
++//!   file, như các công cụ Dọn dẹp/Lọc file/Dung lượng.
++//!
++//! Các bước: đọc toàn bộ file nguồn vào RAM (không đọc được file nào thì dừng, không tính phí) -> trừ phí -> tạo thư mục
++//! xuất/sao lưu -> xử lý và ghi từng file -> ghi log sử dụng một lần cho cả lô.
+ 
+ use std::path::PathBuf;
+ 
+ use peamark_core::{
+     i18n::{Lang, tr},
+     service::Service,
+-    tools::convert::{self as core, C1Checks, C1Mode, C1OffsetText, C1Offsets, ItemOutcome, Output},
++    tools::{
++        c1sync::{self, Plan},
++        convert::{self as core, C1Checks, C1Mode, C1OffsetText, C1Offsets, ItemOutcome, Output, Writer},
++        preset::PresetError,
++    },
+ };
+ use serde_json::json;
+ 
+@@ -62,10 +73,15 @@
+     pub total: usize,
+     /// Thư mục xuất (C1 → LR) hoặc thư mục sao lưu (hai chế độ ghi đè tại chỗ).
+     pub out_dir: PathBuf,
++    /// C1 → LR: số file `.xmp` có sẵn đã được sao lưu trước khi bị ghi đè (hai chế độ kia luôn sao lưu và báo qua
++    /// `out_dir`).
++    pub backed_up: usize,
++    /// C1 → LR: thư mục chứa các bản `.xmp` đã sao lưu (chỉ có thật khi `backed_up > 0`).
++    pub backup_dir: PathBuf,
+ }
+ 
+ pub enum Event {
+-    /// Đã đọc xong file nguồn, đang gửi `n` file lên server.
++    /// C1 → LR có White Balance: đã đọc xong file nguồn, đang gửi `n` file lên server để tính White Balance.
+     Sending { n: usize },
+     /// Cả lô đã xong: `Err` là lỗi chung của lô (hiện hộp thoại lỗi), `Ok` là hộp thoại tổng kết.
+     Finished(Result<Summary, String>),
+@@ -82,7 +98,11 @@
+     pub template: Option<String>,
+     /// C1 → LR: thư mục xuất người dùng chọn. Hai chế độ kia: thư mục sao lưu (sẽ được tạo).
+     pub out_dir: PathBuf,
+-    /// Chỉ dùng để ghi log sử dụng: phí do server tính trong chính request chuyển đổi.
++    /// Nơi đặt bản gốc trước khi ghi đè. Hai chế độ ghi đè tại chỗ: chính `out_dir`. C1 → LR: thư mục con `backup_…` của
++    /// `out_dir`, chỉ được tạo khi có file `.xmp` trùng tên cần sao lưu.
++    pub backup_dir: PathBuf,
++    /// Trừ phí và ghi log sử dụng. Khi White Balance tính ở server, phí do server trừ trong chính request chuyển đổi và
++    /// ở đây chỉ dùng để ghi log; còn lại `charge` trừ qua `deduct_balance.php`.
+     pub bill: Billing,
+     pub lang: Lang,
+ }
+@@ -90,7 +110,10 @@
+ /// Một dòng log (kiểu + chữ) cho kết quả của một file.
+ fn describe(lang: Lang, outcome: &ItemOutcome) -> (LogKind, String) {
+     match outcome {
+-        ItemOutcome::Converted { src, dst } => (LogKind::Success, format!("✅ {src}  ->  {dst}")),
++        ItemOutcome::Converted { src, dst, backed_up: false } => (LogKind::Success, format!("✅ {src}  ->  {dst}")),
++        ItemOutcome::Converted { src, dst, backed_up: true } => {
++            (LogKind::Success, fill(tr(lang, "msg_c1x_item_converted_backup"), &[("src", src), ("dst", dst)]))
++        }
+         ItemOutcome::Updated { name } => (LogKind::Success, fill(tr(lang, "msg_c1x_item_updated"), &[("name", name)])),
+         ItemOutcome::ServerError { name, message } => {
+             let reason = message.clone().unwrap_or_else(|| tr(lang, "msg_item_unknown_error").to_string());
+@@ -100,18 +123,36 @@
+             (LogKind::Error, format!("❌ {name}: {}", tr(lang, "msg_conv_empty_result")))
+         }
+         ItemOutcome::BadName { name } => (LogKind::Error, format!("❌ {name}: {}", tr(lang, "msg_c1x_bad_name"))),
++        ItemOutcome::NoServerWb { name } => {
++            (LogKind::Error, format!("❌ {name}: {}", tr(lang, "msg_c1x_no_server_wb")))
++        }
++        ItemOutcome::Unprocessable { name, error } => {
++            (LogKind::Error, format!("❌ {name}: {}", preset_error_text(lang, error)))
++        }
+         ItemOutcome::WriteFailed { name, error } => {
+             (LogKind::Error, fill(tr(lang, "msg_c1x_write_fail"), &[("name", name), ("e", error)]))
+         }
+     }
+ }
+ 
+-/// Nội dung hộp thoại tổng kết (`_finish` của bản Python).
++/// Lý do một file không xử lý được, theo ngôn ngữ đang chọn.
++fn preset_error_text(lang: Lang, error: &PresetError) -> String {
++    match error {
++        PresetError::Xml(e) => fill(tr(lang, "msg_c1x_err_xml"), &[("e", e)]),
++        PresetError::MissingElement(what) => fill(tr(lang, "msg_c1x_err_element"), &[("what", what)]),
++        PresetError::MissingAttribute(what) => fill(tr(lang, "msg_c1x_err_attr"), &[("what", what)]),
++    }
++}
++
++/// Nội dung hộp thoại tổng kết (`_finish` của bản Python). C1 → LR thêm chỗ sao lưu khi có file `.xmp` cũ bị ghi đè.
+ pub fn summary_text(lang: Lang, summary: &Summary) -> String {
+     let head = format!("{}: {}/{}", tr(lang, "msg_c1x_done"), summary.done_ok, summary.total);
+     let dir = summary.out_dir.to_string_lossy();
+     if summary.mode.needs_template() {
+-        format!("{head}\n{dir}")
++        if summary.backed_up == 0 {
++            return format!("{head}\n{dir}");
++        }
++        format!("{head}\n{dir}\n{}:\n{}", tr(lang, "msg_c1x_backup_note"), summary.backup_dir.to_string_lossy())
+     } else {
+         format!("{head}\n{}:\n{dir}", tr(lang, "msg_c1x_backup_note"))
+     }
+@@ -123,57 +164,113 @@
+     let lang = job.lang;
+     let finish = |result: Result<Summary, String>| out.send(ToolEvent::C1Xmp(Event::Finished(result)));
+ 
+-    // 1. Đọc toàn bộ file nguồn vào RAM (`errors='ignore'`). File lỗi được báo từng dòng rồi bỏ qua.
+-    let items = core::read_items(&job.folder, &job.names, |name, e| {
++    // 1. Đọc toàn bộ file nguồn vào RAM. File lỗi được báo từng dòng rồi bỏ qua; không đọc được file nào thì dừng, chưa
++    //    tính phí.
++    let items = core::read_sources(job.mode, &job.folder, &job.names, |name, e| {
+         let text = fill(tr(lang, "msg_c1x_read_fail"), &[("name", name), ("e", &e.to_string())]);
+         out.log(tool, LogKind::Error, text, false);
+     });
+     if items.is_empty() {
+         return finish(Err(tr(lang, "msg_c1x_nothing_readable").to_string()));
+     }
+-    out.send(ToolEvent::C1Xmp(Event::Sending { n: items.len() }));
+ 
+-    // 2. Gửi một request cho cả lô, 3. ghi kết quả. Mọi lỗi từ đây là "lỗi gửi lô" (cả dòng log lẫn hộp thoại).
++    // 2. Trừ phí, xử lý và ghi. Mọi lỗi chung của lô từ đây là "lỗi lô" (cả dòng log lẫn hộp thoại).
+     let total = job.names.len();
+-    let (mode, out_dir) = (job.mode, job.out_dir.clone());
+-    match send_batch(svc, out, job, items) {
+-        Ok(done_ok) => finish(Ok(Summary { mode, done_ok, total, out_dir })),
+-        Err(text) => {
++    let (mode, out_dir, backup_dir) = (job.mode, job.out_dir.clone(), job.backup_dir.clone());
++    match process(svc, out, &job, &items) {
++        Ok(done) => {
++            finish(Ok(Summary { mode, done_ok: done.ok, total, out_dir, backed_up: done.backed_up, backup_dir }))
++        }
++        // Trừ phí thất bại: `charge` đã gửi hộp thoại lỗi, chỉ cần mở lại các nút.
++        Err(RunError::Unpaid) => out.idle(tool),
++        Err(RunError::Batch(text)) => {
+             out.log(tool, LogKind::Error, fill(tr(lang, "msg_c1x_batch_error"), &[("e", &text)]), false);
+             finish(Err(text));
+         }
+     }
+ }
+ 
+-/// Gửi lô, áp số dư mới, ghi từng file kết quả và ghi log sử dụng. Trả số file đã ghi thành công.
++/// Đếm kết quả của cả lô.
++#[derive(Default)]
++struct Done {
++    /// Số file đã ghi thành công (`done_ok`).
++    ok: usize,
++    /// C1 → LR: số file `.xmp` có sẵn đã được sao lưu trước khi ghi đè.
++    backed_up: usize,
++}
++
++enum RunError {
++    /// Không trừ được phí (đã báo người dùng).
++    Unpaid,
++    /// Lỗi chung của lô (mạng, phản hồi sai, không tạo được thư mục...).
++    Batch(String),
++}
++
++/// Trừ phí, xử lý và ghi từng file, rồi ghi log sử dụng. Trả số file đã ghi.
+ ///
+-/// Giống Python, lỗi sau khi server đã trừ phí (không tạo được thư mục, `results` sai kiểu) vẫn là lỗi của cả lô: số dư
++/// Giống Python, lỗi sau khi phí đã bị trừ (không tạo được thư mục, `results` sai kiểu) vẫn là lỗi của cả lô: số dư
+ /// đã được áp từ trước đó, và log sử dụng không được ghi.
+-fn send_batch(svc: &Service, out: &ToolOut, job: Job, items: Vec<core::BatchItem>) -> Result<usize, String> {
++fn process(svc: &Service, out: &ToolOut, job: &Job, items: &[core::BatchItem]) -> Result<Done, RunError> {
+     let lang = job.lang;
+     let file_count = items.len();
+-    let batch = core::batch_json(job.mode, &job.checks, &job.offsets, items, job.template);
+-    let res = svc.convert_c1_batch(&job.bill.token, &batch).map_err(|e| e.to_string())?;
+-    let deduction = core::check_response(&res).map_err(|failure| convert_failure_text(lang, failure))?;
+-    let amounts = Amounts { gold: deduction.gold_deducted, coin: deduction.coin_deducted };
+-    out.send(ToolEvent::Deducted { token: job.bill.token.clone(), deduction });
+-
+-    core::make_dirs(&job.out_dir).map_err(|e| e.to_string())?;
+-    let results = core::parse_results(&res)?;
+-    let output = Output { mode: job.mode, src_folder: &job.folder, out_dir: &job.out_dir };
+-    let mut done_ok = 0;
+-    for item in &results {
+-        let outcome = core::apply_item(&output, item);
++    let plan = Plan { mode: job.mode, checks: job.checks, offsets: job.offsets, template: job.template.as_deref() };
++
++    let (server_reply, amounts) = if plan.needs_server_wb() {
++        // C1 → LR có White Balance: cả lô lên server trong MỘT request, server trừ phí ngay trong request đó.
++        out.send(ToolEvent::C1Xmp(Event::Sending { n: file_count }));
++        let batch = core::batch_json(job.mode, &job.checks, &job.offsets, items, job.template.as_deref());
++        let res = svc.convert_c1_batch(&job.bill.token, &batch).map_err(|e| RunError::Batch(e.to_string()))?;
++        let deduction =
++            core::check_response(&res).map_err(|failure| RunError::Batch(convert_failure_text(lang, failure)))?;
++        let amounts = Amounts { gold: deduction.gold_deducted, coin: deduction.coin_deducted };
++        out.send(ToolEvent::Deducted { token: job.bill.token.clone(), deduction });
++        (Some(res), amounts)
++    } else {
++        let Some(amounts) = job.bill.charge(svc, out) else {
++            return Err(RunError::Unpaid);
++        };
++        (None, amounts)
++    };
++
++    core::make_dirs(&job.out_dir).map_err(|e| RunError::Batch(e.to_string()))?;
++    let server_results = match &server_reply {
++        Some(res) => Some(core::parse_results(res).map_err(RunError::Batch)?),
++        None => None,
++    };
++
++    let mut writer = Writer::new(Output {
++        mode: job.mode,
++        src_folder: &job.folder,
++        out_dir: &job.out_dir,
++        backup_dir: &job.backup_dir,
++    });
++    let mut done = Done::default();
++    let mut record = |outcome: ItemOutcome| {
+         if outcome.is_ok() {
+-            done_ok += 1;
++            done.ok += 1;
++        }
++        if matches!(outcome, ItemOutcome::Converted { backed_up: true, .. }) {
++            done.backed_up += 1;
+         }
+         let (kind, text) = describe(lang, &outcome);
+         out.log(ToolId::C1Xmp, kind, text, false);
++    };
++    match &server_results {
++        Some(results) => {
++            for result in results {
++                record(c1sync::process_with_server_wb(&plan, &mut writer, items, result));
++            }
++        }
++        None => {
++            for item in items {
++                record(c1sync::process_local(&plan, &mut writer, item));
++            }
++        }
+     }
+     // Chỉ ghi log sử dụng MỘT lần cho cả lô.
+-    let details = json!({"mode": job.mode.code(), "file_count": file_count, "success_count": done_ok});
++    let details = json!({"mode": job.mode.code(), "file_count": file_count, "success_count": done.ok});
+     job.bill.log_usage(svc, "C1 to XMP", &details, amounts);
+-    Ok(done_ok)
++    Ok(done)
+ }
+ 
+ #[cfg(test)]
+@@ -216,14 +313,34 @@
+     }
+ 
+     #[test]
++    fn the_rotation_box_is_off_by_default_and_unticked_by_the_in_place_modes() {
++        let mut state = C1xState::default();
++        assert!(!state.checks.rotation);
++        state.checks.rotation = true;
++        state.select_mode(C1Mode::C1ToLr);
++        assert!(state.checks.rotation);
++        state.select_mode(C1Mode::LrToLr);
++        assert!(!state.checks.rotation);
++        state.select_mode(C1Mode::C1ToLr);
++        assert!(!state.checks.rotation, "mở khoá nhưng không tự tick lại");
++    }
++
++    #[test]
+     fn every_outcome_has_its_own_log_line() {
+         let describe_vi = |outcome: ItemOutcome| describe(Lang::Vi, &outcome);
+         let name = || "A.cos".to_string();
+         assert_eq!(
+-            describe_vi(ItemOutcome::Converted { src: name(), dst: "A.xmp".into() }),
++            describe_vi(ItemOutcome::Converted { src: name(), dst: "A.xmp".into(), backed_up: false }),
+             (LogKind::Success, "✅ A.cos  ->  A.xmp".to_string())
+         );
+         assert_eq!(
++            describe_vi(ItemOutcome::Converted { src: name(), dst: "A.xmp".into(), backed_up: true }),
++            (
++                LogKind::Success,
++                fill(tr(Lang::Vi, "msg_c1x_item_converted_backup"), &[("src", "A.cos"), ("dst", "A.xmp")])
++            )
++        );
++        assert_eq!(
+             describe_vi(ItemOutcome::Updated { name: name() }),
+             (LogKind::Success, fill(tr(Lang::Vi, "msg_c1x_item_updated"), &[("name", "A.cos")]))
+         );
+@@ -244,22 +361,55 @@
+             (LogKind::Error, format!("❌ ../x: {}", tr(Lang::Vi, "msg_c1x_bad_name")))
+         );
+         assert_eq!(
++            describe_vi(ItemOutcome::NoServerWb { name: name() }),
++            (LogKind::Error, format!("❌ A.cos: {}", tr(Lang::Vi, "msg_c1x_no_server_wb")))
++        );
++        let unprocessable = |error: PresetError| describe_vi(ItemOutcome::Unprocessable { name: name(), error });
++        assert_eq!(
++            unprocessable(PresetError::MissingAttribute("crs:Saturation".into())),
++            (LogKind::Error, "❌ A.cos: Thiếu thuộc tính bắt buộc \"crs:Saturation\" trong file".to_string())
++        );
++        assert_eq!(
++            unprocessable(PresetError::MissingElement("VAR")),
++            (LogKind::Error, "❌ A.cos: Thiếu phần tử <VAR> trong file".to_string())
++        );
++        assert_eq!(
++            unprocessable(PresetError::Xml("hỏng".into())),
++            (LogKind::Error, "❌ A.cos: File không phải XML hợp lệ - hỏng".to_string())
++        );
++        assert_eq!(
+             describe_vi(ItemOutcome::WriteFailed { name: name(), error: "đĩa đầy".into() }),
+             (LogKind::Error, fill(tr(Lang::Vi, "msg_c1x_write_fail"), &[("name", "A.cos"), ("e", "đĩa đầy")]))
+         );
+         // Cùng một kết quả nhưng chữ theo ngôn ngữ đang chọn.
+         let en = describe(Lang::En, &ItemOutcome::ServerError { name: name(), message: None });
+         assert_eq!(en.1, "❌ A.cos: Unknown error");
++        let en = describe(
++            Lang::En,
++            &ItemOutcome::Unprocessable { name: name(), error: PresetError::MissingAttribute("X".into()) },
++        );
++        assert_eq!(en.1, "❌ A.cos: Missing the required attribute \"X\"");
+     }
+ 
+     #[test]
+-    fn summary_text_mentions_the_backup_folder_only_for_in_place_modes() {
++    fn summary_text_mentions_the_backup_folder_when_originals_were_backed_up() {
+         let done = tr(Lang::Vi, "msg_c1x_done");
+-        let summary = Summary { mode: C1Mode::C1ToLr, done_ok: 2, total: 3, out_dir: PathBuf::from("out") };
++        let note = tr(Lang::Vi, "msg_c1x_backup_note");
++        let summary = Summary {
++            mode: C1Mode::C1ToLr,
++            done_ok: 2,
++            total: 3,
++            out_dir: PathBuf::from("out"),
++            backed_up: 0,
++            backup_dir: PathBuf::from("out/backup_x"),
++        };
++        // C1 → LR chỉ nhắc đến thư mục sao lưu khi thật sự có file `.xmp` cũ bị ghi đè.
+         assert_eq!(summary_text(Lang::Vi, &summary), format!("{done}: 2/3\nout"));
++        let with_backup = Summary { backed_up: 1, ..summary.clone() };
++        assert_eq!(summary_text(Lang::Vi, &with_backup), format!("{done}: 2/3\nout\n{note}:\nout/backup_x"));
++        // Hai chế độ ghi đè tại chỗ luôn sao lưu: `out_dir` chính là thư mục sao lưu.
+         for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
+             let summary = Summary { mode, ..summary.clone() };
+-            let note = tr(Lang::Vi, "msg_c1x_backup_note");
+             assert_eq!(summary_text(Lang::Vi, &summary), format!("{done}: 2/3\n{note}:\nout"));
+         }
+     }
+diff -ruN a/crates/peamark-app/src/ui/c1xmp.rs b/crates/peamark-app/src/ui/c1xmp.rs
+--- a/crates/peamark-app/src/ui/c1xmp.rs	2026-12-09 04:51:03.115017439 +0700
++++ b/crates/peamark-app/src/ui/c1xmp.rs	2026-12-09 04:51:03.121135002 +0700
+@@ -1,5 +1,5 @@
+-//! Trang C1 → XMP: đồng bộ Exposure, Brightness, White Balance, Shadows, Saturation từ file `.cos` (hoặc `.xmp`) vào file
+-//! XMP, cả lô trong một lần gửi lên server.
++//! Trang C1 → XMP: đồng bộ Exposure, Brightness, White Balance, Shadows, Saturation (và góc xoay Rotation ở C1 → LR) từ
++//! file `.cos` (hoặc `.xmp`) vào file XMP, cả lô trong một lần chạy.
+ 
+ use eframe::egui::{Align2, Checkbox, Grid, Label, Margin, RichText, TextEdit, Ui, Vec2, vec2};
+ use peamark_core::{
+@@ -236,6 +236,11 @@
+                     }
+                 }
+             });
++            // Góc xoay không có bù trừ nên chỉ có ô tick; bị khoá (và bỏ tick) ở hai chế độ ghi đè tại chỗ.
++            ui.add_space(10.0);
++            let rotation = Checkbox::new(&mut checks.rotation, tr(lang, "chk_c1x_rotation"));
++            let response = ui.add_enabled(!busy && !mode.rotation_locked(), rotation);
++            with_tip(response, tooltip(lang, "tt_chk_c1x_rotation"));
+         });
+ 
+         ui.add_space(12.0);
+@@ -248,7 +253,7 @@
+             }
+         });
+         if busy {
+-            // Cả lô chỉ có một request nên không biết trước phần trăm: dùng thanh chạy vô định.
++            // Cả lô xử lý trong một lượt nên không biết trước phần trăm: dùng thanh chạy vô định.
+             ui.add_space(8.0);
+             indeterminate_bar(ui, &pal);
+         }
+diff -ruN a/crates/peamark-core/src/i18n.rs b/crates/peamark-core/src/i18n.rs
+--- a/crates/peamark-core/src/i18n.rs	2026-12-09 04:51:03.118074536 +0700
++++ b/crates/peamark-core/src/i18n.rs	2026-12-09 04:51:03.123003500 +0700
+@@ -170,6 +170,7 @@
+     t!("chk_c1x_wb", "WB", "WB", "白平衡"),
+     t!("chk_c1x_shadows", "Shadows", "Shadows", "阴影"),
+     t!("chk_c1x_saturation", "Sat", "Sat", "饱和度"),
++    t!("chk_c1x_rotation", "Rotation", "Rotation", "旋转"),
+     t!("lbl_c1x_offset", "Bù trừ:", "Offset:", "补偿:"),
+     t!("lbl_c1x_temp", "Temp:", "Temp:", "色温:"),
+     t!("lbl_c1x_tint", "Tint:", "Tint:", "色调:"),
+@@ -451,9 +452,9 @@
+     ),
+     t!(
+         "msg_c1x_nothing_readable",
+-        "Không đọc được file nào hợp lệ để gửi lên máy chủ.",
+-        "None of the files could be read, so nothing was sent to the server.",
+-        "没有可读取的有效文件，未发送到服务器。"
++        "Không đọc được file nguồn nào hợp lệ nên chưa xử lý gì và chưa tính phí.",
++        "None of the source files could be read, so nothing was processed or charged.",
++        "没有可读取的有效源文件，未进行处理，也未扣费。"
+     ),
+     t!(
+         "msg_c1x_sending",
+@@ -480,6 +481,36 @@
+         "❌ {name}: 写入文件失败 - {e}"
+     ),
+     t!(
++        "msg_c1x_item_converted_backup",
++        "✅ {src}  ->  {dst}  (đã sao lưu file .xmp cũ)",
++        "✅ {src}  ->  {dst}  (the previous .xmp was backed up)",
++        "✅ {src}  ->  {dst}  （已备份旧的 .xmp）"
++    ),
++    t!(
++        "msg_c1x_no_server_wb",
++        "Máy chủ không trả về White Balance",
++        "The server returned no White Balance",
++        "服务器未返回白平衡"
++    ),
++    t!(
++        "msg_c1x_err_xml",
++        "File không phải XML hợp lệ - {e}",
++        "Not a valid XML file - {e}",
++        "不是有效的 XML 文件 - {e}"
++    ),
++    t!(
++        "msg_c1x_err_element",
++        "Thiếu phần tử <{what}> trong file",
++        "The file has no <{what}> element",
++        "文件中缺少 <{what}> 元素"
++    ),
++    t!(
++        "msg_c1x_err_attr",
++        "Thiếu thuộc tính bắt buộc \"{what}\" trong file",
++        "Missing the required attribute \"{what}\"",
++        "缺少必需的属性 \"{what}\""
++    ),
++    t!(
+         "msg_c1x_bad_number",
+         "Giá trị không hợp lệ ở ô {field}: \"{text}\"",
+         "Invalid value in the {field} box: \"{text}\"",
+@@ -524,9 +555,9 @@
+     t!("lbl_c1x_params", "Thông số đồng bộ & bù trừ (+/-)", "Sync parameters & offsets (+/-)", "同步参数与补偿 (+/-)"),
+     t!(
+         "lbl_c1x_mode_c1lr",
+-        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn.",
+-        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose.",
+-        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。"
++        "Dùng file XMP mẫu và các file .cos trong thư mục để tạo file .xmp mới trong thư mục bạn chọn. File .xmp trùng tên có sẵn được sao lưu vào thư mục backup_... trong đó.",
++        "Uses a template XMP and the .cos files in the folder to write new .xmp files into a folder you choose. Existing .xmp files with the same name are backed up to a backup_... subfolder first.",
++        "使用 XMP 模板和文件夹中的 .cos 文件，将新的 .xmp 文件写入您选择的文件夹。已存在的同名 .xmp 文件会先备份到其中的 backup_... 子文件夹。"
+     ),
+     t!(
+         "lbl_c1x_mode_c1c1",
+@@ -653,11 +684,17 @@
+     ),
+     t!(
+         "tt_btn_c1x_convert",
+-        "Gửi từng file .cos lên máy chủ để đồng bộ thông số vào file XMP mẫu",
+-        "Send each .cos file to the server to sync settings into your XMP template",
+-        "将每个 .cos 文件发送到服务器，以将参数同步到您的 XMP 模板中"
++        "Xử lý từng file trong thư mục và đồng bộ thông số vào file XMP (White Balance của C1 → LR do máy chủ tính)",
++        "Process each file in the folder and sync the settings into the XMP (White Balance in C1 → LR is computed by the server)",
++        "处理文件夹中的每个文件并将参数同步到 XMP（C1 → LR 的白平衡由服务器计算）"
+     ),
+     t!("tt_chk_c1x_saturation", "Saturation — độ bão hoà màu", "Saturation — color intensity", "饱和度 — 颜色浓度"),
++    t!(
++        "tt_chk_c1x_rotation",
++        "Chép góc xoay ảnh trong .cos sang tiff:Orientation của XMP mẫu (chỉ chế độ C1 → LR, XMP mẫu phải có thuộc tính này)",
++        "Copy the image rotation in the .cos into tiff:Orientation of the XMP template (C1 → LR only, the template must have that attribute)",
++        "将 .cos 中的图像旋转角度复制到 XMP 模板的 tiff:Orientation（仅 C1 → LR，模板必须包含该属性）"
++    ),
+     // ---- Gợi ý của từng tab (trước đây là `bind_notebook_tooltips`) ----
+     t!(
+         "tt_tab_opt",
+diff -ruN a/crates/peamark-core/src/tools/c1sync.rs b/crates/peamark-core/src/tools/c1sync.rs
+--- a/crates/peamark-core/src/tools/c1sync.rs	1970-01-01 08:00:00.000000000 +0800
++++ b/crates/peamark-core/src/tools/c1sync.rs	2026-12-09 04:51:03.122907980 +0700
+@@ -0,0 +1,576 @@
++//! Tab C1 → XMP: áp ô tick và ô bù trừ lên file ngay trên máy, theo logic của peaSuite (lõi đọc/sửa file ở `preset`).
++//!
++//! Ba chế độ:
++//!
++//! - `C1ToLr`: với mỗi thông số được tick, lấy giá trị đang áp dụng trong `.cos` (ưu tiên `AL` hơn `DL`), CỘNG bù trừ,
++//!   kẹp về khoảng của Lightroom rồi ghi vào bản sao của XMP mẫu. Thông số `.cos` không có thì bỏ qua (không lỗi); thuộc
++//!   tính XMP mẫu không có thì báo lỗi cho file đó, trừ `Brightness` (thanh trượt đã bị bỏ từ Process Version 2012).
++//!   `Rotation` chép góc xoay sang `tiff:Orientation`. White Balance vector → Temperature/Tint KHÔNG tính ở đây: bảng quy
++//!   đổi của peaSuite chỉ hiệu chỉnh trên một máy ảnh và chưa được kiểm chứng với dữ liệu Lightroom thật, nên giá trị do
++//!   server tính (đã gồm cả bù trừ Temp/Tint) được truyền vào `convert` và ghi nguyên.
++//! - `C1ToC1`: cộng bù trừ vào giá trị đang có của `.cos` và ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó. White
++//!   Balance của `.cos` là vector RGB, vòng quy đổi Kelvin/Tint hai chiều bị trôi nên ô WB luôn bị bỏ qua.
++//! - `LrToLr`: cộng bù trừ vào giá trị đang có của `.xmp`; White Balance cộng thẳng vào Temperature/Tint rồi kẹp. Ô
++//!   Brightness luôn bị bỏ qua (XMP hiện đại không có thuộc tính này).
++//!
++//! Hai chế độ sửa tại chỗ coi thông số thiếu là 0 (giá trị trung tính của cả hai định dạng); riêng White Balance thiếu thì
++//! bỏ qua, vì không có "0 Kelvin" nào có nghĩa. Mọi con số đều được `preset` kẹp về khoảng hợp lệ lúc ghi.
++
++use super::{
++    convert::{BatchItem, C1Checks, C1Mode, C1Offsets, ItemOutcome, ItemResult, Writer, is_plain_file_name},
++    preset::{self, Params, PresetError, WhiteBalance},
++};
++
++/// Những gì cần biết để xử lý một file: chế độ, ô tick, ô bù trừ và (C1 → LR) XMP mẫu.
++#[derive(Clone, Copy, Debug)]
++pub struct Plan<'a> {
++    pub mode: C1Mode,
++    pub checks: C1Checks,
++    pub offsets: C1Offsets,
++    /// Nội dung XMP mẫu (chỉ chế độ C1 → LR).
++    pub template: Option<&'a str>,
++}
++
++impl Plan<'_> {
++    /// Ô tick thực sự có hiệu lực: ô bị khoá của chế độ luôn tắt dù trạng thái trên giao diện thế nào.
++    pub fn effective_checks(&self) -> C1Checks {
++        let checks = self.checks;
++        C1Checks {
++            wb: checks.wb && !self.mode.wb_locked(),
++            brightness: checks.brightness && !self.mode.brightness_locked(),
++            rotation: checks.rotation && !self.mode.rotation_locked(),
++            ..checks
++        }
++    }
++
++    /// C1 → LR có tick White Balance: Temperature/Tint phải do server tính (xem `process_with_server_wb`). Các trường hợp
++    /// còn lại xử lý hết trên máy (`process_local`).
++    pub fn needs_server_wb(&self) -> bool {
++        self.mode == C1Mode::C1ToLr && self.effective_checks().wb
++    }
++}
++
++/// Nội dung MỚI của một file nguồn (`source` là `.cos` ở hai chế độ đầu, `.xmp` ở chế độ `LrToLr`). `server_wb` chỉ dùng ở
++/// C1 → LR khi tick White Balance: là Temperature/Tint cuối cùng (đã gồm bù trừ) do server tính.
++pub fn convert(plan: &Plan<'_>, source: &str, server_wb: Option<WhiteBalance>) -> Result<String, PresetError> {
++    let checks = plan.effective_checks();
++    let offsets = &plan.offsets;
++    match plan.mode {
++        C1Mode::C1ToLr => {
++            let cos = preset::parse_cos(source)?;
++            // Giá trị `.cos` + bù trừ; `.cos` không có thông số đó thì bỏ qua.
++            let transfer = |on: bool, value: Option<f64>, offset: f64| on.then(|| value.map(|v| v + offset)).flatten();
++            let picked = Params {
++                exposure: transfer(checks.exposure, cos.exposure, offsets.exposure),
++                saturation: transfer(checks.saturation, cos.saturation, offsets.saturation as f64),
++                brightness: transfer(checks.brightness, cos.brightness, offsets.brightness as f64),
++                shadows: transfer(checks.shadows, cos.shadows, offsets.shadows as f64),
++                white_balance: if checks.wb { server_wb } else { None },
++                rotation: if checks.rotation { cos.rotation } else { None },
++            };
++            preset::update_xmp(plan.template.unwrap_or(""), &picked)
++        }
++        C1Mode::C1ToC1 => {
++            let adjusted = adjust(&checks, offsets, &preset::parse_cos(source)?);
++            preset::update_cos(source, &adjusted)
++        }
++        C1Mode::LrToLr => {
++            let adjusted = adjust(&checks, offsets, &preset::parse_xmp(source)?);
++            preset::update_xmp(source, &adjusted)
++        }
++    }
++}
++
++/// Cộng bù trừ vào giá trị hiện có (chế độ sửa tại chỗ).
++fn adjust(checks: &C1Checks, offsets: &C1Offsets, current: &Params) -> Params {
++    let shift = |on: bool, value: Option<f64>, offset: f64| on.then(|| value.unwrap_or(0.0) + offset);
++    Params {
++        exposure: shift(checks.exposure, current.exposure, offsets.exposure),
++        saturation: shift(checks.saturation, current.saturation, offsets.saturation as f64),
++        brightness: shift(checks.brightness, current.brightness, offsets.brightness as f64),
++        shadows: shift(checks.shadows, current.shadows, offsets.shadows as f64),
++        white_balance: if checks.wb {
++            current.white_balance.map(|wb| WhiteBalance {
++                temperature: wb.temperature + offsets.temp as f64,
++                tint: wb.tint + offsets.tint as f64,
++            })
++        } else {
++            None
++        },
++        rotation: None,
++    }
++}
++
++/// Xử lý một file hoàn toàn trên máy rồi ghi kết quả (mọi chế độ, trừ C1 → LR có tick White Balance).
++pub fn process_local(plan: &Plan<'_>, writer: &mut Writer<'_>, item: &BatchItem) -> ItemOutcome {
++    match convert(plan, &item.cos_data, None) {
++        Ok(content) => writer.write(&item.filename, &content),
++        Err(error) => ItemOutcome::Unprocessable { name: item.filename.clone(), error },
++    }
++}
++
++/// C1 → LR có tick White Balance: `result` là kết quả của server cho một file. Chỉ lấy Temperature/Tint trong XMP server
++/// trả về; mọi thông số khác tính ở máy từ `sources` (các file đã gửi đi).
++///
++/// Tên file do server báo bị kiểm tra lại: phải là tên thường và là một file đã gửi (nên tên giả như `../x` không bao giờ
++/// chạm tới đĩa).
++pub fn process_with_server_wb(
++    plan: &Plan<'_>,
++    writer: &mut Writer<'_>,
++    sources: &[BatchItem],
++    result: &ItemResult,
++) -> ItemOutcome {
++    let name = result.filename.clone();
++    if !result.ok {
++        return ItemOutcome::ServerError { name, message: result.message.clone() };
++    }
++    if !is_plain_file_name(&name) {
++        return ItemOutcome::BadName { name };
++    }
++    let Some(source) = sources.iter().find(|source| source.filename == name) else {
++        return ItemOutcome::BadName { name };
++    };
++    let Some(content) = result.content.as_deref().filter(|content| !content.is_empty()) else {
++        return ItemOutcome::EmptyContent { name };
++    };
++    let white_balance = match preset::parse_xmp(content) {
++        Ok(params) => params.white_balance,
++        Err(error) => return ItemOutcome::Unprocessable { name, error },
++    };
++    let Some(white_balance) = white_balance else {
++        return ItemOutcome::NoServerWb { name };
++    };
++    match convert(plan, &source.cos_data, Some(white_balance)) {
++        Ok(content) => writer.write(&name, &content),
++        Err(error) => ItemOutcome::Unprocessable { name, error },
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::{fs, path::Path};
++
++    use super::*;
++    use crate::tools::convert::Output;
++
++    /// `AL` ghi đè Exposure (−0.3); Saturation/Brightness/ShadowRecovery/Rotation chỉ có ở `DL`.
++    const COS: &str = r#"<?xml version="1.0"?>
++<IMG>
++	<VAR Engine="1300">
++		<DL>
++			<E K="Brightness" V="0" />
++			<E K="Exposure" V="0.2" />
++			<E K="Rotation" V="90" />
++			<E K="Saturation" V="5" />
++			<E K="ShadowRecovery" V="15" />
++			<E K="WhiteBalance" V="2;1;1.5" />
++		</DL>
++		<AL>
++			<E K="Exposure" V="-0.3" />
++		</AL>
++	</VAR>
++</IMG>
++"#;
++
++    const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
++ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
++  <rdf:Description rdf:about=""
++    xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
++    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
++   tiff:Orientation="1"
++   crs:Temperature="5500"
++   crs:Tint="+0"
++   crs:Exposure2012="+0.50"
++   crs:Shadows2012="+10"
++   crs:Saturation="-5">
++  </rdf:Description>
++ </rdf:RDF>
++</x:xmpmeta>
++"#;
++
++    /// Thêm thuộc tính `crs:Brightness` (Process Version 2010) vào XMP mẫu.
++    fn xmp_with_brightness(value: &str) -> String {
++        XMP.replace("   crs:Tint=", &format!("   crs:Brightness=\"{value}\"\n   crs:Tint="))
++    }
++
++    fn offsets(exposure: f64, brightness: i64, temp: i64, tint: i64, shadows: i64, saturation: i64) -> C1Offsets {
++        C1Offsets { exposure, brightness, temp, tint, shadows, saturation }
++    }
++
++    fn none() -> C1Offsets {
++        offsets(0.0, 0, 0, 0, 0, 0)
++    }
++
++    fn ticks(exposure: bool, brightness: bool, wb: bool, shadows: bool, saturation: bool, rotation: bool) -> C1Checks {
++        C1Checks { exposure, brightness, wb, shadows, saturation, rotation }
++    }
++
++    fn all_but_rotation() -> C1Checks {
++        C1Checks::default()
++    }
++
++    fn plan(mode: C1Mode, checks: C1Checks, offsets: C1Offsets, template: Option<&str>) -> Plan<'_> {
++        Plan { mode, checks, offsets, template }
++    }
++
++    fn xmp_values(content: &str) -> preset::Params {
++        preset::parse_xmp(content).unwrap()
++    }
++
++    // ----- C1 → LR ------------------------------------------------------------------------------------------------
++
++    #[test]
++    fn c1_to_lr_adds_the_offsets_to_the_cos_values_and_writes_them_into_the_template() {
++        let wb = WhiteBalance { temperature: 4800.0, tint: 12.0 };
++        let checks = all_but_rotation();
++        let p = plan(C1Mode::C1ToLr, checks, offsets(0.3, 3, 100, -2, 5, -8), Some(XMP));
++        let out = convert(&p, COS, Some(wb)).unwrap();
++        let got = xmp_values(&out);
++        assert_eq!(got.exposure, Some(0.0), "AL (-0.3) + 0.3, không phải DL (0.2) + 0.3");
++        assert_eq!(got.saturation, Some(-3.0), "5 - 8");
++        assert_eq!(got.shadows, Some(20.0), "ShadowRecovery 15 + 5");
++        assert_eq!(got.white_balance, Some(wb), "White Balance của server được ghi nguyên, không cộng bù trừ lần nữa");
++        assert_eq!(got.rotation, Some(preset::Rotation::None), "Rotation mặc định tắt: Orientation của mẫu giữ nguyên");
++        assert_eq!(got.brightness, None, "XMP mẫu không có Brightness nên bỏ qua êm");
++        assert!(out.contains(r#"crs:Exposure2012="0.00""#) && out.contains(r#"crs:Tint="+12""#), "{out}");
++    }
++
++    #[test]
++    fn c1_to_lr_copies_the_rotation_only_when_it_is_ticked() {
++        let off = plan(C1Mode::C1ToLr, ticks(false, false, false, false, false, false), none(), Some(XMP));
++        assert_eq!(convert(&off, COS, None).unwrap(), XMP, "không tick gì thì mẫu giữ nguyên từng byte");
++        let on = plan(C1Mode::C1ToLr, ticks(false, false, false, false, false, true), none(), Some(XMP));
++        let out = convert(&on, COS, None).unwrap();
++        assert_eq!(xmp_values(&out).rotation, Some(preset::Rotation::Cw90));
++        assert!(out.contains(r#"tiff:Orientation="6""#));
++    }
++
++    #[test]
++    fn c1_to_lr_only_touches_the_ticked_parameters() {
++        let p = plan(
++            C1Mode::C1ToLr,
++            ticks(false, false, false, true, false, false),
++            offsets(9.0, 9, 9, 9, 0, 9),
++            Some(XMP),
++        );
++        let out = convert(&p, COS, None).unwrap();
++        assert_eq!(out, XMP.replace(r#"crs:Shadows2012="+10""#, r#"crs:Shadows2012="+15""#));
++    }
++
++    #[test]
++    fn c1_to_lr_clamps_the_sum_to_the_lightroom_range() {
++        let cos = COS
++            .replace(r#"K="Exposure" V="-0.3""#, r#"K="Exposure" V="3.9""#)
++            .replace(r#"K="Saturation" V="5""#, r#"K="Saturation" V="95""#);
++        let p = plan(C1Mode::C1ToLr, all_but_rotation(), offsets(3.0, 0, 0, 0, 90, 40), Some(XMP));
++        let got = xmp_values(&convert(&p, &cos, Some(WhiteBalance { temperature: 99999.0, tint: -999.0 })).unwrap());
++        assert_eq!(got.exposure, Some(5.0), "3.9 + 3.0 vượt +5 EV");
++        assert_eq!(got.saturation, Some(100.0));
++        assert_eq!(got.shadows, Some(100.0), "15 + 90");
++        assert_eq!(got.white_balance, Some(WhiteBalance { temperature: 50000.0, tint: -150.0 }));
++    }
++
++    #[test]
++    fn c1_to_lr_never_writes_plus_minus_zero_or_float_noise() {
++        // -0.3 + 0.3 và 0.1 + 0.2 là hai nguồn sai số dấu phẩy động quen thuộc.
++        let cos = COS.replace(r#"K="Exposure" V="-0.3""#, r#"K="Exposure" V="0.1""#);
++        let p = plan(
++            C1Mode::C1ToLr,
++            ticks(true, false, false, false, false, false),
++            offsets(0.2, 0, 0, 0, 0, 0),
++            Some(XMP),
++        );
++        let out = convert(&p, &cos, None).unwrap();
++        assert!(out.contains(r#"crs:Exposure2012="+0.30""#), "{out}");
++        let neg = plan(
++            C1Mode::C1ToLr,
++            ticks(true, false, false, false, false, false),
++            offsets(0.3, 0, 0, 0, 0, 0),
++            Some(XMP),
++        );
++        let out = convert(&neg, COS, None).unwrap();
++        assert!(out.contains(r#"crs:Exposure2012="0.00""#) && !out.contains("+-"), "{out}");
++    }
++
++    #[test]
++    fn c1_to_lr_skips_what_the_cos_does_not_have() {
++        let cos_without = "<IMG><VAR><DL><E K=\"Saturation\" V=\"5\"/></DL></VAR></IMG>";
++        let template = xmp_with_brightness("+50");
++        let p = plan(C1Mode::C1ToLr, all_but_rotation(), none(), Some(&template));
++        let out = convert(&p, cos_without, None).unwrap();
++        let got = xmp_values(&out);
++        assert_eq!(got.saturation, Some(5.0), "thông số có thì chuyển");
++        assert_eq!(got.brightness, Some(50.0), "`.cos` không có Brightness: giữ giá trị của mẫu");
++        assert_eq!(got.exposure, Some(0.5), "`.cos` không có Exposure: giữ giá trị của mẫu");
++        assert_eq!(got.shadows, Some(10.0));
++    }
++
++    #[test]
++    fn c1_to_lr_brightness_goes_into_templates_that_have_it() {
++        let template = xmp_with_brightness("+50");
++        let p = plan(
++            C1Mode::C1ToLr,
++            ticks(false, true, false, false, false, false),
++            offsets(0.0, 7, 0, 0, 0, 0),
++            Some(&template),
++        );
++        assert_eq!(xmp_values(&convert(&p, COS, None).unwrap()).brightness, Some(7.0), "0 + 7");
++    }
++
++    #[test]
++    fn c1_to_lr_reports_what_is_wrong_with_the_template_or_the_cos() {
++        let missing_attr = |template: &str, checks: C1Checks| {
++            convert(
++                &plan(C1Mode::C1ToLr, checks, none(), Some(template)),
++                COS,
++                Some(WhiteBalance { temperature: 5000.0, tint: 0.0 }),
++            )
++        };
++        let no_saturation = XMP.replace("   crs:Saturation=\"-5\"", "");
++        assert_eq!(
++            missing_attr(&no_saturation, all_but_rotation()),
++            Err(PresetError::MissingAttribute("crs:Saturation".into()))
++        );
++        let no_orientation = XMP.replace("   tiff:Orientation=\"1\"\n", "");
++        assert_eq!(
++            missing_attr(&no_orientation, ticks(false, false, false, false, false, true)),
++            Err(PresetError::MissingAttribute("tiff:Orientation".into()))
++        );
++        assert!(
++            missing_attr(&no_orientation, all_but_rotation()).is_ok(),
++            "không tick Rotation thì không cần thuộc tính này"
++        );
++        let no_temperature = XMP.replace("   crs:Temperature=\"5500\"\n", "");
++        assert_eq!(
++            missing_attr(&no_temperature, all_but_rotation()),
++            Err(PresetError::MissingAttribute("crs:Temperature".into()))
++        );
++        assert!(matches!(missing_attr("không phải xml", all_but_rotation()), Err(PresetError::Xml(_))));
++        let p = plan(C1Mode::C1ToLr, all_but_rotation(), none(), Some(XMP));
++        assert!(matches!(convert(&p, "rác", None), Err(PresetError::Xml(_))));
++        assert_eq!(convert(&p, "<IMG/>", None), Err(PresetError::MissingElement("VAR")));
++        assert!(matches!(
++            convert(&plan(C1Mode::C1ToLr, all_but_rotation(), none(), None), COS, None),
++            Err(PresetError::Xml(_))
++        ));
++    }
++
++    #[test]
++    fn c1_to_lr_needs_the_server_only_for_white_balance() {
++        let yes = plan(C1Mode::C1ToLr, all_but_rotation(), none(), Some(XMP));
++        assert!(yes.needs_server_wb());
++        let no_wb = plan(C1Mode::C1ToLr, C1Checks { wb: false, ..all_but_rotation() }, none(), Some(XMP));
++        assert!(!no_wb.needs_server_wb());
++        for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
++            assert!(
++                !plan(mode, all_but_rotation(), none(), None).needs_server_wb(),
++                "{mode:?} không bao giờ hỏi server"
++            );
++        }
++    }
++
++    // ----- C1 → C1 ------------------------------------------------------------------------------------------------
++
++    #[test]
++    fn c1_to_c1_adds_offsets_in_the_layer_that_holds_each_value() {
++        let p = plan(C1Mode::C1ToC1, all_but_rotation(), offsets(0.1, 1, 500, 5, -20, 10), None);
++        let out = convert(&p, COS, None).unwrap();
++        let got = preset::parse_cos(&out).unwrap();
++        assert_eq!(got.exposure, Some(-0.2), "ghi vào AL: -0.3 + 0.1");
++        assert!(out.contains(r#"K="Exposure" V="0.2""#), "DL giữ nguyên baseline");
++        assert!(out.contains(r#"K="Exposure" V="-0.2""#) && !out.contains("0.19999"), "không có số lẻ thừa: {out}");
++        assert_eq!(got.saturation, Some(15.0));
++        assert_eq!(got.shadows, Some(-5.0));
++        assert_eq!(got.brightness, Some(1.0));
++        // Rotation, White Balance và mọi thứ không được chọn đều nguyên văn; ô WB bị khoá nên offset Temp/Tint vô tác dụng.
++        assert!(out.contains(r#"K="Rotation" V="90""#) && out.contains(r#"K="WhiteBalance" V="2;1;1.5""#));
++    }
++
++    #[test]
++    fn c1_to_c1_never_edits_white_balance_even_if_the_box_is_ticked() {
++        let p =
++            plan(C1Mode::C1ToC1, ticks(false, false, true, false, false, true), offsets(0.0, 0, 900, 90, 0, 0), None);
++        assert_eq!(convert(&p, COS, None).unwrap(), COS, "WB và Rotation bị khoá ở chế độ này");
++    }
++
++    #[test]
++    fn c1_to_c1_clamps_exposure_to_what_capture_one_allows() {
++        let p =
++            plan(C1Mode::C1ToC1, ticks(true, false, false, false, true, false), offsets(5.0, 0, 0, 0, 0, -300), None);
++        let got = preset::parse_cos(&convert(&p, COS, None).unwrap()).unwrap();
++        assert_eq!((got.exposure, got.saturation), (Some(4.0), Some(-100.0)));
++    }
++
++    #[test]
++    fn c1_to_c1_treats_a_missing_brightness_as_nothing_to_edit() {
++        let cos = COS.replace("\t\t\t<E K=\"Brightness\" V=\"0\" />\n", "");
++        let p = plan(C1Mode::C1ToC1, all_but_rotation(), offsets(0.0, 20, 0, 0, 0, 0), None);
++        assert_eq!(convert(&p, &cos, None).unwrap(), cos, "không có khoá Brightness thì không tự thêm");
++        let no_saturation = COS.replace("\t\t\t<E K=\"Saturation\" V=\"5\" />\n", "");
++        let p = plan(C1Mode::C1ToC1, ticks(false, false, false, false, true, false), none(), None);
++        assert_eq!(convert(&p, &no_saturation, None), Err(PresetError::MissingAttribute("Saturation".into())));
++    }
++
++    // ----- LR → LR ------------------------------------------------------------------------------------------------
++
++    #[test]
++    fn lr_to_lr_shifts_the_values_and_clamps_white_balance() {
++        let p = plan(C1Mode::LrToLr, all_but_rotation(), offsets(0.25, 9, 300, -160, -30, 10), None);
++        let got = xmp_values(&convert(&p, XMP, None).unwrap());
++        assert_eq!(got.exposure, Some(0.75));
++        assert_eq!(got.saturation, Some(5.0));
++        assert_eq!(got.shadows, Some(-20.0));
++        assert_eq!(got.white_balance, Some(WhiteBalance { temperature: 5800.0, tint: -150.0 }), "0 - 160 kẹp về -150");
++        let hot = plan(
++            C1Mode::LrToLr,
++            ticks(false, false, true, false, false, false),
++            offsets(0.0, 0, 60_000, 400, 0, 0),
++            None,
++        );
++        let got = xmp_values(&convert(&hot, XMP, None).unwrap());
++        assert_eq!(got.white_balance, Some(WhiteBalance { temperature: 50000.0, tint: 150.0 }));
++        let cold = plan(
++            C1Mode::LrToLr,
++            ticks(false, false, true, false, false, false),
++            offsets(0.0, 0, -20_000, 0, 0, 0),
++            None,
++        );
++        assert_eq!(xmp_values(&convert(&cold, XMP, None).unwrap()).white_balance.unwrap().temperature, 2000.0);
++    }
++
++    #[test]
++    fn lr_to_lr_never_touches_brightness_or_rotation() {
++        let template = xmp_with_brightness("+7");
++        let p = plan(C1Mode::LrToLr, ticks(false, true, false, false, false, true), offsets(0.0, 30, 0, 0, 0, 0), None);
++        assert_eq!(convert(&p, &template, None).unwrap(), template, "Brightness bị khoá, Rotation không áp dụng");
++    }
++
++    #[test]
++    fn lr_to_lr_skips_white_balance_the_file_does_not_have_but_still_edits_the_rest() {
++        let no_wb = XMP.replace("   crs:Temperature=\"5500\"\n", "");
++        let p = plan(C1Mode::LrToLr, all_but_rotation(), offsets(1.0, 0, 500, 5, 0, 0), None);
++        let got = xmp_values(&convert(&p, &no_wb, None).unwrap());
++        assert_eq!(got.exposure, Some(1.5));
++        assert_eq!(got.white_balance, None);
++    }
++
++    #[test]
++    fn lr_to_lr_reports_missing_attributes_and_bad_files() {
++        let no_exposure = XMP.replace("   crs:Exposure2012=\"+0.50\"\n", "");
++        let p = plan(C1Mode::LrToLr, all_but_rotation(), none(), None);
++        // Thiếu Exposure thì coi là 0 khi cộng, nhưng thuộc tính bắt buộc phải có để ghi vào.
++        assert_eq!(convert(&p, &no_exposure, None), Err(PresetError::MissingAttribute("crs:Exposure2012".into())));
++        assert!(matches!(convert(&p, "không phải xml", None), Err(PresetError::Xml(_))));
++    }
++
++    #[test]
++    fn a_run_with_all_offsets_at_zero_changes_nothing() {
++        for (mode, source) in [(C1Mode::C1ToC1, COS), (C1Mode::LrToLr, XMP)] {
++            let p = plan(mode, all_but_rotation(), none(), None);
++            assert_eq!(convert(&p, source, None).unwrap(), source, "{mode:?}");
++        }
++    }
++
++    // ----- ghi cả lô ------------------------------------------------------------------------------------------------
++
++    fn item(name: &str, data: &str) -> BatchItem {
++        BatchItem { filename: name.into(), cos_data: data.into() }
++    }
++
++    fn server_ok(name: &str, xmp: &str) -> ItemResult {
++        ItemResult { filename: name.into(), ok: true, message: None, content: Some(xmp.into()) }
++    }
++
++    fn c1_to_lr_writer<'a>(out: &'a Path, backup: &'a Path) -> Writer<'a> {
++        Writer::new(Output { mode: C1Mode::C1ToLr, src_folder: out, out_dir: out, backup_dir: backup })
++    }
++
++    #[test]
++    fn process_local_writes_the_converted_file_or_reports_why_not() {
++        let dir = tempfile::tempdir().unwrap();
++        let backup = dir.path().join("backup");
++        let template = XMP.to_string();
++        let p = plan(
++            C1Mode::C1ToLr,
++            C1Checks { wb: false, ..all_but_rotation() },
++            offsets(0.3, 0, 0, 0, 0, 0),
++            Some(&template),
++        );
++        let mut writer = c1_to_lr_writer(dir.path(), &backup);
++
++        let ok = process_local(&p, &mut writer, &item("IMG_1_ARW.cos", COS));
++        assert_eq!(
++            ok,
++            ItemOutcome::Converted { src: "IMG_1_ARW.cos".into(), dst: "IMG_1.xmp".into(), backed_up: false }
++        );
++        let written = fs::read_to_string(dir.path().join("IMG_1.xmp")).unwrap().replace("\r\n", "\n");
++        assert_eq!(xmp_values(&written).exposure, Some(0.0));
++
++        let bad = process_local(&p, &mut writer, &item("B.cos", "rác"));
++        assert!(
++            matches!(bad, ItemOutcome::Unprocessable { ref name, error: PresetError::Xml(_) } if name == "B.cos"),
++            "{bad:?}"
++        );
++        assert!(!dir.path().join("B.xmp").exists(), "file lỗi không tạo file");
++    }
++
++    #[test]
++    fn server_white_balance_is_merged_into_the_locally_converted_template() {
++        let dir = tempfile::tempdir().unwrap();
++        let backup = dir.path().join("backup");
++        let p = plan(C1Mode::C1ToLr, all_but_rotation(), offsets(0.3, 0, 100, 0, 0, 0), Some(XMP));
++        let mut writer = c1_to_lr_writer(dir.path(), &backup);
++        let sources = [item("A.cos", COS)];
++        // XMP do server trả về: chỉ Temperature/Tint được dùng, mọi thứ khác (ở đây cố tình sai) bị bỏ qua.
++        let from_server = XMP
++            .replace(r#"crs:Temperature="5500""#, r#"crs:Temperature="4321""#)
++            .replace(r#"crs:Tint="+0""#, r#"crs:Tint="-9""#)
++            .replace(r#"crs:Exposure2012="+0.50""#, r#"crs:Exposure2012="+4.00""#);
++
++        let outcome = process_with_server_wb(&p, &mut writer, &sources, &server_ok("A.cos", &from_server));
++        assert!(outcome.is_ok(), "{outcome:?}");
++        let written = fs::read_to_string(dir.path().join("A.xmp")).unwrap().replace("\r\n", "\n");
++        let got = xmp_values(&written);
++        assert_eq!(got.white_balance, Some(WhiteBalance { temperature: 4321.0, tint: -9.0 }));
++        assert_eq!(got.exposure, Some(0.0), "Exposure tính ở máy từ .cos (AL -0.3 + 0.3), không lấy của server");
++    }
++
++    #[test]
++    fn server_results_that_cannot_be_used_never_touch_the_disk() {
++        let dir = tempfile::tempdir().unwrap();
++        let backup = dir.path().join("backup");
++        let p = plan(C1Mode::C1ToLr, all_but_rotation(), none(), Some(XMP));
++        let mut writer = c1_to_lr_writer(dir.path(), &backup);
++        let sources = [item("A.cos", COS), item("B.cos", "rác")];
++        let run = |writer: &mut Writer<'_>, result: ItemResult| process_with_server_wb(&p, writer, &sources, &result);
++
++        let failed = ItemResult { filename: "A.cos".into(), ok: false, message: Some("hỏng".into()), content: None };
++        assert_eq!(
++            run(&mut writer, failed),
++            ItemOutcome::ServerError { name: "A.cos".into(), message: Some("hỏng".into()) }
++        );
++        for content in [None, Some(String::new())] {
++            let empty = ItemResult { filename: "A.cos".into(), ok: true, message: None, content };
++            assert_eq!(run(&mut writer, empty), ItemOutcome::EmptyContent { name: "A.cos".into() });
++        }
++        for name in ["../evil.cos", "sub\\a.cos", "C:\\x.cos", "", "khong_gui.cos"] {
++            assert_eq!(
++                run(&mut writer, server_ok(name, XMP)),
++                ItemOutcome::BadName { name: name.into() },
++                "{name:?}: tên không an toàn hoặc không có trong lô đã gửi"
++            );
++        }
++        let no_wb = XMP.replace("   crs:Temperature=\"5500\"\n", "");
++        assert_eq!(run(&mut writer, server_ok("A.cos", &no_wb)), ItemOutcome::NoServerWb { name: "A.cos".into() });
++        assert!(matches!(
++            run(&mut writer, server_ok("A.cos", "không phải xml")),
++            ItemOutcome::Unprocessable { error: PresetError::Xml(_), .. }
++        ));
++        // Server nói ổn nhưng `.cos` ở máy hỏng: không tạo file.
++        assert!(matches!(
++            run(&mut writer, server_ok("B.cos", XMP)),
++            ItemOutcome::Unprocessable { ref name, error: PresetError::Xml(_) } if name == "B.cos"
++        ));
++        assert!(fs::read_dir(dir.path()).unwrap().next().is_none(), "không file nào được ghi");
++    }
++}
+diff -ruN a/crates/peamark-core/src/tools/convert.rs b/crates/peamark-core/src/tools/convert.rs
+--- a/crates/peamark-core/src/tools/convert.rs	2026-12-09 04:51:03.118969919 +0700
++++ b/crates/peamark-core/src/tools/convert.rs	2026-12-09 04:51:03.122937771 +0700
+@@ -1,10 +1,16 @@
+ //! Tab LR → C1 và C1 → XMP (`_build_tab_lr_c1`, `_build_tab_c1_xmp`), tách khỏi giao diện.
+ //!
+-//! Hai tab không tự tính gì: app chỉ đọc file, gói gửi server (`lr_xmp_to_c1.php`, `c1_to_xmp.php`) rồi ghi kết quả ra
+-//! đĩa. Server trừ phí NGAY trong request chuyển đổi (không gọi `deduct_balance.php`) và trả số dư mới trong phản hồi,
+-//! nên ở đây chỉ có việc đóng gói dữ liệu, đọc phản hồi và ghi file; việc gọi mạng nằm ở `service`.
++//! LR → C1 không tự tính gì: app đọc file, gói gửi server (`lr_xmp_to_c1.php`) rồi ghi kết quả ra đĩa. Server trừ phí
++//! NGAY trong request chuyển đổi (không gọi `deduct_balance.php`) và trả số dư mới trong phản hồi.
++//!
++//! C1 → XMP tính ngay trên máy: lõi đọc/sửa `.xmp`/`.cos` ở `preset`, cách áp ô tick và bù trừ ở `c1sync`. Ở đây là các
++//! kiểu dùng chung (chế độ, ô tick, ô bù trừ), đóng gói lô gửi `c1_to_xmp.php`, đọc phản hồi và ghi kết quả ra đĩa. Server
++//! chỉ còn được hỏi White Balance của chế độ C1 → LR (quy đổi vector → Temperature/Tint nằm ở server), và khi đó vẫn trừ
++//! phí NGAY trong request đó; mọi trường hợp khác trừ phí qua `deduct_balance.php` như các công cụ chạy trên máy. Việc gọi
++//! mạng nằm ở `service`.
+ 
+ use std::{
++    collections::HashSet,
+     fs, io,
+     path::{Path, PathBuf},
+ };
+@@ -12,7 +18,7 @@
+ use chrono::NaiveDateTime;
+ use serde_json::{Map, Value};
+ 
+-use super::{pathutil, pytext};
++use super::{pathutil, preset::PresetError, pytext};
+ use crate::{pycompat, session::Deduction};
+ 
+ // ---------------------------------------------------------------------------------------------------------------
+@@ -77,9 +83,15 @@
+     pub fn brightness_locked(self) -> bool {
+         self == C1Mode::LrToLr
+     }
++
++    /// Góc xoay chỉ có nghĩa khi chép từ `.cos` sang `.xmp` (không có "bù trừ" cho góc xoay), nên hai chế độ sửa tại
++    /// chỗ khoá ô Rotation (và bỏ tick).
++    pub fn rotation_locked(self) -> bool {
++        self != C1Mode::C1ToLr
++    }
+ }
+ 
+-/// Năm ô tick chọn thông số cần đồng bộ (mặc định bật cả năm).
++/// Sáu ô tick chọn thông số cần đồng bộ: năm ô đầu mặc định bật, `rotation` mặc định tắt.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct C1Checks {
+     pub exposure: bool,
+@@ -87,11 +99,14 @@
+     pub wb: bool,
+     pub shadows: bool,
+     pub saturation: bool,
++    /// Chép góc xoay của `.cos` sang `tiff:Orientation` của XMP mẫu (chỉ C1 → LR). Không có ô bù trừ và không gửi lên
++    /// server (`batch_payload` không có khoá này).
++    pub rotation: bool,
+ }
+ 
+ impl Default for C1Checks {
+     fn default() -> Self {
+-        C1Checks { exposure: true, brightness: true, wb: true, shadows: true, saturation: true }
++        C1Checks { exposure: true, brightness: true, wb: true, shadows: true, saturation: true, rotation: false }
+     }
+ }
+ 
+@@ -105,6 +120,9 @@
+         if mode.brightness_locked() {
+             self.brightness = false;
+         }
++        if mode.rotation_locked() {
++            self.rotation = false;
++        }
+     }
+ }
+ 
+@@ -279,13 +297,38 @@
+     items
+ }
+ 
++/// Như `read_items` nhưng đọc NGUYÊN VĂN (UTF-8 nghiêm ngặt, giữ nguyên `\r\n`) cho hai chế độ sửa tại chỗ: file sẽ bị ghi
++/// đè nên không được lặng lẽ bỏ byte lạ hay đổi dấu xuống dòng. File không đọc được hoặc không phải UTF-8 được báo qua
++/// `on_error(tên, lỗi)` và bị bỏ qua, file gốc không bị đụng tới.
++pub fn read_items_exact(folder: &Path, names: &[String], mut on_error: impl FnMut(&str, &io::Error)) -> Vec<BatchItem> {
++    let mut items = Vec::with_capacity(names.len());
++    for name in names {
++        match fs::read_to_string(folder.join(name)) {
++            Ok(cos_data) => items.push(BatchItem { filename: name.clone(), cos_data }),
++            Err(e) => on_error(name, &e),
++        }
++    }
++    items
++}
++
++/// Đọc file nguồn theo chế độ: chế độ tạo file mới chỉ đọc (như bản Python, bỏ byte lạ), hai chế độ sửa tại chỗ đọc
++/// nguyên văn.
++pub fn read_sources(
++    mode: C1Mode,
++    folder: &Path,
++    names: &[String],
++    on_error: impl FnMut(&str, &io::Error),
++) -> Vec<BatchItem> {
++    if mode.in_place() { read_items_exact(folder, names, on_error) } else { read_items(folder, names, on_error) }
++}
++
+ /// `payload_obj` của `_c1x_send_batch`, đúng thứ tự khoá của Python.
+ pub fn batch_payload(
+     mode: C1Mode,
+     checks: &C1Checks,
+     offsets: &C1Offsets,
+-    items: Vec<BatchItem>,
+-    template: Option<String>,
++    items: &[BatchItem],
++    template: Option<&str>,
+ ) -> Value {
+     let mut obj = Map::new();
+     obj.insert("mode".into(), Value::from(mode.code()));
+@@ -301,11 +344,11 @@
+     obj.insert("sha_offset".into(), Value::from(offsets.shadows));
+     obj.insert("sat_offset".into(), Value::from(offsets.saturation));
+     let items = items
+-        .into_iter()
++        .iter()
+         .map(|item| {
+             let mut entry = Map::new();
+-            entry.insert("filename".into(), Value::from(item.filename));
+-            entry.insert("cos_data".into(), Value::from(item.cos_data));
++            entry.insert("filename".into(), Value::from(item.filename.as_str()));
++            entry.insert("cos_data".into(), Value::from(item.cos_data.as_str()));
+             Value::Object(entry)
+         })
+         .collect();
+@@ -321,8 +364,8 @@
+     mode: C1Mode,
+     checks: &C1Checks,
+     offsets: &C1Offsets,
+-    items: Vec<BatchItem>,
+-    template: Option<String>,
++    items: &[BatchItem],
++    template: Option<&str>,
+ ) -> String {
+     pycompat::json_dumps(&batch_payload(mode, checks, offsets, items, template))
+ }
+@@ -419,31 +462,71 @@
+     format!("backup_{}", now.format("%Y%m%d_%H%M%S"))
+ }
+ 
+-/// Tên file xuất của chế độ `C1ToLr`: `fname.replace('.cos', '').replace('.ARW', '') + ".xmp"` (thay MỌI chỗ khớp, phân
+-/// biệt hoa thường).
++/// Đuôi file RAW mà Capture One đánh dấu trong tên `.cos` (so không phân biệt hoa thường): hợp của `tools::RAW_EXTS` và
++/// vài hãng nữa (Pentax, Samsung). Chỉ dùng để đặt tên `.xmp`.
++pub const SIDECAR_RAW_EXTS: &[&str] = &["arw", "cr2", "cr3", "nef", "raf", "dng", "orf", "rw2", "pef", "srw"];
++
++/// Tên file `.xmp` đi kèm RAW của một file `.cos` (chế độ `C1ToLr`).
++///
++/// Capture One đặt tên sidecar theo một trong hai kiểu: `TenAnh_ARW.cos` (gạch dưới thay dấu chấm trước đuôi RAW) hoặc
++/// `TenAnh.ARW.cos`. Dù kiểu nào, sidecar đúng của `TenAnh.ARW` luôn là `TenAnh.xmp` (thay hẳn đuôi RAW, không nối thêm).
++/// Chỉ cắt khi phần sau dấu `_` hoặc `.` cuối cùng thật sự là một đuôi RAW đã biết, nên `Chuyen_Di_2024.cos` giữ nguyên.
++/// Đuôi `.cos` và đuôi RAW đều không phân biệt hoa thường.
++///
++/// Bản cũ (giống Python) chỉ thay chuỗi `.cos` và `.ARW` đúng hoa thường, nên `IMG_0001_ARW.cos` ra `IMG_0001_ARW.xmp`,
++/// `IMG.COS` ra `IMG.COS.xmp` và `IMG.arw.cos` ra `IMG.arw.xmp`: Lightroom không nhận các file sidecar đó.
+ pub fn xmp_output_name(filename: &str) -> String {
+-    format!("{}.xmp", filename.replace(".cos", "").replace(".ARW", ""))
++    format!("{}.xmp", strip_raw_marker(strip_cos_extension(filename)))
++}
++
++/// Bỏ đuôi `.cos` ở cuối tên (không phân biệt hoa thường); không có đuôi đó thì giữ nguyên.
++fn strip_cos_extension(name: &str) -> &str {
++    match name.len().checked_sub(4).and_then(|at| name.get(at..).map(|tail| (at, tail))) {
++        Some((at, tail)) if tail.eq_ignore_ascii_case(".cos") => &name[..at],
++        _ => name,
++    }
+ }
+ 
+-/// Tên file server trả về có an toàn để ghép vào thư mục không? Tên do server quyết định và bị ghép vào đường dẫn (ghi đè
+-/// tại chỗ!), nên từ chối tên có dấu phân cách thư mục, ổ đĩa hay `..`: bản Python nối thẳng và sẽ ghi ra ngoài thư mục.
++/// Bỏ hậu tố đánh dấu đuôi RAW (`_ARW` hoặc `.ARW`) khi phần sau dấu `_` / `.` cuối cùng khớp một đuôi RAW đã biết và
++/// phần còn lại không rỗng.
++fn strip_raw_marker(stem: &str) -> &str {
++    for separator in ['_', '.'] {
++        if let Some(at) = stem.rfind(separator) {
++            let (head, marker) = (&stem[..at], &stem[at + 1..]);
++            if !head.is_empty() && SIDECAR_RAW_EXTS.iter().any(|ext| ext.eq_ignore_ascii_case(marker)) {
++                return head;
++            }
++        }
++    }
++    stem
++}
++
++/// Tên file có an toàn để ghép vào thư mục không? Tên bị ghép vào đường dẫn (ghi đè tại chỗ!), nên từ chối tên có dấu
++/// phân cách thư mục, ổ đĩa hay `..`: bản Python nối thẳng tên server trả về và sẽ ghi ra ngoài thư mục. Dùng cho cả tên
++/// server báo về lẫn tên file nguồn trước khi ghi.
+ pub fn is_plain_file_name(name: &str) -> bool {
+     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
+ }
+ 
+-/// Việc xảy ra với một file khi áp kết quả của server.
++/// Việc xảy ra với một file khi xử lý và ghi kết quả.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum ItemOutcome {
+-    /// `C1ToLr`: đã ghi `dst` (trong thư mục xuất).
+-    Converted { src: String, dst: String },
++    /// `C1ToLr`: đã ghi `dst` (trong thư mục xuất). `backed_up`: đã có file `.xmp` trùng tên từ trước và bản đó được sao
++    /// lưu vào thư mục sao lưu trước khi bị ghi đè.
++    Converted { src: String, dst: String, backed_up: bool },
+     /// `C1ToC1` / `LrToLr`: đã sao lưu bản gốc rồi ghi đè.
+     Updated { name: String },
+     /// Server báo file này lỗi (`status` khác "success").
+     ServerError { name: String, message: Option<String> },
+     /// Server báo thành công nhưng không kèm nội dung; không đụng tới file nào.
+     EmptyContent { name: String },
+-    /// Tên file server trả về không an toàn; không đụng tới file nào.
++    /// Tên file không an toàn (hoặc server trả về tên không có trong lô đã gửi); không đụng tới file nào.
+     BadName { name: String },
++    /// Server báo thành công nhưng XMP trả về không có White Balance (Temperature/Tint); không đụng tới file nào.
++    NoServerWb { name: String },
++    /// Không tính được nội dung mới (file nguồn hoặc XMP mẫu không phải XML, thiếu thuộc tính bắt buộc...); không đụng
++    /// tới file nào.
++    Unprocessable { name: String, error: PresetError },
+     /// Không sao lưu/ghi được file (kèm lỗi của hệ điều hành).
+     WriteFailed { name: String, error: String },
+ }
+@@ -461,35 +544,66 @@
+     pub mode: C1Mode,
+     /// Thư mục chứa các file nguồn.
+     pub src_folder: &'a Path,
+-    /// `C1ToLr`: thư mục xuất do người dùng chọn. Hai chế độ kia: thư mục sao lưu. Phải đã tồn tại.
++    /// `C1ToLr`: thư mục xuất do người dùng chọn (phải đã tồn tại). Hai chế độ kia không ghi vào đây.
+     pub out_dir: &'a Path,
++    /// Nơi đặt bản gốc trước khi bị ghi đè. Hai chế độ sửa tại chỗ: thư mục sao lưu (phải đã tồn tại). `C1ToLr`: thư mục
++    /// con của `out_dir`, chỉ được tạo khi thật sự có file `.xmp` cũ cần sao lưu.
++    pub backup_dir: &'a Path,
+ }
+ 
+-/// Ghi kết quả của một file. Với chế độ ghi đè tại chỗ, SAO CHÉP bản gốc sang thư mục sao lưu trước (bản gốc vẫn còn
+-/// nguyên trong lúc đó) rồi mới ghi đè, nên nếu ghi lỗi giữa chừng thì bản sao lưu vẫn an toàn.
+-pub fn apply_item(output: &Output<'_>, item: &ItemResult) -> ItemOutcome {
+-    let name = item.filename.clone();
+-    if !item.ok {
+-        return ItemOutcome::ServerError { name, message: item.message.clone() };
+-    }
+-    if !is_plain_file_name(&item.filename) {
+-        return ItemOutcome::BadName { name };
+-    }
+-    let Some(content) = item.content.as_deref().filter(|content| !content.is_empty()) else {
+-        return ItemOutcome::EmptyContent { name };
+-    };
+-    if output.mode.needs_template() {
+-        let dst = xmp_output_name(&item.filename);
+-        return match pytext::write_text(&output.out_dir.join(&dst), content) {
+-            Ok(()) => ItemOutcome::Converted { src: name, dst },
++/// Ghi kết quả của từng file trong một lô.
++///
++/// Mọi chế độ đều SAO CHÉP bản cũ sang thư mục sao lưu trước (bản cũ vẫn còn nguyên trong lúc đó) rồi mới ghi đè, nên
++/// nếu không sao lưu được thì file không bị đụng tới, và nếu ghi lỗi giữa chừng thì bản sao lưu vẫn an toàn.
++#[derive(Debug)]
++pub struct Writer<'a> {
++    output: Output<'a>,
++    /// `C1ToLr`: tên `.xmp` đã ghi trong lần chạy này. Hai file `.cos` có thể ra cùng tên (`A.cos` và `A.ARW.cos`): file
++    /// đó là kết quả của lần chạy chứ không phải bản của người dùng nên không sao lưu đè lên bản gốc đã sao lưu.
++    written: HashSet<String>,
++}
++
++impl<'a> Writer<'a> {
++    pub fn new(output: Output<'a>) -> Self {
++        Writer { output, written: HashSet::new() }
++    }
++
++    /// Ghi `content` (nội dung đã tính cho file nguồn `name`).
++    ///
++    /// - `C1ToLr`: tạo/ghi đè `<tên>.xmp` trong thư mục xuất (file mới dùng `os.linesep` như Python); file `.xmp` có sẵn
++    ///   từ trước được sao lưu trước.
++    /// - Hai chế độ kia: sao lưu file nguồn rồi ghi đè ĐÚNG NGUYÊN VĂN `content` (không đổi dấu xuống dòng).
++    pub fn write(&mut self, name: &str, content: &str) -> ItemOutcome {
++        let name = name.to_string();
++        if !is_plain_file_name(&name) {
++            return ItemOutcome::BadName { name };
++        }
++        let output = self.output;
++        if output.mode.needs_template() {
++            let dst = xmp_output_name(&name);
++            let target = output.out_dir.join(&dst);
++            let backed_up = !self.written.contains(&dst) && target.exists();
++            if backed_up {
++                let saved = fs::create_dir_all(output.backup_dir)
++                    .and_then(|()| pathutil::copy2(&target, &output.backup_dir.join(&dst)));
++                if let Err(e) = saved {
++                    return ItemOutcome::WriteFailed { name, error: e.to_string() };
++                }
++            }
++            return match pytext::write_text(&target, content) {
++                Ok(()) => {
++                    self.written.insert(dst.clone());
++                    ItemOutcome::Converted { src: name, dst, backed_up }
++                }
++                Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
++            };
++        }
++        let original = output.src_folder.join(&name);
++        let backup = output.backup_dir.join(&name);
++        match pathutil::copy2(&original, &backup).and_then(|()| fs::write(&original, content)) {
++            Ok(()) => ItemOutcome::Updated { name },
+             Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
+-        };
+-    }
+-    let original = output.src_folder.join(&item.filename);
+-    let backup = output.out_dir.join(&item.filename);
+-    match pathutil::copy2(&original, &backup).and_then(|()| pytext::write_text(&original, content)) {
+-        Ok(()) => ItemOutcome::Updated { name },
+-        Err(e) => ItemOutcome::WriteFailed { name, error: e.to_string() },
++        }
+     }
+ }
+ 
+@@ -533,10 +647,11 @@
+ 
+     #[test]
+     fn batch_json_matches_python_json_dumps_for_c1_to_lr() {
+-        let checks = C1Checks { exposure: true, brightness: false, wb: true, shadows: true, saturation: false };
++        // `rotation` không có trong gói gửi server dù đang bật.
++        let checks = C1Checks { brightness: false, saturation: false, rotation: true, ..C1Checks::default() };
+         let offsets = C1Offsets { exposure: 0.3, brightness: -4, temp: 50, tint: -2, shadows: 5, saturation: 0 };
+         let items = vec![item("a.cos", "<x a=\"1\">\nTiếng Việt</x>"), item("b.cos", "é\t\\")];
+-        let got = batch_json(C1Mode::C1ToLr, &checks, &offsets, items, Some("<xmpmeta>\n\"q\"</xmpmeta>".into()));
++        let got = batch_json(C1Mode::C1ToLr, &checks, &offsets, &items, Some("<xmpmeta>\n\"q\"</xmpmeta>"));
+         // Chuỗi mẫu là kết quả của `json.dumps(payload_obj)` trong Python với cùng dữ liệu.
+         let expected = r##"{"mode": "c1_to_lr", "opt_exposure": true, "opt_brightness": false, "opt_wb": true, "opt_shadows": true, "opt_saturation": false, "exp_offset": 0.3, "bri_offset": -4, "temp_offset": 50, "tint_offset": -2, "sha_offset": 5, "sat_offset": 0, "items": [{"filename": "a.cos", "cos_data": "<x a=\"1\">\nTi\u1ebfng Vi\u1ec7t</x>"}, {"filename": "b.cos", "cos_data": "\u00e9\t\\"}], "xmp_template": "<xmpmeta>\n\"q\"</xmpmeta>"}"##;
+         assert_eq!(got, expected);
+@@ -544,10 +659,10 @@
+ 
+     #[test]
+     fn in_place_modes_send_no_template_key() {
+-        let checks = C1Checks { exposure: true, brightness: true, wb: false, shadows: true, saturation: true };
++        let checks = C1Checks { wb: false, ..C1Checks::default() };
+         let offsets = C1Offsets { exposure: -1.25, brightness: 0, temp: 0, tint: 0, shadows: 0, saturation: 0 };
+         for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
+-            let got = batch_json(mode, &checks, &offsets, Vec::new(), Some("bị bỏ qua".into()));
++            let got = batch_json(mode, &checks, &offsets, &[], Some("bị bỏ qua"));
+             let expected = format!(
+                 r##"{{"mode": "{}", "opt_exposure": true, "opt_brightness": true, "opt_wb": false, "opt_shadows": true, "opt_saturation": true, "exp_offset": -1.25, "bri_offset": 0, "temp_offset": 0, "tint_offset": 0, "sha_offset": 0, "sat_offset": 0, "items": []}}"##,
+                 mode.code()
+@@ -561,7 +676,7 @@
+         let checks = C1Checks::default();
+         for (value, text) in [(0.0, "0.0"), (-0.1, "-0.1"), (5.0, "5.0"), (100.0, "100.0"), (1.5, "1.5")] {
+             let offsets = C1Offsets { exposure: value, brightness: 0, temp: 0, tint: 0, shadows: 0, saturation: 0 };
+-            let got = batch_json(C1Mode::C1ToC1, &checks, &offsets, Vec::new(), None);
++            let got = batch_json(C1Mode::C1ToC1, &checks, &offsets, &[], None);
+             assert!(got.contains(&format!("\"exp_offset\": {text},")), "{value} -> {got}");
+         }
+     }
+@@ -569,7 +684,7 @@
+     #[test]
+     fn a_missing_template_is_sent_as_null_in_c1_to_lr() {
+         let offsets = C1OffsetText::default().parse().unwrap();
+-        let got = batch_json(C1Mode::C1ToLr, &C1Checks::default(), &offsets, Vec::new(), None);
++        let got = batch_json(C1Mode::C1ToLr, &C1Checks::default(), &offsets, &[], None);
+         assert!(got.ends_with(r#""items": [], "xmp_template": null}"#), "{got}");
+     }
+ 
+@@ -589,6 +704,25 @@
+     }
+ 
+     #[test]
++    fn rotation_is_off_by_default_and_only_available_in_c1_to_lr() {
++        let mut checks = C1Checks::default();
++        assert!(!checks.rotation, "mặc định tắt để kết quả mặc định không đổi so với trước");
++        assert!(
++            !C1Mode::C1ToLr.rotation_locked() && C1Mode::C1ToC1.rotation_locked() && C1Mode::LrToLr.rotation_locked()
++        );
++        checks.rotation = true;
++        checks.on_mode_selected(C1Mode::C1ToLr);
++        assert!(checks.rotation, "C1 → LR giữ nguyên ô Rotation");
++        checks.on_mode_selected(C1Mode::C1ToC1);
++        assert!(!checks.rotation, "chế độ sửa tại chỗ khoá và bỏ tick");
++        checks.on_mode_selected(C1Mode::C1ToLr);
++        assert!(!checks.rotation, "mở khoá nhưng không tự tick lại");
++        checks.rotation = true;
++        checks.on_mode_selected(C1Mode::LrToLr);
++        assert!(!checks.rotation);
++    }
++
++    #[test]
+     fn mode_properties_follow_the_python_tab() {
+         assert_eq!(C1Mode::ALL.map(C1Mode::code), ["c1_to_lr", "c1_to_c1", "lr_to_lr"]);
+         assert_eq!(C1Mode::ALL.map(C1Mode::source_ext), [".cos", ".cos", ".xmp"]);
+@@ -766,25 +900,78 @@
+         }
+     }
+ 
++    // ----- đọc nguyên văn -----------------------------------------------------------------------------------------
++
++    #[test]
++    fn exact_reads_keep_every_byte_and_refuse_invalid_utf8() {
++        let dir = tempfile::tempdir().unwrap();
++        fs::write(dir.path().join("crlf.cos"), b"<a>\r\nx\r</a>\n").unwrap();
++        fs::write(dir.path().join("bom.xmp"), "\u{feff}<a/>".as_bytes()).unwrap();
++        fs::write(dir.path().join("bad.cos"), b"<a>\xff</a>").unwrap();
++        let names: Vec<String> = ["bad.cos", "bom.xmp", "crlf.cos", "missing.cos"].map(String::from).to_vec();
++        let mut errors = Vec::new();
++        let items = read_items_exact(dir.path(), &names, |name, _| errors.push(name.to_string()));
++        assert_eq!(errors, ["bad.cos", "missing.cos"], "file sai mã hoá bị báo lỗi thay vì bị bỏ byte lạ rồi ghi đè");
++        assert_eq!(items, [item("bom.xmp", "\u{feff}<a/>"), item("crlf.cos", "<a>\r\nx\r</a>\n")]);
++    }
++
++    #[test]
++    fn the_reader_depends_on_the_mode() {
++        let dir = tempfile::tempdir().unwrap();
++        fs::write(dir.path().join("a.cos"), b"<a>\r\n\xff</a>").unwrap();
++        let names = vec!["a.cos".to_string()];
++        let lossy = read_sources(C1Mode::C1ToLr, dir.path(), &names, |_, _| panic!("đọc được"));
++        assert_eq!(lossy, [item("a.cos", "<a>\n</a>")], "tạo file mới: như Python (bỏ byte lạ, \\n)");
++        for mode in [C1Mode::C1ToC1, C1Mode::LrToLr] {
++            let mut errors = 0;
++            let exact = read_sources(mode, dir.path(), &names, |_, _| errors += 1);
++            assert!(exact.is_empty() && errors == 1, "{mode:?}: sửa tại chỗ không đọc file sai mã hoá");
++        }
++    }
++
+     // ----- ghi kết quả ra đĩa -------------------------------------------------------------------------------------
+ 
+-    fn ok_result(name: &str, content: &str) -> ItemResult {
+-        ItemResult { filename: name.into(), ok: true, message: None, content: Some(content.into()) }
++    #[test]
++    fn output_names_drop_the_cos_and_raw_markers() {
++        for (cos, xmp) in [
++            ("IMG_001.cos", "IMG_001.xmp"),
++            ("IMG_001.ARW.cos", "IMG_001.xmp"),
++            ("IMG_001_ARW.cos", "IMG_001.xmp"),
++            ("IMG_001.arw.cos", "IMG_001.xmp"),
++            ("IMG_001_cr3.cos", "IMG_001.xmp"),
++            ("A.DNG.COS", "A.xmp"),
++            ("C.COS", "C.xmp"),
++            ("a.pef.cos", "a.xmp"),
++            ("a_SRW.cos", "a.xmp"),
++            ("Chuyen_Di_2024.cos", "Chuyen_Di_2024.xmp"),
++            ("my.photo.v2.cos", "my.photo.v2.xmp"),
++            ("ảnh_01_ARW.cos", "ảnh_01.xmp"),
++            ("IMG.xyz.cos", "IMG.xyz.xmp"),
++            ("ARW.cos", "ARW.xmp"),
++            ("_ARW.cos", "_ARW.xmp"),
++            (".cos", ".xmp"),
++        ] {
++            assert_eq!(xmp_output_name(cos), xmp, "{cos}");
++        }
++        // Chỉ cắt MỘT đuôi `.cos` và MỘT dấu RAW.
++        assert_eq!(xmp_output_name("A.cos.cos"), "A.cos.xmp");
++        assert_eq!(xmp_output_name("x.ARW.ARW.cos"), "x.ARW.xmp");
+     }
+ 
+     #[test]
+-    fn output_names_replace_every_marker_like_python() {
+-        assert_eq!(xmp_output_name("IMG_001.cos"), "IMG_001.xmp");
+-        assert_eq!(xmp_output_name("IMG_001.ARW.cos"), "IMG_001.xmp");
+-        assert_eq!(xmp_output_name("A.cos.cos"), "A.xmp");
+-        assert_eq!(xmp_output_name("x.ARW.ARW.cos"), "x.xmp");
+-        assert_eq!(xmp_output_name("a.COS"), "a.COS.xmp", "phân biệt hoa thường");
+-        assert_eq!(xmp_output_name("a.arw.cos"), "a.arw.xmp");
+-        assert_eq!(xmp_output_name(".cos"), ".xmp");
++    fn the_old_python_naming_got_these_wrong() {
++        // Ghi lại các tên mà `replace('.cos','').replace('.ARW','')` đặt sai và Lightroom không nhận.
++        let old = |name: &str| format!("{}.xmp", name.replace(".cos", "").replace(".ARW", ""));
++        for (cos, wrong) in
++            [("IMG_0001_ARW.cos", "IMG_0001_ARW.xmp"), ("IMG.COS", "IMG.COS.xmp"), ("IMG.arw.cos", "IMG.arw.xmp")]
++        {
++            assert_eq!(old(cos), wrong);
++            assert_ne!(xmp_output_name(cos), wrong, "{cos}");
++        }
+     }
+ 
+     #[test]
+-    fn only_plain_file_names_are_accepted_from_the_server() {
++    fn only_plain_file_names_are_accepted() {
+         for name in ["a.cos", "IMG 1.cos", "ảnh.cos", "a..cos", "...cos"] {
+             assert!(is_plain_file_name(name), "{name}");
+         }
+@@ -793,26 +980,87 @@
+         }
+     }
+ 
+-    #[test]
+-    fn c1_to_lr_writes_new_xmp_files_into_the_output_folder() {
+-        let dir = tempfile::tempdir().unwrap();
+-        let (src, out) = (dir.path().join("src"), dir.path().join("out"));
++    /// Thư mục nguồn, thư mục xuất và thư mục sao lưu (con của thư mục xuất, chưa được tạo) của một lần chạy C1 → LR.
++    fn c1_to_lr_dirs(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
++        let (src, out) = (root.join("src"), root.join("out"));
+         fs::create_dir_all(&src).unwrap();
+         make_dirs(&out).unwrap();
+         make_dirs(&out).unwrap(); // đã có thì không lỗi (`exist_ok=True`)
+-        let output = Output { mode: C1Mode::C1ToLr, src_folder: &src, out_dir: &out };
++        let backup = out.join("backup_20261128_120000");
++        (src, out, backup)
++    }
++
++    fn c1_to_lr_writer<'a>(src: &'a Path, out: &'a Path, backup: &'a Path) -> Writer<'a> {
++        Writer::new(Output { mode: C1Mode::C1ToLr, src_folder: src, out_dir: out, backup_dir: backup })
++    }
++
++    #[test]
++    fn c1_to_lr_writes_new_xmp_files_into_the_output_folder() {
++        let dir = tempfile::tempdir().unwrap();
++        let (src, out, backup) = c1_to_lr_dirs(dir.path());
++        let mut writer = c1_to_lr_writer(&src, &out, &backup);
+ 
+-        let outcome = apply_item(&output, &ok_result("IMG_001.ARW.cos", "<xmp>\nTiếng Việt</xmp>"));
+-        assert_eq!(outcome, ItemOutcome::Converted { src: "IMG_001.ARW.cos".into(), dst: "IMG_001.xmp".into() });
++        let outcome = writer.write("IMG_001.ARW.cos", "<xmp>\nTiếng Việt</xmp>");
++        let expected =
++            ItemOutcome::Converted { src: "IMG_001.ARW.cos".into(), dst: "IMG_001.xmp".into(), backed_up: false };
++        assert_eq!(outcome, expected);
+         assert!(outcome.is_ok());
+         let written = fs::read(out.join("IMG_001.xmp")).unwrap();
+-        let expected = format!("<xmp>{nl}Tiếng Việt</xmp>", nl = pytext::OS_NEWLINE);
+-        assert_eq!(written, expected.as_bytes());
++        assert_eq!(written, format!("<xmp>{nl}Tiếng Việt</xmp>", nl = pytext::OS_NEWLINE).as_bytes());
+         assert!(fs::read_dir(&src).unwrap().next().is_none(), "không đụng tới thư mục nguồn");
++        assert!(!backup.exists(), "không có file cũ nào bị ghi đè thì không tạo thư mục sao lưu");
++    }
++
++    #[test]
++    fn c1_to_lr_backs_up_an_existing_xmp_before_overwriting_it() {
++        let dir = tempfile::tempdir().unwrap();
++        let (src, out, backup) = c1_to_lr_dirs(dir.path());
++        fs::write(out.join("IMG_001.xmp"), b"ban cu cua nguoi dung").unwrap();
++        fs::write(out.join("khac.xmp"), b"khong lien quan").unwrap();
++        let mut writer = c1_to_lr_writer(&src, &out, &backup);
++
++        let outcome = writer.write("IMG_001_ARW.cos", "moi");
++        assert_eq!(
++            outcome,
++            ItemOutcome::Converted { src: "IMG_001_ARW.cos".into(), dst: "IMG_001.xmp".into(), backed_up: true }
++        );
++        assert_eq!(fs::read(backup.join("IMG_001.xmp")).unwrap(), b"ban cu cua nguoi dung");
++        assert_eq!(fs::read(out.join("IMG_001.xmp")).unwrap(), b"moi");
++        assert_eq!(fs::read(out.join("khac.xmp")).unwrap(), b"khong lien quan");
++        assert!(!backup.join("khac.xmp").exists());
+     }
+ 
+     #[test]
+-    fn in_place_modes_back_up_the_original_then_overwrite_it() {
++    fn two_sources_with_the_same_xmp_name_keep_the_users_original_in_the_backup() {
++        let dir = tempfile::tempdir().unwrap();
++        let (src, out, backup) = c1_to_lr_dirs(dir.path());
++        fs::write(out.join("A.xmp"), b"goc").unwrap();
++        let mut writer = c1_to_lr_writer(&src, &out, &backup);
++
++        assert!(matches!(writer.write("A.cos", "lan 1"), ItemOutcome::Converted { backed_up: true, .. }));
++        // `A.ARW.cos` cũng ra `A.xmp`: file đang có là kết quả lần 1, không sao lưu đè lên bản gốc.
++        assert!(matches!(writer.write("A.ARW.cos", "lan 2"), ItemOutcome::Converted { backed_up: false, .. }));
++        assert_eq!(fs::read(backup.join("A.xmp")).unwrap(), b"goc");
++        assert_eq!(fs::read(out.join("A.xmp")).unwrap(), b"lan 2");
++    }
++
++    #[test]
++    fn c1_to_lr_never_overwrites_an_existing_xmp_it_could_not_back_up() {
++        let dir = tempfile::tempdir().unwrap();
++        let (src, out, _) = c1_to_lr_dirs(dir.path());
++        fs::write(out.join("A.xmp"), b"goc").unwrap();
++        // Thư mục sao lưu nằm dưới một FILE nên không tạo được.
++        fs::write(out.join("la_file"), b"x").unwrap();
++        let blocked = out.join("la_file").join("backup");
++        let mut writer = c1_to_lr_writer(&src, &out, &blocked);
++        let outcome = writer.write("A.cos", "moi");
++        assert!(matches!(outcome, ItemOutcome::WriteFailed { ref name, .. } if name == "A.cos"), "{outcome:?}");
++        assert_eq!(fs::read(out.join("A.xmp")).unwrap(), b"goc", "bản của người dùng còn nguyên");
++        assert!(!outcome.is_ok());
++    }
++
++    #[test]
++    fn in_place_modes_back_up_the_original_then_overwrite_it_exactly() {
+         use std::time::{Duration, SystemTime};
+ 
+         let dir = tempfile::tempdir().unwrap();
+@@ -828,13 +1076,13 @@
+             .set_times(fs::FileTimes::new().set_modified(old))
+             .unwrap();
+ 
+-        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup };
+-        let outcome = apply_item(&output, &ok_result("a.cos", "moi\n"));
++        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup, backup_dir: &backup };
++        let mut writer = Writer::new(output);
++        let outcome = writer.write("a.cos", "moi\r\ndong 2\n");
+         assert_eq!(outcome, ItemOutcome::Updated { name: "a.cos".into() });
+         assert_eq!(fs::read(backup.join("a.cos")).unwrap(), b"goc", "bản sao lưu là nội dung cũ");
+         assert_eq!(fs::metadata(backup.join("a.cos")).unwrap().modified().unwrap(), old, "giữ thời gian sửa đổi");
+-        let expected = format!("moi{}", pytext::OS_NEWLINE);
+-        assert_eq!(fs::read(&original).unwrap(), expected.as_bytes(), "file gốc được ghi đè tại chỗ");
++        assert_eq!(fs::read(&original).unwrap(), b"moi\r\ndong 2\n", "ghi đúng nguyên văn, không đổi dấu xuống dòng");
+     }
+ 
+     #[test]
+@@ -844,15 +1092,16 @@
+         fs::write(&original, b"goc").unwrap();
+         // Thư mục sao lưu chưa được tạo nên không sao chép được: tuyệt đối không được ghi đè bản gốc.
+         let missing = dir.path().join("khong_co");
+-        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: &missing };
+-        let outcome = apply_item(&output, &ok_result("a.xmp", "moi"));
++        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: &missing, backup_dir: &missing };
++        let outcome = Writer::new(output).write("a.xmp", "moi");
+         assert!(matches!(outcome, ItemOutcome::WriteFailed { ref name, .. } if name == "a.xmp"), "{outcome:?}");
+         assert!(!outcome.is_ok());
+         assert_eq!(fs::read(&original).unwrap(), b"goc");
+ 
+         // File gốc không còn trong thư mục: lỗi, không tạo file mới.
+-        let output = Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: dir.path() };
+-        let outcome = apply_item(&output, &ok_result("vanished.xmp", "moi"));
++        let output =
++            Output { mode: C1Mode::LrToLr, src_folder: dir.path(), out_dir: dir.path(), backup_dir: dir.path() };
++        let outcome = Writer::new(output).write("vanished.xmp", "moi");
+         assert!(matches!(outcome, ItemOutcome::WriteFailed { .. }), "{outcome:?}");
+         assert!(!dir.path().join("vanished.xmp").exists());
+     }
+@@ -861,8 +1110,8 @@
+     fn c1_to_lr_reports_a_write_failure_per_file() {
+         let dir = tempfile::tempdir().unwrap();
+         let missing = dir.path().join("khong_co");
+-        let output = Output { mode: C1Mode::C1ToLr, src_folder: dir.path(), out_dir: &missing };
+-        match apply_item(&output, &ok_result("a.cos", "x")) {
++        let backup = missing.join("backup");
++        match c1_to_lr_writer(dir.path(), &missing, &backup).write("a.cos", "x") {
+             ItemOutcome::WriteFailed { name, error } => {
+                 assert_eq!(name, "a.cos");
+                 assert!(!error.is_empty());
+@@ -872,25 +1121,18 @@
+     }
+ 
+     #[test]
+-    fn server_errors_empty_content_and_unsafe_names_never_touch_the_disk() {
++    fn unsafe_names_never_touch_the_disk() {
+         let dir = tempfile::tempdir().unwrap();
+         let victim = dir.path().join("a.cos");
+         fs::write(&victim, b"goc").unwrap();
+         let backup = dir.path().join("backup");
+         make_dirs(&backup).unwrap();
+-        let output = Output { mode: C1Mode::C1ToC1, src_folder: dir.path(), out_dir: &backup };
+-
+-        let failed = ItemResult { filename: "a.cos".into(), ok: false, message: Some("hỏng".into()), content: None };
+-        assert_eq!(
+-            apply_item(&output, &failed),
+-            ItemOutcome::ServerError { name: "a.cos".into(), message: Some("hỏng".into()) }
+-        );
+-        for content in [None, Some(String::new())] {
+-            let empty = ItemResult { filename: "a.cos".into(), ok: true, message: None, content };
+-            assert_eq!(apply_item(&output, &empty), ItemOutcome::EmptyContent { name: "a.cos".into() });
+-        }
+-        for name in ["../a.cos", "sub\\a.cos", "C:\\Windows\\x.cos", ""] {
+-            assert_eq!(apply_item(&output, &ok_result(name, "moi")), ItemOutcome::BadName { name: name.into() });
++        for mode in C1Mode::ALL {
++            let output = Output { mode, src_folder: dir.path(), out_dir: &backup, backup_dir: &backup };
++            let mut writer = Writer::new(output);
++            for name in ["../a.cos", "sub\\a.cos", "C:\\Windows\\x.cos", ""] {
++                assert_eq!(writer.write(name, "moi"), ItemOutcome::BadName { name: name.into() }, "{mode:?} {name:?}");
++            }
+         }
+         assert_eq!(fs::read(&victim).unwrap(), b"goc");
+         assert!(fs::read_dir(&backup).unwrap().next().is_none(), "không có gì được sao lưu");
+diff -ruN a/crates/peamark-core/src/tools/mod.rs b/crates/peamark-core/src/tools/mod.rs
+--- a/crates/peamark-core/src/tools/mod.rs	2026-12-09 04:51:03.118501280 +0700
++++ b/crates/peamark-core/src/tools/mod.rs	2026-12-09 04:51:03.122758478 +0700
+@@ -4,11 +4,13 @@
+ //! (giao diện gọi từ luồng nền). Thứ tự duyệt thư mục giữ đúng như Python (`os.scandir`/`os.walk`/`os.listdir` đều
+ //! trả theo thứ tự của hệ thống file, nên ở đây cũng không tự sắp xếp, trừ chỗ Python có `sorted`).
+ 
++pub mod c1sync;
+ pub mod clean;
+ pub mod convert;
+ pub mod filter;
+ pub mod nle;
+ pub mod pathutil;
++pub mod preset;
+ pub mod pytext;
+ pub mod space;
+ pub mod text;
+diff -ruN a/crates/peamark-core/src/tools/preset.rs b/crates/peamark-core/src/tools/preset.rs
+--- a/crates/peamark-core/src/tools/preset.rs	1970-01-01 08:00:00.000000000 +0800
++++ b/crates/peamark-core/src/tools/preset.rs	2026-12-09 04:51:03.122922027 +0700
+@@ -0,0 +1,802 @@
++//! Lõi đọc/sửa file sidecar của tab C1 → XMP: `.xmp` (Adobe/Lightroom) và `.cos` (Capture One).
++//!
++//! Port từ `preset_core.rs` của peaSuite, bỏ phần quy đổi White Balance vector ↔ Kelvin/Tint (C1 → LR lấy White
++//! Balance từ server, còn `.cos` không bao giờ bị sửa White Balance) và thêm các bản sửa lỗi đã kiểm chứng: kẹp giá trị
++//! về khoảng hợp lệ ngay lúc ghi, không ghi `+-0` / `-0`, không ghi số lẻ thừa kiểu `0.30000000000000004`, và không
++//! ghi lại đoạn nào mà giá trị không đổi.
++//!
++//! Chiến lược sửa file là "phẫu thuật": `roxmltree` cho biết khoảng byte CHÍNH XÁC của giá trị từng thuộc tính trong
++//! văn bản gốc, rồi chỉ thay đúng các đoạn đó. Không dựng lại cây XML để ghi ra, nên thứ tự thuộc tính, khoảng trắng,
++//! chú thích, dấu xuống dòng, phần đệm của gói XMP... của file gốc được giữ nguyên 100%.
++//!
++//! - `.xmp`: thuộc tính `crs:*` và `tiff:Orientation` của phần tử `Description`.
++//! - `.cos`: các mục `<E K="..." V="..."/>` trong `<IMG><VAR><DL>` (giá trị MẶC ĐỊNH của lược đồ, luôn liệt kê đủ mọi
++//!   thông số) và `<IMG><VAR><AL>` (giá trị ĐANG ÁP DỤNG cho layer nền, chỉ có thông số nào đã bị đổi khỏi mặc định).
++//!   ĐỌC ưu tiên `AL`, `DL` chỉ là dự phòng khi `AL` không có khoá đó; GHI vào đúng khối đang chứa giá trị (không có ở
++//!   `AL` thì ghi vào `DL`), nếu không giá trị mới sẽ bị `AL` cũ "đè ngầm" khi Capture One đọc lại file.
++//!
++//!   Bằng chứng (từ file `.cos` thật, ghi trong peaSuite): hai ảnh cùng có `<DL><E K="Exposure" V="0"/></DL>`, nhưng ảnh
++//!   đã tăng phơi sáng +0.4 EV có THÊM `<AL><E K="Exposure" V="0.4"/></AL>` còn ảnh kia không có khoá `Exposure` ở `AL`.
++//!   Chỉ đọc `DL` sẽ trả về cùng một phơi sáng cho cả hai ảnh.
++
++use std::{fmt, ops::Range};
++
++use roxmltree::{Document, Node};
++
++const CRS_NS: &str = "http://ns.adobe.com/camera-raw-settings/1.0/";
++const TIFF_NS: &str = "http://ns.adobe.com/tiff/1.0/";
++
++// ---------------------------------------------------------------------------------------------------------------
++// Khoảng giá trị hợp lệ
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Khoảng giá trị mà phần mềm đích chấp nhận cho một thông số.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Bounds {
++    pub min: f64,
++    pub max: f64,
++}
++
++impl Bounds {
++    pub const fn new(min: f64, max: f64) -> Self {
++        Bounds { min, max }
++    }
++
++    /// Kẹp `value` vào khoảng này.
++    pub fn clamp(self, value: f64) -> f64 {
++        value.max(self.min).min(self.max)
++    }
++}
++
++/// `crs:Exposure2012` của Lightroom/ACR: −5 … +5 EV.
++pub const ADOBE_EXPOSURE: Bounds = Bounds::new(-5.0, 5.0);
++/// `crs:Temperature` của Lightroom/ACR: 2000 … 50000 K.
++pub const ADOBE_TEMPERATURE: Bounds = Bounds::new(2000.0, 50000.0);
++/// `crs:Tint` của Lightroom/ACR: −150 … +150.
++pub const ADOBE_TINT: Bounds = Bounds::new(-150.0, 150.0);
++/// `Exposure` của Capture One: −4 … +4 EV (thanh trượt của C1; hẹp hơn Lightroom nên kẹp chặt hơn cho an toàn).
++pub const CAPTURE_ONE_EXPOSURE: Bounds = Bounds::new(-4.0, 4.0);
++/// Saturation, Shadows và Brightness của cả hai phần mềm: −100 … +100.
++pub const SLIDER_100: Bounds = Bounds::new(-100.0, 100.0);
++
++// ---------------------------------------------------------------------------------------------------------------
++// Kiểu dữ liệu
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Hướng xoay ảnh. Capture One lưu số độ xoay theo chiều kim đồng hồ (0/90/180/270), XMP/EXIF lưu bằng mã
++/// `Orientation` (1/6/3/8). Bốn mã lật gương (2/4/5/7) không có tương đương bên Capture One nên bị từ chối.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Rotation {
++    None,
++    Cw90,
++    Cw180,
++    Cw270,
++}
++
++impl Rotation {
++    /// `<E K="Rotation" V="...">` của Capture One (độ theo chiều kim đồng hồ). Chỉ nhận bội số của 90 độ.
++    pub fn from_cos_degrees(degrees: f64) -> Option<Self> {
++        // Làm tròn rồi đưa về [0, 360): 360 là 0, −90 là 270.
++        let rounded = (degrees.round() as i64).rem_euclid(360);
++        match rounded {
++            0 => Some(Self::None),
++            90 => Some(Self::Cw90),
++            180 => Some(Self::Cw180),
++            270 => Some(Self::Cw270),
++            _ => None,
++        }
++    }
++
++    pub fn to_cos_degrees(self) -> f64 {
++        match self {
++            Self::None => 0.0,
++            Self::Cw90 => 90.0,
++            Self::Cw180 => 180.0,
++            Self::Cw270 => 270.0,
++        }
++    }
++
++    /// `tiff:Orientation` của XMP/EXIF; các mã lật gương trả về `None`.
++    pub fn from_exif_orientation(code: u32) -> Option<Self> {
++        match code {
++            1 => Some(Self::None),
++            6 => Some(Self::Cw90),
++            3 => Some(Self::Cw180),
++            8 => Some(Self::Cw270),
++            _ => None,
++        }
++    }
++
++    pub fn to_exif_orientation(self) -> u32 {
++        match self {
++            Self::None => 1,
++            Self::Cw90 => 6,
++            Self::Cw180 => 3,
++            Self::Cw270 => 8,
++        }
++    }
++}
++
++/// Cặp (nhiệt độ màu Kelvin, tint) theo thang của Adobe/Lightroom (`crs:Temperature`, `crs:Tint`).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct WhiteBalance {
++    pub temperature: f64,
++    pub tint: f64,
++}
++
++/// Các thông số mà tab C1 → XMP đọc và ghi. `None` là "không đụng tới thông số này".
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct Params {
++    pub exposure: Option<f64>,
++    pub saturation: Option<f64>,
++    pub brightness: Option<f64>,
++    pub shadows: Option<f64>,
++    /// Chỉ có ở `.xmp`. `.cos` lưu White Balance dạng vector RGB nên `parse_cos` luôn trả `None` và `update_cos` bỏ qua
++    /// trường này.
++    pub white_balance: Option<WhiteBalance>,
++    pub rotation: Option<Rotation>,
++}
++
++/// Lỗi đọc/sửa file sidecar. Chỉ mang dữ liệu; giao diện tự đổi sang chữ theo ngôn ngữ đang chọn.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum PresetError {
++    /// Không phải XML hợp lệ (thông báo của `roxmltree`).
++    Xml(String),
++    /// Thiếu phần tử cấu trúc (`Description`, `VAR`, `DL`).
++    MissingElement(&'static str),
++    /// Thiếu thuộc tính hoặc mục bắt buộc (`crs:Saturation`, `ShadowRecovery`, `WhiteBalance/V`...).
++    MissingAttribute(String),
++}
++
++impl fmt::Display for PresetError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            PresetError::Xml(message) => write!(f, "invalid XML: {message}"),
++            PresetError::MissingElement(name) => write!(f, "missing <{name}> element"),
++            PresetError::MissingAttribute(name) => write!(f, "missing required attribute \"{name}\""),
++        }
++    }
++}
++
++impl std::error::Error for PresetError {}
++
++fn parse_document(content: &str) -> Result<Document<'_>, PresetError> {
++    Document::parse(content).map_err(|e| PresetError::Xml(e.to_string()))
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Số: đọc, so sánh, định dạng
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Số thực hữu hạn trong văn bản (chuỗi như `NaN` hay `inf` mà Rust vẫn đọc được bị coi là không hợp lệ).
++fn parse_number(raw: &str) -> Option<f64> {
++    raw.trim().parse::<f64>().ok().filter(|value| value.is_finite())
++}
++
++fn round_to(value: f64, decimals: usize) -> f64 {
++    let scale = 10f64.powi(decimals as i32);
++    (value * scale).round() / scale
++}
++
++/// Văn bản hiện có đã biểu diễn đúng số mới (ở độ chính xác sẽ ghi) chưa? Rồi thì không ghi lại, để file giữ nguyên
++/// từng ký tự (ví dụ `+0.5` mà số mới vẫn là 0.5 thì không bị viết lại thành `+0.50`).
++fn same_number(existing: &str, new: f64, decimals: usize) -> bool {
++    parse_number(existing).is_some_and(|old| round_to(old, decimals) == round_to(new, decimals))
++}
++
++/// Số có dấu kiểu Lightroom: `+0.50`, `-1.25`, còn 0 thì không dấu (`0.00`, `0`) như chính Lightroom ghi. Làm tròn trước
++/// khi xét dấu nên số âm rất nhỏ không thành `-0`, và `-0.0` không thành `+-0`.
++fn format_xmp_number(value: f64, decimals: usize) -> String {
++    let rounded = round_to(value, decimals);
++    if rounded == 0.0 {
++        format!("{:.decimals$}", 0.0)
++    } else if rounded > 0.0 {
++        format!("+{rounded:.decimals$}")
++    } else {
++        format!("{rounded:.decimals$}")
++    }
++}
++
++/// Số trong `.cos`: làm tròn 6 chữ số thập phân (đủ giữ độ chính xác của file gốc, loại sai số dấu phẩy động như
++/// `0.30000000000000004`) rồi in dạng ngắn nhất, không có dấu `+` và không có `-0`.
++fn format_cos_number(value: f64) -> String {
++    let rounded = round_to(value, COS_DECIMALS);
++    if rounded == 0.0 { "0".to_string() } else { format!("{rounded}") }
++}
++
++const COS_DECIMALS: usize = 6;
++
++// ---------------------------------------------------------------------------------------------------------------
++// XMP
++// ---------------------------------------------------------------------------------------------------------------
++
++fn xmp_description<'a>(doc: &'a Document<'a>) -> Result<Node<'a, 'a>, PresetError> {
++    doc.descendants()
++        .find(|n| n.is_element() && n.tag_name().name() == "Description")
++        .ok_or(PresetError::MissingElement("Description"))
++}
++
++fn read_xmp_number(desc: Node<'_, '_>, local_name: &str) -> Option<f64> {
++    desc.attribute_node((CRS_NS, local_name)).and_then(|attr| parse_number(attr.value()))
++}
++
++fn orientation_code(desc: Node<'_, '_>) -> Option<u32> {
++    let rounded = parse_number(desc.attribute_node((TIFF_NS, "Orientation"))?.value())?.round();
++    // Chỉ mã EXIF hợp lệ 1-8: vừa tránh ép số âm/quá lớn vô nghĩa, vừa an toàn để cắt phần thập phân đã làm tròn.
++    (1.0..=8.0).contains(&rounded).then_some(rounded as u32)
++}
++
++/// Đọc các thông số đang có trong một file `.xmp`. Thông số nào không có (ví dụ `Brightness` ở Process Version 2012+)
++/// là `None` chứ không phải lỗi.
++pub fn parse_xmp(content: &str) -> Result<Params, PresetError> {
++    let doc = parse_document(content)?;
++    let desc = xmp_description(&doc)?;
++    let white_balance = match (read_xmp_number(desc, "Temperature"), read_xmp_number(desc, "Tint")) {
++        (Some(temperature), Some(tint)) => Some(WhiteBalance { temperature, tint }),
++        _ => None,
++    };
++    Ok(Params {
++        exposure: read_xmp_number(desc, "Exposure2012"),
++        saturation: read_xmp_number(desc, "Saturation"),
++        brightness: read_xmp_number(desc, "Brightness"),
++        shadows: read_xmp_number(desc, "Shadows2012"),
++        white_balance,
++        rotation: orientation_code(desc).and_then(Rotation::from_exif_orientation),
++    })
++}
++
++/// Ghi các thông số `Some` của `params` vào bản sao của `original`, trả về nội dung MỚI. Mọi giá trị được kẹp về khoảng
++/// hợp lệ của Lightroom trước khi ghi.
++///
++/// Thuộc tính tương ứng phải có sẵn trong file gốc, nếu không là lỗi (Lightroom luôn ghi chúng kể cả ở giá trị mặc
++/// định, nên thiếu gần như luôn là file sai định dạng). NGOẠI LỆ là `Brightness`: thanh trượt này đã bị bỏ từ Process
++/// Version 2012, nhiều file hiện đại không còn thuộc tính đó, nên thiếu thì chỉ bỏ qua đúng thông số này.
++pub fn update_xmp(original: &str, params: &Params) -> Result<String, PresetError> {
++    let doc = parse_document(original)?;
++    let desc = xmp_description(&doc)?;
++    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
++
++    if let Some(value) = params.exposure {
++        push_xmp_number(desc, "Exposure2012", 2, ADOBE_EXPOSURE.clamp(value), true, &mut edits)?;
++    }
++    if let Some(value) = params.saturation {
++        push_xmp_number(desc, "Saturation", 0, SLIDER_100.clamp(value), true, &mut edits)?;
++    }
++    if let Some(value) = params.brightness {
++        push_xmp_number(desc, "Brightness", 0, SLIDER_100.clamp(value), false, &mut edits)?;
++    }
++    if let Some(value) = params.shadows {
++        push_xmp_number(desc, "Shadows2012", 0, SLIDER_100.clamp(value), true, &mut edits)?;
++    }
++    if let Some(wb) = params.white_balance {
++        // Temperature không có dấu cộng (như Lightroom ghi), Tint có dấu.
++        let temperature = ADOBE_TEMPERATURE.clamp(wb.temperature);
++        let attr = required_xmp_attr(desc, "crs", CRS_NS, "Temperature")?;
++        if !same_number(attr.value(), temperature, 0) {
++            edits.push((attr.range_value(), format!("{:.0}", round_to(temperature, 0))));
++        }
++        push_xmp_number(desc, "Tint", 0, ADOBE_TINT.clamp(wb.tint), true, &mut edits)?;
++    }
++    if let Some(rotation) = params.rotation {
++        let attr = required_xmp_attr(desc, "tiff", TIFF_NS, "Orientation")?;
++        let code = rotation.to_exif_orientation();
++        if !same_number(attr.value(), f64::from(code), 0) {
++            edits.push((attr.range_value(), code.to_string()));
++        }
++    }
++
++    Ok(apply_edits(original, edits))
++}
++
++fn required_xmp_attr<'a, 'input>(
++    desc: Node<'a, 'input>,
++    prefix: &str,
++    namespace: &str,
++    local_name: &str,
++) -> Result<roxmltree::Attribute<'a, 'input>, PresetError> {
++    desc.attribute_node((namespace, local_name))
++        .ok_or_else(|| PresetError::MissingAttribute(format!("{prefix}:{local_name}")))
++}
++
++/// Thuộc tính số `crs:{local_name}`: đẩy một bản sửa vào `edits` nếu giá trị thật sự đổi.
++fn push_xmp_number(
++    desc: Node<'_, '_>,
++    local_name: &str,
++    decimals: usize,
++    value: f64,
++    required: bool,
++    edits: &mut Vec<(Range<usize>, String)>,
++) -> Result<(), PresetError> {
++    match desc.attribute_node((CRS_NS, local_name)) {
++        Some(attr) => {
++            if !same_number(attr.value(), value, decimals) {
++                edits.push((attr.range_value(), format_xmp_number(value, decimals)));
++            }
++            Ok(())
++        }
++        None if required => Err(PresetError::MissingAttribute(format!("crs:{local_name}"))),
++        None => Ok(()),
++    }
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// COS
++// ---------------------------------------------------------------------------------------------------------------
++
++fn find_child<'a, 'input>(node: Node<'a, 'input>, tag: &str) -> Option<Node<'a, 'input>> {
++    node.children().find(|child| child.is_element() && child.tag_name().name() == tag)
++}
++
++/// `(DL, AL)` của biến thể đầu tiên: xem tài liệu đầu file về hai khối này.
++fn cos_layers<'a>(doc: &'a Document<'a>) -> Result<(Node<'a, 'a>, Option<Node<'a, 'a>>), PresetError> {
++    let var = find_child(doc.root_element(), "VAR").ok_or(PresetError::MissingElement("VAR"))?;
++    let dl = find_child(var, "DL").ok_or(PresetError::MissingElement("DL"))?;
++    Ok((dl, find_child(var, "AL")))
++}
++
++fn find_cos_entry<'a, 'input>(block: Node<'a, 'input>, key: &str) -> Option<Node<'a, 'input>> {
++    block.children().find(|c| c.is_element() && c.tag_name().name() == "E" && c.attribute("K") == Some(key))
++}
++
++/// Mục `<E K="key">`: ở `AL` nếu có, không thì ở `DL`.
++fn find_layered<'a, 'input>(dl: Node<'a, 'input>, al: Option<Node<'a, 'input>>, key: &str) -> Option<Node<'a, 'input>> {
++    al.and_then(|al| find_cos_entry(al, key)).or_else(|| find_cos_entry(dl, key))
++}
++
++fn read_cos_number(dl: Node<'_, '_>, al: Option<Node<'_, '_>>, key: &str) -> Option<f64> {
++    find_layered(dl, al, key).and_then(|entry| entry.attribute("V")).and_then(parse_number)
++}
++
++/// Đọc các thông số ĐANG THỰC SỰ ÁP DỤNG cho layer nền của file `.cos` (`AL` trước, `DL` sau). `white_balance` luôn là
++/// `None`: `.cos` lưu White Balance dạng vector RGB, không phải Kelvin/Tint.
++pub fn parse_cos(content: &str) -> Result<Params, PresetError> {
++    let doc = parse_document(content)?;
++    let (dl, al) = cos_layers(&doc)?;
++    Ok(Params {
++        exposure: read_cos_number(dl, al, "Exposure"),
++        saturation: read_cos_number(dl, al, "Saturation"),
++        brightness: read_cos_number(dl, al, "Brightness"),
++        // "ShadowRecovery" (một số) tương ứng Shadows2012 của Lightroom; "Shadow" (4 số "r;g;b;master") là công cụ cân
++        // bằng màu vùng tối, không có tương đương 1-1 bên Lightroom.
++        shadows: read_cos_number(dl, al, "ShadowRecovery"),
++        white_balance: None,
++        rotation: read_cos_number(dl, al, "Rotation").and_then(Rotation::from_cos_degrees),
++    })
++}
++
++/// Ghi các thông số `Some` của `params` vào bản sao của `original`, trả về nội dung MỚI. Mọi giá trị được kẹp về khoảng
++/// hợp lệ của Capture One trước khi ghi; `white_balance` bị bỏ qua (xem `Params`).
++///
++/// Cùng nguyên tắc lỗi như `update_xmp`: mục tương ứng phải có sẵn, trừ `Brightness` (nhiều file `.cos` không có khoá
++/// này). Giá trị được ghi vào đúng khối đang chứa nó (`AL` nếu có ở đó, không thì `DL`).
++pub fn update_cos(original: &str, params: &Params) -> Result<String, PresetError> {
++    let doc = parse_document(original)?;
++    let (dl, al) = cos_layers(&doc)?;
++    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
++
++    if let Some(value) = params.exposure {
++        push_cos_number(dl, al, "Exposure", CAPTURE_ONE_EXPOSURE.clamp(value), true, &mut edits)?;
++    }
++    if let Some(value) = params.saturation {
++        push_cos_number(dl, al, "Saturation", SLIDER_100.clamp(value), true, &mut edits)?;
++    }
++    if let Some(value) = params.brightness {
++        push_cos_number(dl, al, "Brightness", SLIDER_100.clamp(value), false, &mut edits)?;
++    }
++    if let Some(value) = params.shadows {
++        push_cos_number(dl, al, "ShadowRecovery", SLIDER_100.clamp(value), true, &mut edits)?;
++    }
++    if let Some(rotation) = params.rotation {
++        push_cos_number(dl, al, "Rotation", rotation.to_cos_degrees(), true, &mut edits)?;
++    }
++
++    Ok(apply_edits(original, edits))
++}
++
++fn push_cos_number(
++    dl: Node<'_, '_>,
++    al: Option<Node<'_, '_>>,
++    key: &str,
++    value: f64,
++    required: bool,
++    edits: &mut Vec<(Range<usize>, String)>,
++) -> Result<(), PresetError> {
++    let Some(entry) = find_layered(dl, al, key) else {
++        return if required { Err(PresetError::MissingAttribute(key.to_string())) } else { Ok(()) };
++    };
++    let attr = entry.attribute_node("V").ok_or_else(|| PresetError::MissingAttribute(format!("{key}/V")))?;
++    if !same_number(attr.value(), value, COS_DECIMALS) {
++        edits.push((attr.range_value(), format_cos_number(value)));
++    }
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Áp các đoạn sửa vào văn bản gốc
++// ---------------------------------------------------------------------------------------------------------------
++
++/// Sửa từ cuối văn bản lùi về đầu: thay một đoạn ở cuối không làm lệch vị trí (lấy từ văn bản GỐC) của các đoạn còn lại.
++fn apply_edits(original: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
++    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
++    let mut result = original.to_string();
++    for (range, new_value) in edits {
++        result.replace_range(range, &new_value);
++    }
++    result
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// File `.xmp` tối giản nhưng đủ cấu trúc thật (namespace, vị trí thuộc tính).
++    const SAMPLE_XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
++ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
++  <rdf:Description rdf:about=""
++    xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
++    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
++   tiff:Orientation="1"
++   crs:WhiteBalance="Custom"
++   crs:Temperature="5500"
++   crs:Tint="+0"
++   crs:Exposure2012="+0.50"
++   crs:Shadows2012="+10"
++   crs:Saturation="-5">
++   <crs:ToneCurvePV2012>
++    <rdf:Seq>
++     <rdf:li>0, 0</rdf:li>
++    </rdf:Seq>
++   </crs:ToneCurvePV2012>
++  </rdf:Description>
++ </rdf:RDF>
++</x:xmpmeta>
++"#;
++
++    /// `AL` ghi đè `Exposure` (−0.3) và `WhiteBalance`; mọi thứ khác chỉ có ở `DL`.
++    const SAMPLE_COS: &str = r#"<?xml version="1.0"?>
++<IMG>
++	<E K="Camera_Model" V="ILCE-7C" />
++	<VAR Engine="1300">
++		<DL>
++			<E K="Brightness" V="0" />
++			<E K="Exposure" V="0.2" />
++			<E K="Rotation" V="90" />
++			<E K="Saturation" V="5" />
++			<E K="Shadow" V="0;0;0;0" />
++			<E K="ShadowRecovery" V="15" />
++			<E K="WhiteBalance" V="2;1;1.5" />
++		</DL>
++		<AL>
++			<E K="Exposure" V="-0.3" />
++			<E K="WhiteBalance" V="2.1;1;1.4" />
++		</AL>
++	</VAR>
++</IMG>
++"#;
++
++    const XMP_BARE: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
++ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
++  <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.00">
++  </rdf:Description>
++ </rdf:RDF>
++</x:xmpmeta>
++"#;
++
++    fn exposure(value: f64) -> Params {
++        Params { exposure: Some(value), ..Params::default() }
++    }
++
++    // ----- đọc ----------------------------------------------------------------------------------------------------
++
++    #[test]
++    fn parse_xmp_reads_known_values() {
++        let params = parse_xmp(SAMPLE_XMP).unwrap();
++        assert_eq!(params.exposure, Some(0.5));
++        assert_eq!(params.saturation, Some(-5.0));
++        assert_eq!(params.brightness, None, "không có trong file thì là None, không phải lỗi");
++        assert_eq!(params.shadows, Some(10.0));
++        assert_eq!(params.white_balance, Some(WhiteBalance { temperature: 5500.0, tint: 0.0 }));
++        assert_eq!(params.rotation, Some(Rotation::None));
++    }
++
++    #[test]
++    fn parse_cos_prefers_al_over_dl() {
++        let params = parse_cos(SAMPLE_COS).unwrap();
++        assert_eq!(params.exposure, Some(-0.3), "Exposure phải lấy ở AL (-0.3), không phải DL (0.2)");
++        // Chỉ có ở DL thì vẫn đọc được từ DL: AL là ưu tiên khi CÓ, không phải nguồn duy nhất.
++        assert_eq!(params.saturation, Some(5.0));
++        assert_eq!(params.brightness, Some(0.0));
++        assert_eq!(params.shadows, Some(15.0), "lấy từ ShadowRecovery, không phải Shadow");
++        assert_eq!(params.rotation, Some(Rotation::Cw90));
++        assert_eq!(params.white_balance, None, ".cos lưu White Balance dạng vector, không đọc ở đây");
++    }
++
++    #[test]
++    fn two_photos_with_the_same_dl_but_different_al_read_differently() {
++        // Tái hiện lỗi thật của bản chỉ đọc DL: hai ảnh cùng baseline `Exposure=0` ở DL nhưng ảnh thứ hai có thêm
++        // `Exposure=0.4` ở AL phải cho kết quả khác nhau.
++        let unchanged =
++            "<IMG><VAR><DL><E K=\"Exposure\" V=\"0\"/></DL><AL><E K=\"Basic_Rating\" V=\"0\"/></AL></VAR></IMG>";
++        let brightened =
++            "<IMG><VAR><DL><E K=\"Exposure\" V=\"0\"/></DL><AL><E K=\"Exposure\" V=\"0.4\"/></AL></VAR></IMG>";
++        assert_eq!(parse_cos(unchanged).unwrap().exposure, Some(0.0));
++        assert_eq!(parse_cos(brightened).unwrap().exposure, Some(0.4));
++    }
++
++    #[test]
++    fn a_cos_without_al_reads_from_dl_alone() {
++        let cos = "<IMG><VAR><DL><E K=\"Exposure\" V=\"1.5\"/></DL></VAR></IMG>";
++        assert_eq!(parse_cos(cos).unwrap().exposure, Some(1.5));
++    }
++
++    #[test]
++    fn malformed_files_report_which_part_is_missing() {
++        assert!(matches!(parse_xmp("không phải xml"), Err(PresetError::Xml(_))));
++        assert!(matches!(parse_cos("<IMG/>"), Err(PresetError::MissingElement("VAR"))));
++        assert!(matches!(parse_cos("<IMG><VAR/></IMG>"), Err(PresetError::MissingElement("DL"))));
++        assert!(matches!(
++            parse_xmp("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>"),
++            Err(PresetError::MissingElement("Description"))
++        ));
++    }
++
++    #[test]
++    fn non_finite_or_garbage_numbers_read_as_missing() {
++        let xmp = r#"<rdf:Description xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
++            xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="NaN" crs:Saturation="inf"
++            crs:Shadows2012="abc" crs:Brightness="+7"/>"#;
++        let params = parse_xmp(xmp).unwrap();
++        assert_eq!((params.exposure, params.saturation, params.shadows), (None, None, None));
++        assert_eq!(params.brightness, Some(7.0));
++        let cos = "<IMG><VAR><DL><E K=\"Exposure\" V=\"NaN\"/></DL></VAR></IMG>";
++        assert_eq!(parse_cos(cos).unwrap().exposure, None);
++    }
++
++    // ----- ghi: chỉ đổi đúng phần được yêu cầu --------------------------------------------------------------------
++
++    #[test]
++    fn update_xmp_changes_only_the_requested_fields() {
++        let change = Params { exposure: Some(1.25), rotation: Some(Rotation::Cw180), ..Params::default() };
++        let updated = update_xmp(SAMPLE_XMP, &change).unwrap();
++
++        assert!(updated.contains(r#"crs:Exposure2012="+1.25""#));
++        assert!(updated.contains(r#"tiff:Orientation="3""#));
++        for untouched in [r#"crs:Saturation="-5""#, r#"crs:Shadows2012="+10""#, r#"crs:Temperature="5500""#] {
++            assert!(updated.contains(untouched), "{untouched}");
++        }
++        assert!(updated.contains("<crs:ToneCurvePV2012>"));
++
++        let reparsed = parse_xmp(&updated).unwrap();
++        assert_eq!((reparsed.exposure, reparsed.rotation), (Some(1.25), Some(Rotation::Cw180)));
++        // Mọi byte ngoài hai giá trị vừa đổi đều nguyên văn.
++        let expected = SAMPLE_XMP
++            .replace(r#"crs:Exposure2012="+0.50""#, r#"crs:Exposure2012="+1.25""#)
++            .replace(r#"tiff:Orientation="1""#, r#"tiff:Orientation="3""#);
++        assert_eq!(updated, expected);
++    }
++
++    #[test]
++    fn update_cos_changes_only_the_requested_fields() {
++        let change = Params { saturation: Some(-8.0), ..Params::default() };
++        let updated = update_cos(SAMPLE_COS, &change).unwrap();
++        assert_eq!(updated, SAMPLE_COS.replace(r#"K="Saturation" V="5""#, r#"K="Saturation" V="-8""#));
++        let reparsed = parse_cos(&updated).unwrap();
++        assert_eq!((reparsed.saturation, reparsed.exposure), (Some(-8.0), Some(-0.3)));
++    }
++
++    #[test]
++    fn update_cos_writes_into_the_layer_that_holds_the_value() {
++        // Exposure có ở cả DL (0.2) lẫn AL (-0.3): phải ghi vào AL, nơi đang có hiệu lực, DL giữ nguyên.
++        let updated = update_cos(SAMPLE_COS, &exposure(1.1)).unwrap();
++        assert!(updated.contains(r#"K="Exposure" V="1.1""#));
++        assert!(!updated.contains(r#"K="Exposure" V="-0.3""#), "giá trị AL cũ không được sót lại");
++        assert!(updated.contains(r#"K="Exposure" V="0.2""#), "DL là baseline, giữ nguyên");
++        assert_eq!(parse_cos(&updated).unwrap().exposure, Some(1.1), "đọc lại phải ra đúng giá trị vừa ghi");
++
++        // Saturation chỉ có ở DL: ghi vào DL.
++        let updated = update_cos(SAMPLE_COS, &Params { saturation: Some(9.0), ..Params::default() }).unwrap();
++        assert_eq!(parse_cos(&updated).unwrap().saturation, Some(9.0));
++    }
++
++    #[test]
++    fn rotation_is_written_to_cos_and_xmp() {
++        let change = Params { rotation: Some(Rotation::Cw270), ..Params::default() };
++        assert_eq!(parse_cos(&update_cos(SAMPLE_COS, &change).unwrap()).unwrap().rotation, Some(Rotation::Cw270));
++        assert_eq!(parse_xmp(&update_xmp(SAMPLE_XMP, &change).unwrap()).unwrap().rotation, Some(Rotation::Cw270));
++    }
++
++    #[test]
++    fn a_missing_brightness_is_skipped_but_other_missing_fields_are_errors() {
++        let brightness = Params { brightness: Some(5.0), ..Params::default() };
++        assert_eq!(update_xmp(SAMPLE_XMP, &brightness).unwrap(), SAMPLE_XMP, "XMP PV2012 không có Brightness");
++        let cos_without = "<IMG><VAR><DL><E K=\"Exposure\" V=\"0.2\"/></DL></VAR></IMG>";
++        assert_eq!(update_cos(cos_without, &brightness).unwrap(), cos_without);
++        // Có Brightness thì ghi bình thường, kể cả khi đi kèm thông số khác.
++        let both = Params { brightness: Some(20.0), exposure: Some(1.1), ..Params::default() };
++        let updated = update_cos(cos_without, &both).unwrap();
++        assert!(updated.contains(r#"V="1.1""#) && !updated.contains("Brightness"));
++        assert!(update_cos(SAMPLE_COS, &brightness).unwrap().contains(r#"K="Brightness" V="5""#));
++
++        let saturation = Params { saturation: Some(10.0), ..Params::default() };
++        assert_eq!(update_xmp(XMP_BARE, &saturation), Err(PresetError::MissingAttribute("crs:Saturation".to_string())));
++        assert_eq!(update_cos(cos_without, &saturation), Err(PresetError::MissingAttribute("Saturation".to_string())));
++        let shadows = Params { shadows: Some(1.0), ..Params::default() };
++        assert_eq!(update_cos(cos_without, &shadows), Err(PresetError::MissingAttribute("ShadowRecovery".to_string())));
++        let rotation = Params { rotation: Some(Rotation::Cw90), ..Params::default() };
++        assert_eq!(update_xmp(XMP_BARE, &rotation), Err(PresetError::MissingAttribute("tiff:Orientation".to_string())));
++        let wb = Params { white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 0.0 }), ..Params::default() };
++        assert_eq!(update_xmp(XMP_BARE, &wb), Err(PresetError::MissingAttribute("crs:Temperature".to_string())));
++    }
++
++    #[test]
++    fn update_cos_ignores_white_balance() {
++        let wb = Params { white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 3.0 }), ..Params::default() };
++        assert_eq!(update_cos(SAMPLE_COS, &wb).unwrap(), SAMPLE_COS);
++    }
++
++    // ----- ghi: kẹp giá trị -----------------------------------------------------------------------------------------
++
++    #[test]
++    fn values_are_clamped_to_what_the_target_app_accepts() {
++        let wild = Params {
++            exposure: Some(9.0),
++            saturation: Some(250.0),
++            brightness: Some(-400.0),
++            shadows: Some(1e9),
++            white_balance: Some(WhiteBalance { temperature: 999_999.0, tint: -999.0 }),
++            ..Params::default()
++        };
++        let xmp = "<rdf:Description xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
++                   xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\" crs:Exposure2012=\"0\" crs:Saturation=\"0\" \
++                   crs:Brightness=\"0\" crs:Shadows2012=\"0\" crs:Temperature=\"5500\" crs:Tint=\"0\"/>";
++        let reparsed = parse_xmp(&update_xmp(xmp, &wild).unwrap()).unwrap();
++        assert_eq!(reparsed.exposure, Some(5.0));
++        assert_eq!(
++            (reparsed.saturation, reparsed.brightness, reparsed.shadows),
++            (Some(100.0), Some(-100.0), Some(100.0))
++        );
++        assert_eq!(reparsed.white_balance, Some(WhiteBalance { temperature: 50000.0, tint: -150.0 }));
++
++        let too_cold =
++            Params { white_balance: Some(WhiteBalance { temperature: 1.0, tint: 999.0 }), ..Params::default() };
++        let reparsed = parse_xmp(&update_xmp(xmp, &too_cold).unwrap()).unwrap();
++        assert_eq!(reparsed.white_balance, Some(WhiteBalance { temperature: 2000.0, tint: 150.0 }));
++
++        let cos =
++            update_cos(SAMPLE_COS, &Params { exposure: Some(4.7), saturation: Some(-300.0), ..Params::default() })
++                .unwrap();
++        let reparsed = parse_cos(&cos).unwrap();
++        assert_eq!((reparsed.exposure, reparsed.saturation), (Some(4.0), Some(-100.0)), "C1 chỉ cho ±4 EV");
++    }
++
++    // ----- ghi: định dạng số ------------------------------------------------------------------------------------------
++
++    #[test]
++    fn zero_and_tiny_negatives_never_produce_plus_minus_zero() {
++        assert_eq!(format_xmp_number(-0.0, 0), "0");
++        assert_eq!(format_xmp_number(-0.0, 2), "0.00");
++        assert_eq!(format_xmp_number(0.0, 2), "0.00");
++        assert_eq!(format_xmp_number(-0.004, 2), "0.00", "làm tròn về 0 thì không có dấu");
++        assert_eq!(format_xmp_number(-0.4, 0), "0");
++        assert_eq!(format_xmp_number(0.004, 2), "0.00");
++        assert_eq!(format_xmp_number(0.5, 2), "+0.50");
++        assert_eq!(format_xmp_number(-1.25, 2), "-1.25");
++        assert_eq!(format_xmp_number(31.0, 0), "+31");
++        assert_eq!(format_xmp_number(-12.0, 0), "-12");
++        assert_eq!(format_cos_number(-0.0), "0");
++        assert_eq!(format_cos_number(-0.0000001), "0");
++
++        // Đường đi đầy đủ: -0.0 ghi vào file thành "0.00", không phải "+-0.00".
++        let updated = update_xmp(SAMPLE_XMP, &exposure(-0.0)).unwrap();
++        assert!(updated.contains(r#"crs:Exposure2012="0.00""#), "{updated}");
++        assert!(!updated.contains("+-"));
++    }
++
++    #[test]
++    fn floating_point_noise_is_not_written_into_cos_files() {
++        assert_eq!(format_cos_number(0.1 + 0.2), "0.3");
++        assert_eq!(format_cos_number(2.1 + 0.7), "2.8");
++        assert_eq!(format_cos_number(-0.3 + 0.1), "-0.2");
++        assert_eq!(format_cos_number(1e-7 + 1.0), "1");
++        assert_eq!(format_cos_number(0.123456789), "0.123457");
++        assert_eq!(format_cos_number(15.0), "15");
++        let updated = update_cos(SAMPLE_COS, &exposure(0.1 + 0.2)).unwrap();
++        assert!(updated.contains(r#"K="Exposure" V="0.3""#), "{updated}");
++        assert!(!updated.contains("0.30000000000000004"));
++    }
++
++    #[test]
++    fn values_that_do_not_change_keep_the_original_text() {
++        // `+0.50` đã là 0.5 nên không bị ghi lại; `0.20` ở DL không liên quan.
++        assert_eq!(update_xmp(SAMPLE_XMP, &exposure(0.5)).unwrap(), SAMPLE_XMP);
++        assert_eq!(update_xmp(SAMPLE_XMP, &exposure(0.504)).unwrap(), SAMPLE_XMP, "khác dưới độ chính xác sẽ ghi");
++        let cos = "<IMG><VAR><DL><E K=\"Exposure\" V=\"0.40\"/></DL></VAR></IMG>";
++        assert_eq!(update_cos(cos, &exposure(0.4)).unwrap(), cos);
++        let all_same = Params {
++            exposure: Some(0.5),
++            saturation: Some(-5.0),
++            shadows: Some(10.0),
++            white_balance: Some(WhiteBalance { temperature: 5500.0, tint: 0.0 }),
++            rotation: Some(Rotation::None),
++            ..Params::default()
++        };
++        assert_eq!(update_xmp(SAMPLE_XMP, &all_same).unwrap(), SAMPLE_XMP);
++    }
++
++    #[test]
++    fn white_balance_is_written_in_lightroom_style() {
++        let wb = Params { white_balance: Some(WhiteBalance { temperature: 5499.6, tint: 7.4 }), ..Params::default() };
++        let updated = update_xmp(SAMPLE_XMP, &wb).unwrap();
++        assert!(updated.contains(r#"crs:Temperature="5500""#), "không dấu cộng ở Temperature");
++        assert!(updated.contains(r#"crs:Tint="+7""#));
++        let wb = Params { white_balance: Some(WhiteBalance { temperature: 3200.0, tint: -12.0 }), ..Params::default() };
++        let updated = update_xmp(SAMPLE_XMP, &wb).unwrap();
++        assert!(updated.contains(r#"crs:Temperature="3200""#) && updated.contains(r#"crs:Tint="-12""#));
++    }
++
++    // ----- giữ nguyên phần còn lại của file ----------------------------------------------------------------------------
++
++    #[test]
++    fn crlf_comments_xpacket_and_padding_are_preserved_byte_for_byte() {
++        let xmp = format!(
++            "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\r\n\
++                   <x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><!-- giữ nguyên -->\r\n\
++                   <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\r\n\
++                   <rdf:Description xmlns:crs='http://ns.adobe.com/camera-raw-settings/1.0/' crs:Exposure2012='+0.50'>\r\n\
++                   </rdf:Description></rdf:RDF></x:xmpmeta>\r\n\
++                   {pad}\r\n<?xpacket end=\"w\"?>",
++            pad = " ".repeat(200)
++        );
++        let updated = update_xmp(&xmp, &exposure(-1.0)).unwrap();
++        assert_eq!(
++            updated,
++            xmp.replace("'+0.50'", "'-1.00'"),
++            "dấu nháy đơn, CRLF, xpacket và phần đệm đều nguyên văn"
++        );
++        assert_eq!(parse_xmp(&updated).unwrap().exposure, Some(-1.0));
++    }
++
++    #[test]
++    fn a_leading_byte_order_mark_is_accepted_and_kept() {
++        let bom_cos = format!("\u{feff}{SAMPLE_COS}");
++        let updated = update_cos(&bom_cos, &exposure(1.0)).unwrap();
++        assert!(updated.starts_with('\u{feff}'));
++        assert_eq!(parse_cos(&updated).unwrap().exposure, Some(1.0));
++        let bom_xmp = format!("\u{feff}{SAMPLE_XMP}");
++        let updated = update_xmp(&bom_xmp, &exposure(1.0)).unwrap();
++        assert!(updated.starts_with('\u{feff}'));
++        assert_eq!(parse_xmp(&updated).unwrap().exposure, Some(1.0));
++    }
++
++    // ----- xoay ---------------------------------------------------------------------------------------------------------
++
++    #[test]
++    fn rotation_exif_mapping_round_trips() {
++        for degrees in [0.0, 90.0, 180.0, 270.0] {
++            let rotation = Rotation::from_cos_degrees(degrees).unwrap();
++            let code = rotation.to_exif_orientation();
++            assert_eq!(Rotation::from_exif_orientation(code), Some(rotation));
++            assert_eq!(rotation.to_cos_degrees(), degrees);
++        }
++    }
++
++    #[test]
++    fn rotation_rejects_mirrored_codes_and_odd_angles() {
++        for mirrored in [0, 2, 4, 5, 7, 9] {
++            assert_eq!(Rotation::from_exif_orientation(mirrored), None, "{mirrored}");
++        }
++        for odd in [45.0, 91.0, 135.0] {
++            assert_eq!(Rotation::from_cos_degrees(odd), None, "{odd}");
++        }
++        assert_eq!(Rotation::from_cos_degrees(360.0), Some(Rotation::None));
++        assert_eq!(Rotation::from_cos_degrees(-90.0), Some(Rotation::Cw270));
++        assert_eq!(Rotation::from_cos_degrees(89.6), Some(Rotation::Cw90));
++        assert_eq!(Rotation::from_cos_degrees(f64::MAX), None);
++    }
++
++    #[test]
++    fn a_mirrored_orientation_in_the_xmp_reads_as_no_rotation() {
++        let xmp = SAMPLE_XMP.replace(r#"tiff:Orientation="1""#, r#"tiff:Orientation="2""#);
++        assert_eq!(parse_xmp(&xmp).unwrap().rotation, None);
++    }
++}

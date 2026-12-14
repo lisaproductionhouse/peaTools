@@ -2,7 +2,7 @@
 //!
 //! Mật độ gọn: lề / khoảng cách lấy từ `layout` (`CARD_PADDING`, `CARD_GAP`), ô icon 28px.
 //! Thẻ chỉ có một điều khiển chính (vd. ô chọn thư mục) đặt điều khiển đó ngay trên hàng tiêu đề
-//! bằng [`Card::inline`] để bớt một hàng.
+//! bằng [`Card::inline`] để bớt một hàng; [`Card::with_lead`] bỏ luôn tiêu đề chữ để dành chỗ.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
@@ -21,6 +21,8 @@ pub struct Card {
     description: Option<SharedString>,
     icon: Option<Lucide>,
     inline: Option<AnyElement>,
+    /// Phần tử thay cho tiêu đề chữ (xem [`Card::with_lead`]).
+    lead: Option<AnyElement>,
     aside: Option<AnyElement>,
     children: Vec<AnyElement>,
 }
@@ -32,9 +34,18 @@ impl Card {
             description: None,
             icon: None,
             inline: None,
+            lead: None,
             aside: None,
             children: Vec::new(),
         }
+    }
+
+    /// Thẻ không có tiêu đề chữ: ngay sau ô icon là `lead` (vd. công tắc chế độ). Thường đi cùng
+    /// [`Card::inline`] để cả hàng chỉ gồm icon, `lead` và điều khiển chính.
+    pub fn with_lead(lead: impl IntoElement) -> Self {
+        let mut card = Self::new("");
+        card.lead = Some(lead.into_any_element());
+        card
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
@@ -85,21 +96,26 @@ impl RenderOnce for Card {
                 .child(Icon::new(icon).small().text_color(primary))
         });
 
-        let titles = v_flex()
-            .min_w_0()
-            .gap_0p5()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.title),
-            )
-            .children(self.description.map(|text| {
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(text)
-            }));
+        // Có `lead` thì phần tử đó đứng ngay sau ô icon, thay cho tiêu đề chữ.
+        let heading = match self.lead {
+            Some(lead) => lead,
+            None => v_flex()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.title),
+                )
+                .children(self.description.map(|text| {
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(text)
+                }))
+                .into_any_element(),
+        };
 
         // Có điều khiển trên hàng tiêu đề: tiêu đề giữ bề rộng tự nhiên, điều khiển lấp phần còn
         // lại; không đủ `INLINE_MIN_WIDTH` thì điều khiển xuống dòng (flex-wrap).
@@ -117,7 +133,7 @@ impl RenderOnce for Card {
                     .min_w_0()
                     .when(has_inline, |this| this.flex_none())
                     .children(icon_tile)
-                    .child(titles),
+                    .child(heading),
             )
             .children(
                 self.inline

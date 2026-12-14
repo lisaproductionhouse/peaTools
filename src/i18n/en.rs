@@ -169,8 +169,6 @@ pub static STRINGS: Strings = Strings {
     list_fmt_custom: "Separator",
     list_export: "EXPORT .TXT",
     list_copy: "COPY",
-    list_preview: "Preview",
-    list_preview_count: "{n} file names",
     list_saved_copy: "Copied {n} file names to the clipboard.",
     list_saved_file: "Exported {n} file names to:",
     list_save_failed: "Couldn't write the file:",

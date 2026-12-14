@@ -1,9 +1,10 @@
 //! Màn hình List — liệt kê tên file (hoặc vẽ cây thư mục) để xuất .txt hoặc chép vào clipboard.
 //!
-//! Bố cục dàn ngang để vừa khung 960×640: mỗi thẻ một hàng điều khiển — thư mục dự án kèm công
-//! tắc "Danh sách file / Cây thư mục"; đuôi file gồm nút "Tất cả file", vài nút chọn nhanh và ô
-//! đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập hoặc "xuống dòng" (mờ đi ở chế độ cây
-//! thư mục vì cây có định dạng cố định). Thanh hành động ở chế độ gọn (`RunPanel::compact`).
+//! Bố cục dàn ngang để vừa khung 960×640: hàng đầu gồm icon thư mục, công tắc "Danh sách file /
+//! Cây thư mục" (bên trái) và ô chọn thư mục chiếm phần còn lại; đuôi file gồm nút "Tất cả file",
+//! vài nút chọn nhanh và ô đuôi khác; định dạng gồm "dấu phân cách" kèm ô nhập hoặc "xuống dòng"
+//! (mờ đi ở chế độ cây thư mục vì cây có định dạng cố định). Thanh hành động ở chế độ gọn
+//! (`RunPanel::compact`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,9 +31,10 @@ use crate::ui::widgets::{
 /// Các đuôi RAW phổ biến hiện thành nút chọn nhanh; đuôi khác nhập ở ô cùng hàng.
 const COMMON_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
 
-/// Chiều cao tối đa của khung xem trước: đủ vài dòng để kiểm tra định dạng mà cả tab vẫn vừa khung
-/// 960×640 sau khi liệt kê xong (dài hơn thì khung tự cuộn).
-const PREVIEW_MAX_HEIGHT: Pixels = px(96.);
+/// Chiều cao tối đa của khung xem trước, tính cho khung 960×640: sau khi liệt kê xong, ba thẻ,
+/// thanh hành động, dòng thông báo và khoảng cách chiếm ≈ 343px trên ≈ 518px của thân màn hình,
+/// nên 144px vẫn dư ≈ 30px kể cả khi dòng thông báo xuống hàng (dài hơn thì khung tự cuộn).
+const PREVIEW_MAX_HEIGHT: Pixels = px(144.);
 
 /// Việc cần làm với danh sách ngay khi liệt kê xong.
 enum Pending {
@@ -144,12 +146,18 @@ impl ListView {
         });
     }
 
-    /// Đổi chế độ liệt kê (không đổi được khi đang chạy).
+    /// Đổi chế độ liệt kê (không đổi được khi đang chạy). Kết quả của lần liệt kê trước thuộc
+    /// chế độ cũ nên xoá ngay: dòng thông báo, khung xem trước và trạng thái "xong" của thanh
+    /// hành động.
     fn set_mode(&mut self, mode: ListMode, cx: &mut Context<Self>) {
-        if self.mode != mode && !self.job.read(cx).is_running() {
-            self.mode = mode;
-            cx.notify();
+        if self.mode == mode || self.job.read(cx).is_running() {
+            return;
         }
+        self.mode = mode;
+        self.listing = None;
+        self.outcome = None;
+        self.job.update(cx, |job, cx| job.reset(cx));
+        cx.notify();
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
@@ -234,9 +242,10 @@ impl ListView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
-    /// Thư mục dự án: ô chọn nằm ngay trên hàng tiêu đề, công tắc chế độ liệt kê ở cuối hàng.
+    /// Hàng đầu: icon thư mục, công tắc chế độ liệt kê ở bên trái và ô chọn thư mục chiếm phần còn
+    /// lại. Không có tiêu đề chữ — placeholder của ô đã nói rõ đây là thư mục dự án.
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        Card::new(t.card_project_dir)
+        Card::with_lead(self.mode_switch(t, running, cx))
             .icon(Lucide::FolderOpen)
             .inline(
                 PathPicker::new("list-project", Lucide::Folder, self.project_dir.clone())
@@ -256,7 +265,6 @@ impl ListView {
                         }
                     })),
             )
-            .aside(self.mode_switch(t, running, cx))
             .into_any_element()
     }
 
@@ -371,8 +379,9 @@ impl ListView {
     }
 
     /// Khung xem trước: văn bản sẽ được chép / ghi ra. Với danh sách tên, đổi định dạng là đổi theo
-    /// ngay; với cây thư mục là văn bản cố định.
-    fn preview_card(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+    /// ngay; với cây thư mục là văn bản cố định. Không bọc trong thẻ có tiêu đề — số file đã nằm
+    /// trong dòng thông báo ngay trên — để dành chỗ cho nhiều dòng hơn.
+    fn preview_box(&self, cx: &App) -> Option<AnyElement> {
         let listing = self.listing.as_ref()?;
         if listing.files == 0 {
             return None;
@@ -383,34 +392,21 @@ impl ListView {
             _ => return None,
         };
         let theme = cx.theme();
-        let preview = truncate_chars(&text, 800);
 
         Some(
-            Card::new(t.list_preview)
-                .icon(Lucide::FileText)
-                .aside(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(fill(
-                            t.list_preview_count,
-                            &[("n", listing.files.to_string())],
-                        )),
-                )
-                .child(
-                    div()
-                        .id("list-preview")
-                        .max_h(PREVIEW_MAX_HEIGHT)
-                        .overflow_y_scroll()
-                        .p_2()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .child(preview),
-                )
+            div()
+                .id("list-preview")
+                .w_full()
+                .max_h(PREVIEW_MAX_HEIGHT)
+                .overflow_y_scroll()
+                .p_2()
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .font_family(theme.mono_font_family.clone())
+                .text_xs()
+                .child(truncate_chars(&text, 800))
                 .into_any_element(),
         )
     }
@@ -478,7 +474,7 @@ impl Render for ListView {
             .child(self.format_card(t, running, tree, cx))
             .child(panel)
             .children(self.outcome_note(t, cx))
-            .children(self.preview_card(t, cx))
+            .children(self.preview_box(cx))
     }
 }
 

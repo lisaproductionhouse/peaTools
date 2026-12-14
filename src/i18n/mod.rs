@@ -168,8 +168,6 @@ pub struct Strings {
     pub list_fmt_custom: &'static str,
     pub list_export: &'static str,
     pub list_copy: &'static str,
-    pub list_preview: &'static str,
-    pub list_preview_count: &'static str,
     pub list_saved_copy: &'static str,
     pub list_saved_file: &'static str,
     pub list_save_failed: &'static str,

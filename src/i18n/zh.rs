@@ -169,8 +169,6 @@ pub static STRINGS: Strings = Strings {
     list_fmt_custom: "分隔符",
     list_export: "导出 .TXT",
     list_copy: "复制",
-    list_preview: "预览",
-    list_preview_count: "{n} 个文件名",
     list_saved_copy: "已将 {n} 个文件名复制到剪贴板。",
     list_saved_file: "已导出 {n} 个文件名到：",
     list_save_failed: "无法写入文件：",
