@@ -108,7 +108,7 @@ impl Page {
     }
 
     /// Khoá giá trong bảng giá của server (`app_config.json` → `costs`). Trang Cài đặt không có; trang Lọc file cũng
-    /// không có vì ba nút lọc RAW miễn phí (chỉ "TẠO LIST" của tab Tạo list tính phí `tools`).
+    /// không có vì Lọc & Sao chép miễn phí (chỉ "TẠO LIST" của tab Tạo list tính phí `tools`).
     ///
     /// Trang Preset có giá theo chế độ đang chọn (LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ là `c1_xmp`): khoá ở đây là của
     /// chế độ mặc định, nhãn giá trên đầu trang lấy khoá của chế độ đang chọn (`PresetMode::cost_key`).
@@ -147,8 +147,6 @@ pub enum Dialog {
 pub enum ConfirmAction {
     /// Dọn dẹp: xoá vĩnh viễn các file đã quét.
     CleanDelete,
-    /// Lọc file: di chuyển các file đã chấm điểm vào `Selects`.
-    FilterMove,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -755,7 +753,7 @@ mod tests {
 
     #[test]
     fn pages_cover_the_python_tabs_and_cost_keys() {
-        // Chỉ "TẠO LIST" (tab Tạo list) tính phí `tools`; ba nút lọc RAW của tab Lọc file miễn phí nên tab đó không có khoá giá.
+        // Chỉ "TẠO LIST" (tab Tạo list) tính phí `tools`; Lọc & Sao chép của tab Lọc file miễn phí nên tab đó không có khoá giá.
         let keys: Vec<_> = Page::TOOLS.iter().filter_map(|p| p.cost_key()).collect();
         assert_eq!(keys, ["nle", "lr_c1", "c1_xmp", "tools", "clean", "opt"]);
         assert_eq!(Page::BuildList.cost_key(), Some("tools"));

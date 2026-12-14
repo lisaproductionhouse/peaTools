@@ -1,10 +1,9 @@
-//! Tab Lọc file, chế độ "Lọc & Sao chép": lấy các file có đuôi đã chọn trong thư mục nguồn (RAW của các hãng máy ảnh và
-//! đuôi tuỳ ý), tuỳ chọn chỉ giữ những file có trong một danh sách lọc (file `.txt` hoặc một thư mục), rồi sao chép hoặc
-//! di chuyển sang thư mục đích.
+//! Tab Lọc file ("Lọc & Sao chép"): lấy các file có đuôi đã chọn trong thư mục nguồn (RAW của các hãng máy ảnh, đuôi tuỳ ý,
+//! hoặc mọi file khi chọn [`ExtFilter::Any`]), tuỳ chọn chỉ giữ những file có trong một danh sách lọc (file `.txt` hoặc
+//! một thư mục), rồi sao chép hoặc di chuyển sang thư mục đích.
 //!
 //! Luồng này học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, khác ở chỗ thư mục đích không có sẵn trên
-//! giao diện: giao diện chỉ hỏi lúc bấm Bắt đầu. Khác với "Lọc RAW → Selects" (module `filter`: so khớp mờ theo số trong
-//! tên rồi dời vào thư mục `Selects` của dự án), ở đây việc so khớp là đúng tên:
+//! giao diện: giao diện chỉ hỏi lúc bấm Bắt đầu. Việc so khớp là đúng tên (không so khớp mờ):
 //!
 //! - [`MatchMode::Exact`]: cả tên lẫn đuôi phải giống mục trong danh sách (`DSC0001.ARW`), không phân biệt hoa thường.
 //! - [`MatchMode::NameOnly`]: chỉ cần trùng tên, bỏ qua đuôi (`DSC0001` hay `DSC0001.JPG` trong danh sách đều khớp
@@ -40,15 +39,9 @@ use super::{
     pathutil::{self, abspath, basename, compare_logical, copy2, splitext, walk},
 };
 
-/// Các ô tick đuôi file theo hãng máy ảnh, đúng thứ tự hiển thị: (đuôi viết hoa kèm dấu chấm, hãng).
-pub const BRAND_EXTS: [(&str, &str); 6] = [
-    (".ARW", "Sony"),
-    (".CR2", "Canon"),
-    (".CR3", "Canon"),
-    (".RAF", "Fujifilm"),
-    (".NEF", "Nikon"),
-    (".RW2", "Panasonic"),
-];
+/// Các ô tick đuôi file, đúng thứ tự hiển thị (ngay sau ô "Tất cả"): Sony, Canon (hai đuôi), Nikon, Fujifilm và Adobe DNG.
+/// Đuôi khác (`.rw2` của Panasonic, `.jpg`, `.xmp`...) gõ vào ô nhập đuôi tay.
+pub const QUICK_EXTS: [&str; 6] = [".arw", ".cr2", ".cr3", ".nef", ".raf", ".dng"];
 
 /// File danh sách lớn hơn mức này không được coi là danh sách (một danh sách tên file chỉ vài trăm KB; lớn hơn nhiều khả
 /// năng là ảnh hay RAW kéo nhầm vào ô danh sách).
@@ -57,16 +50,22 @@ pub const MAX_LIST_BYTES: u64 = 8 * 1024 * 1024;
 /// Số lần thử đặt tên mới (`name_1`, `name_2`...) trước khi bỏ cuộc.
 const MAX_RENAME_TRIES: u32 = 9999;
 
+/// Đuôi của file tạm khi chép (xem [`temp_path`]).
+const TEMP_SUFFIX: &str = ".peatmp";
+
 /// File rác của macOS ("._DSC0001.ARW" do AppleDouble sinh ra khi chép sang ổ exFAT/FAT) mang đúng đuôi RAW nhưng không
 /// phải ảnh: luôn bị bỏ qua khi quét.
 fn is_appledouble(name: &str) -> bool {
     name.starts_with("._")
 }
 
-/// Tên file rác không đáng nằm trong danh sách lấy từ một thư mục.
+/// Tên file rác: không đáng nằm trong danh sách lấy từ một thư mục, và không được quét khi chọn "Tất cả" (file hệ điều hành
+/// tự sinh, và file tạm `.peatmp` còn sót lại của một lần chép bị ngắt giữa chừng).
 fn is_junk_name(name: &str) -> bool {
     let lower = name.to_lowercase();
-    is_appledouble(name) || matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
+    is_appledouble(name)
+        || matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
+        || lower.ends_with(TEMP_SUFFIX)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -136,6 +135,37 @@ impl OnConflict {
             OnConflict::Overwrite => "opt_tr_overwrite",
             OnConflict::Skip => "opt_tr_skip",
             OnConflict::KeepBoth => "opt_tr_keep_both",
+        }
+    }
+}
+
+/// Đuôi file cần quét.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExtFilter {
+    /// "Tất cả": không phân biệt đuôi, mọi file đều được quét (trừ file rác của hệ điều hành); chỉ danh sách lọc, nếu có,
+    /// quyết định file nào được chọn.
+    Any,
+    /// Chỉ các file có một trong những đuôi này (viết hoa kèm dấu chấm, như `filter::collect_exts` trả về). Danh sách rỗng
+    /// không khớp file nào.
+    Only(Vec<String>),
+}
+
+impl ExtFilter {
+    /// `Only` mà không có đuôi nào: không quét được gì (giao diện nhắc người dùng chọn đuôi trước khi hỏi nơi lưu).
+    pub fn is_empty(&self) -> bool {
+        matches!(self, ExtFilter::Only(exts) if exts.is_empty())
+    }
+
+    /// File có tên này được quét không. File rác của macOS (`._DSC0001.ARW` do AppleDouble sinh ra) mang đúng đuôi RAW nhưng
+    /// không phải ảnh nên không bao giờ được quét; với [`ExtFilter::Any`] thì các file rác khác (`.DS_Store`, `Thumbs.db`,
+    /// `desktop.ini`, `.peatmp`) cũng bị bỏ.
+    fn accepts(&self, name: &str) -> bool {
+        if is_appledouble(name) {
+            return false;
+        }
+        match self {
+            ExtFilter::Any => !is_junk_name(name),
+            ExtFilter::Only(exts) => matches_ext(name, exts),
         }
     }
 }
@@ -292,11 +322,11 @@ fn file_name(path: &Path) -> String {
 
 /// Mọi file có đuôi khớp `exts` trong `source` (chỉ cấp trên cùng nếu không `recursive`), theo thứ tự tên như Explorer.
 /// Thư mục `dest` nằm trong `source` bị bỏ qua để file vừa chép/dời không bị quét lại.
-pub fn scan(source: &Path, dest: &Path, exts: &[String], recursive: bool) -> Vec<PathBuf> {
+pub fn scan(source: &Path, dest: &Path, exts: &ExtFilter, recursive: bool) -> Vec<PathBuf> {
     let skip = is_inside(dest, source).then(|| compare_key(dest));
     let mut found = Vec::new();
     walk(source, |root, dirs, files| {
-        found.extend(files.iter().filter(|f| !is_appledouble(f) && matches_ext(f, exts)).map(|f| root.join(f)));
+        found.extend(files.iter().filter(|f| exts.accepts(f)).map(|f| root.join(f)));
         if !recursive {
             dirs.clear();
         } else if let Some(skip) = &skip {
@@ -436,7 +466,7 @@ pub struct Plan {
 pub fn plan(
     source: &Path,
     dest: &Path,
-    exts: &[String],
+    exts: &ExtFilter,
     recursive: bool,
     filter: Option<(&FilterList, MatchMode)>,
 ) -> Plan {
@@ -521,7 +551,7 @@ impl Summary {
 /// Tên tạm khi chép: file đích chỉ xuất hiện (đổi tên) khi đã chép trọn vẹn, nên không bao giờ có file dở dang mang tên
 /// thật, và ghi đè thất bại giữa chừng không làm hỏng file cũ.
 fn temp_path(dst: &Path) -> PathBuf {
-    dst.with_file_name(format!(".{}.peatmp", basename(dst)))
+    dst.with_file_name(format!(".{}{TEMP_SUFFIX}", basename(dst)))
 }
 
 fn copy_via_temp(src: &Path, dst: &Path) -> io::Result<()> {
@@ -659,6 +689,10 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    fn only(list: &[&str]) -> ExtFilter {
+        ExtFilter::Only(exts(list))
+    }
+
     fn names(paths: &[PathBuf]) -> Vec<String> {
         paths.iter().map(|p| file_name(p)).collect()
     }
@@ -681,7 +715,7 @@ mod tests {
 
     fn plan_names(source: &Path, ext_list: &[&str], list: &str, mode: MatchMode) -> (Vec<String>, Vec<String>) {
         let list = FilterList::from_text(list);
-        let plan = plan(source, &source.join("__dest__"), &exts(ext_list), true, Some((&list, mode)));
+        let plan = plan(source, &source.join("__dest__"), &only(ext_list), true, Some((&list, mode)));
         (names(&plan.files), plan.missing)
     }
 
@@ -709,11 +743,8 @@ mod tests {
     }
 
     #[test]
-    fn brand_extensions_cover_the_six_camera_formats() {
-        let exts: Vec<&str> = BRAND_EXTS.iter().map(|(ext, _)| *ext).collect();
-        assert_eq!(exts, [".ARW", ".CR2", ".CR3", ".RAF", ".NEF", ".RW2"]);
-        let brands: Vec<&str> = BRAND_EXTS.iter().map(|(_, brand)| *brand).collect();
-        assert_eq!(brands, ["Sony", "Canon", "Canon", "Fujifilm", "Nikon", "Panasonic"]);
+    fn quick_extensions_are_the_six_raw_formats_in_display_order() {
+        assert_eq!(QUICK_EXTS, [".arw", ".cr2", ".cr3", ".nef", ".raf", ".dng"]);
     }
 
     // ---- Danh sách: đọc file văn bản ----
@@ -819,7 +850,7 @@ mod tests {
             write(&src, name, "");
         }
         write(&src.join("card2"), "IMG_5.NEF", "");
-        let found = scan(&src, &dir.path().join("dest"), &exts(&[".ARW", ".CR3", ".NEF"]), true);
+        let found = scan(&src, &dir.path().join("dest"), &only(&[".ARW", ".CR3", ".NEF"]), true);
         let rel: Vec<String> =
             found.iter().map(|p| p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/")).collect();
         // Sắp theo đường dẫn đầy đủ, số trong tên so như số (IMG_2 trước IMG_10), không phân biệt hoa thường.
@@ -832,9 +863,9 @@ mod tests {
         let src = dir.path().join("src");
         write(&src, "a.ARW", "");
         write(&src.join("sub"), "b.ARW", "");
-        let found = scan(&src, &dir.path().join("dest"), &exts(&[".ARW"]), false);
+        let found = scan(&src, &dir.path().join("dest"), &only(&[".ARW"]), false);
         assert_eq!(names(&found), ["a.ARW"]);
-        assert_eq!(names(&scan(&src, &dir.path().join("dest"), &exts(&[".ARW"]), true)), ["a.ARW", "b.ARW"]);
+        assert_eq!(names(&scan(&src, &dir.path().join("dest"), &only(&[".ARW"]), true)), ["a.ARW", "b.ARW"]);
     }
 
     #[test]
@@ -847,7 +878,7 @@ mod tests {
         let mut wanted = exts(&[".ARW"]);
         wanted.extend(crate::tools::text::parse_custom_exts("pdf, cos"));
         assert_eq!(
-            names(&scan(&src, &dir.path().join("dest"), &wanted, true)),
+            names(&scan(&src, &dir.path().join("dest"), &ExtFilter::Only(wanted), true)),
             ["doc.PDF", "DSC1.ARW", "DSC1.ARW.cos", "note.pdf"]
         );
     }
@@ -859,13 +890,92 @@ mod tests {
         write(&src, "a.ARW", "");
         write(&src.join("Picked"), "a.ARW", "");
         write(&src.join("Other"), "b.ARW", "");
-        let found = scan(&src, &src.join("Picked"), &exts(&[".ARW"]), true);
+        let found = scan(&src, &src.join("Picked"), &only(&[".ARW"]), true);
         let rel: Vec<String> =
             found.iter().map(|p| p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(rel, ["a.ARW", "Other/b.ARW"]);
         // Đích ở ngoài nguồn thì không bỏ thư mục nào, kể cả thư mục trùng tên.
-        let found = scan(&src, &dir.path().join("Picked"), &exts(&[".ARW"]), true);
+        let found = scan(&src, &dir.path().join("Picked"), &only(&[".ARW"]), true);
         assert_eq!(found.len(), 3);
+    }
+
+    #[test]
+    fn any_extension_scans_every_file_except_system_junk() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        for name in [
+            "a.ARW",
+            "a.JPG",
+            "a.xmp",
+            "a.ARW.cos",
+            "noext",
+            "._a.ARW",
+            ".DS_Store",
+            "Thumbs.db",
+            "desktop.ini",
+            ".b.ARW.peatmp",
+        ] {
+            write(&src, name, "");
+        }
+        write(&src.join("sub"), "c.mp4", "");
+        let mut got = names(&scan(&src, &dir.path().join("dest"), &ExtFilter::Any, true));
+        got.sort();
+        assert_eq!(got, ["a.ARW", "a.ARW.cos", "a.JPG", "a.xmp", "c.mp4", "noext"]);
+        // Không đệ quy: chỉ cấp trên cùng.
+        let top = scan(&src, &dir.path().join("dest"), &ExtFilter::Any, false);
+        assert_eq!(top.len(), 5);
+        // Chọn đuôi cụ thể thì file rác hệ điều hành vẫn do đuôi quyết định, riêng "._" của macOS luôn bị bỏ.
+        let ini = names(&scan(&src, &dir.path().join("dest"), &only(&[".INI", ".ARW"]), false));
+        assert!(ini.contains(&"desktop.ini".to_string()) && !ini.contains(&"._a.ARW".to_string()), "{ini:?}");
+    }
+
+    #[test]
+    fn any_extension_with_a_name_list_takes_every_file_of_those_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        for name in ["DSC1.ARW", "DSC1.JPG", "DSC1.xmp", "DSC1.ARW.cos", "DSC2.ARW", "DSC2.JPG", "DSC3.CR3"] {
+            write(&src, name, "");
+        }
+        let out = dir.path().join("out");
+        let sorted = |plan: &Plan| {
+            let mut names = names(&plan.files);
+            names.sort();
+            names
+        };
+
+        let list = FilterList::from_text("DSC1, DSC3");
+        let by_name = plan(&src, &out, &ExtFilter::Any, true, Some((&list, MatchMode::NameOnly)));
+        assert_eq!(sorted(&by_name), ["DSC1.ARW", "DSC1.ARW.cos", "DSC1.JPG", "DSC1.xmp", "DSC3.CR3"]);
+        assert_eq!((by_name.scanned, by_name.missing.len()), (7, 0));
+
+        let list = FilterList::from_text("DSC1.JPG, DSC9.ARW");
+        let exact = plan(&src, &out, &ExtFilter::Any, true, Some((&list, MatchMode::Exact)));
+        assert_eq!(sorted(&exact), ["DSC1.JPG"]);
+        assert_eq!(exact.missing, ["DSC9.ARW"]);
+
+        // Không có danh sách: lấy mọi file.
+        assert_eq!(plan(&src, &out, &ExtFilter::Any, true, None).files.len(), 7);
+        // Cùng danh sách nhưng chỉ đuôi .ARW: các file đi kèm khác đuôi bị loại bởi đuôi, không phải bởi danh sách.
+        let list = FilterList::from_text("DSC1");
+        let arw = plan(&src, &out, &only(&[".ARW"]), true, Some((&list, MatchMode::NameOnly)));
+        assert_eq!(sorted(&arw), ["DSC1.ARW"]);
+    }
+
+    #[test]
+    fn an_empty_extension_choice_scans_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        write(&src, "a.ARW", "");
+        assert!(ExtFilter::Only(Vec::new()).is_empty());
+        assert!(!ExtFilter::Any.is_empty());
+        assert!(!only(&[".ARW"]).is_empty());
+        assert!(scan(&src, &dir.path().join("dest"), &ExtFilter::Only(Vec::new()), true).is_empty());
+    }
+
+    #[test]
+    fn leftover_temp_files_count_as_junk_names() {
+        assert!(is_junk_name(".DSC0001.ARW.peatmp") && is_junk_name("Thumbs.DB") && is_junk_name("._x.ARW"));
+        assert!(!is_junk_name("DSC0001.ARW") && !is_junk_name("notes.txt"));
     }
 
     #[test]
@@ -914,7 +1024,7 @@ mod tests {
     fn no_list_takes_every_scanned_file() {
         let dir = tempfile::tempdir().unwrap();
         let src = shoot(dir.path());
-        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, None);
+        let plan = plan(&src, &dir.path().join("out"), &only(&[".ARW"]), true, None);
         assert_eq!(names(&plan.files), ["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"]);
         assert_eq!((plan.scanned, plan.missing.is_empty()), (3, true));
     }
@@ -1012,7 +1122,7 @@ mod tests {
         let picks = dir.path().join("picks");
         write(&picks, "IMG 0001.JPG", "");
         let list = FilterList::load(&picks).unwrap();
-        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, Some((&list, MatchMode::NameOnly)));
+        let plan = plan(&src, &dir.path().join("out"), &only(&[".ARW"]), true, Some((&list, MatchMode::NameOnly)));
         assert!(plan.files.is_empty(), "tên có khoảng trắng của thư mục không được tách thành 0001");
         assert_eq!(plan.missing, ["IMG 0001.JPG"]);
     }
@@ -1031,7 +1141,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = shoot(dir.path());
         let list = FilterList::from_text("");
-        let plan = plan(&src, &dir.path().join("out"), &exts(&[".ARW"]), true, Some((&list, MatchMode::Exact)));
+        let plan = plan(&src, &dir.path().join("out"), &only(&[".ARW"]), true, Some((&list, MatchMode::Exact)));
         assert!(plan.files.is_empty());
         assert_eq!(plan.scanned, 3);
     }
@@ -1049,7 +1159,7 @@ mod tests {
     // ---- Sao chép / di chuyển ----
 
     fn run_all(src: &Path, out: &Path, action: Action, conflict: OnConflict) -> Summary {
-        let plan = plan(src, out, &exts(&[".ARW"]), true, None);
+        let plan = plan(src, out, &only(&[".ARW"]), true, None);
         run(&plan.files, out, action, conflict, |_, _, _| {}).unwrap()
     }
 
@@ -1234,7 +1344,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = shoot(dir.path());
         let out = dir.path().join("out");
-        let plan = plan(&src, &out, &exts(&[".ARW"]), true, None);
+        let plan = plan(&src, &out, &only(&[".ARW"]), true, None);
         let mut seen = Vec::new();
         run(&plan.files, &out, Action::Copy, OnConflict::Skip, |done, total, name| {
             seen.push((done, total, name.to_string()))
@@ -1269,9 +1379,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = shoot(dir.path());
         let out = src.join("Picked");
-        let first = plan(&src, &out, &exts(&[".ARW"]), true, None);
+        let first = plan(&src, &out, &only(&[".ARW"]), true, None);
         run(&first.files, &out, Action::Copy, OnConflict::Skip, |_, _, _| {}).unwrap();
-        let second = plan(&src, &out, &exts(&[".ARW"]), true, None);
+        let second = plan(&src, &out, &only(&[".ARW"]), true, None);
         assert_eq!(second.scanned, 3, "các bản đã chép trong Picked không bị quét lại");
         let summary = run(&second.files, &out, Action::Copy, OnConflict::Skip, |_, _, _| {}).unwrap();
         assert_eq!((summary.done, summary.skipped), (0, 3), "chạy lại thì mọi file đều đã có ở đích");

@@ -116,20 +116,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "Single line, separated by spaces (\" \")",
         "单行，用空格分隔（\" \"）"
     ),
-    t!("f2_title", "Lọc RAW", "Smart RAW Filter", "智能 RAW 过滤"),
-    t!(
-        "lbl_filter_exts",
-        "Đuôi file ảnh khách chọn (dùng cho THEO THƯ MỤC và TỰ ĐỘNG QUÉT)",
-        "Client image extensions (used by BY FOLDER and AUTO SCAN)",
-        "客户图像格式（用于“按文件夹”和“按图像”）"
-    ),
-    t!("btn_sync_folder", "📁 THEO THƯ MỤC", "📁 BY FOLDER", "📁 按文件夹"),
-    t!("btn_sync_img", "📸 TỰ ĐỘNG QUÉT", "📸 AUTO SCAN", "📸 按图像"),
-    t!("btn_sync_txt", "📄 THEO TXT", "📄 BY TXT", "📄 按 TXT"),
-    // ---- Tab Lọc file: thanh chế độ và chế độ "Lọc & Sao chép" (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit) ----
-    t!("lbl_filter_mode", "Chế độ:", "Mode:", "模式:"),
-    t!("mode_filter_transfer", "Lọc & Sao chép", "Filter & Copy", "过滤并复制"),
-    t!("mode_filter_selects", "Lọc RAW → Selects", "RAW → Selects", "RAW → Selects"),
+    // ---- Tab Lọc file: "Lọc & Sao chép" (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit) ----
     t!(
         "lbl_tr_source",
         "Thư mục nguồn (chứa file cần lọc)",
@@ -158,13 +145,9 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "仅文件名相同（忽略扩展名）"
     ),
     t!("lbl_tr_exts", "Đuôi file cần quét", "File extensions to scan", "要扫描的文件扩展名"),
-    t!(
-        "lbl_tr_custom_exts",
-        "Đuôi khác (cách nhau bởi dấu phẩy):",
-        "Other extensions (comma-separated):",
-        "其他扩展名（用逗号分隔）："
-    ),
-    t!("ph_tr_custom_exts", "vd: jpg, xmp, cos", "e.g. jpg, xmp, cos", "例如：jpg, xmp, cos"),
+    t!("chk_tr_all_exts", "Tất cả", "All", "全部"),
+    t!("lbl_tr_custom_exts", "Đuôi khác:", "Other:", "其他扩展名："),
+    t!("ph_tr_custom_exts", "vd: jpg, png, mp4", "e.g. jpg, png, mp4", "例如：jpg, png, mp4"),
     t!("chk_tr_recursive", "Gồm cả thư mục con", "Include subfolders", "包含子文件夹"),
     t!("lbl_tr_action", "Hành động:", "Action:", "操作："),
     t!("opt_tr_copy", "Sao chép (Copy)", "Copy", "复制 (Copy)"),
@@ -265,6 +248,12 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "⚠️ Không tìm thấy file nào có đuôi đã chọn trong thư mục nguồn.",
         "⚠️ No files with the selected extensions were found in the source folder.",
         "⚠️ 在源文件夹中没有找到所选扩展名的文件。"
+    ),
+    t!(
+        "msg_tr_none_scanned_all",
+        "⚠️ Thư mục nguồn không có file nào để quét.",
+        "⚠️ The source folder has no files to scan.",
+        "⚠️ 源文件夹中没有可扫描的文件。"
     ),
     t!(
         "msg_tr_none_matched",
@@ -563,60 +552,9 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "❌ Could not prepare the project folder: {e}",
         "❌ 无法处理项目文件夹：{e}"
     ),
-    t!(
-        "msg_no_raw_found",
-        "❌ Không tìm thấy file RAW nào trong các thư mục gốc.",
-        "❌ No RAW files found in the source folders.",
-        "❌ 在源文件夹中未找到任何 RAW 文件。"
-    ),
-    t!(
-        "msg_pick_ext",
-        "⚠️ Vui lòng chọn ít nhất 1 định dạng file (VD: .JPG) để quét!",
-        "⚠️ Select at least one file extension (e.g. .JPG) to scan!",
-        "⚠️ 请至少选择一种文件格式（例如 .JPG）进行扫描！"
-    ),
-    t!(
-        "msg_no_requests",
-        "❌ Không tìm thấy yêu cầu lọc nào hợp lệ với định dạng đã chọn.",
-        "❌ No valid filter requests found for the selected formats.",
-        "❌ 未找到与所选格式相符的有效过滤请求。"
-    ),
-    t!(
-        "msg_txt_read_error",
-        "❌ Không đọc được file TXT: {e}",
-        "❌ Could not read the TXT file: {e}",
-        "❌ 无法读取 TXT 文件：{e}"
-    ),
-    t!(
-        "msg_sync_errors",
-        "Phát hiện {n} lỗi/trùng lặp! Danh sách kiểm tra tại:\n{path}",
-        "Found {n} errors/duplicates! Review list at:\n{path}",
-        "发现 {n} 个错误/重复项！检查列表位于：\n{path}"
-    ),
-    t!(
-        "msg_nothing_to_move",
-        "⚠️ Không có file hợp lệ để chuyển.",
-        "⚠️ No valid files to move.",
-        "⚠️ 没有可移动的有效文件。"
-    ),
-    t!("msg_confirm_move", "Di chuyển {n} file?", "Move {n} files?", "移动 {n} 个文件？"),
-    t!("msg_prepare", "Đang chuẩn bị dữ liệu...", "Preparing data...", "正在准备数据…"),
-    t!("msg_moving", "Đang chuyển: {name} ({i}/{n})", "Moving: {name} ({i}/{n})", "正在移动：{name}（{i}/{n}）"),
     t!("msg_done_short", "Hoàn tất!", "Done!", "完成！"),
-    t!(
-        "msg_move_summary",
-        "✅ Thành công: {raw} file chính, {side} file phụ đính kèm.",
-        "✅ Success: {raw} main files, {side} attached sidecar files.",
-        "✅ 成功：{raw} 个主文件，{side} 个附属文件。"
-    ),
     t!("title_pick_dir", "Chọn thư mục", "Select folder", "选择文件夹"),
     t!("title_pick_txt", "Chọn file TXT", "Select TXT", "选择 TXT 文件"),
-    t!(
-        "title_pick_client_dir",
-        "Chọn thư mục chứa file khách trả về",
-        "Select the folder with the client's returned files",
-        "选择客户返回文件所在的文件夹"
-    ),
     t!("lbl_text_files", "Tệp văn bản", "Text Files", "文本文件"),
     t!(
         "msg_explorer_failed",
@@ -887,28 +825,10 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "清理重复的图像文件"
     ),
     t!(
-        "tt_btn_sync_img",
-        "Lọc file RAW theo file ảnh khách gửi",
-        "Filter and copy RAWs based on selected JPG/PNG images",
-        "根据选定的 JPG/PNG 图像过滤和复制 RAW"
-    ),
-    t!(
-        "tt_btn_sync_folder",
-        "Lọc file RAW bằng cách quét đuôi mở rộng trong thư mục khách gửi",
-        "Filter RAWs based on file extensions in a selected folder",
-        "基于所选文件夹中的文件扩展名过滤 RAW"
-    ),
-    t!(
-        "tt_btn_sync_txt",
-        "Lọc file RAW theo danh sách (ko cần đúng cú pháp) lấy từ .txt",
-        "Filter and copy RAWs based on file names in a .txt list",
-        "根据 .txt 列表中的文件名过滤和复制 RAW"
-    ),
-    t!(
         "tt_tr_list",
-        "Chỉ lấy các file có tên nằm trong danh sách: file .txt (mỗi tên một hàng, hoặc cách nhau bởi dấu phẩy) hoặc một thư mục (lấy tên mọi file trong đó). Để trống thì lấy toàn bộ file khớp đuôi. Cũng có thể kéo-thả file .txt hoặc thư mục vào cửa sổ.",
-        "Only take files whose names are in the list: a .txt file (one name per line, or comma-separated) or a folder (the names of all files in it). Leave it empty to take every file with a matching extension. You can also drop a .txt file or a folder onto the window.",
-        "只取名称在列表中的文件：.txt 文件（每行一个名称，或用逗号分隔）或文件夹（其中所有文件的名称）。留空则取所有扩展名匹配的文件。也可以把 .txt 文件或文件夹拖放到窗口中。"
+        "Chỉ lấy các file có tên nằm trong danh sách: file .txt (mỗi tên một hàng, hoặc cách nhau bởi dấu phẩy) hoặc một thư mục (lấy tên mọi file trong đó). Để trống thì lấy toàn bộ file khớp đuôi đã chọn (hoặc mọi file nếu chọn \"Tất cả\"). Cũng có thể kéo-thả file .txt hoặc thư mục vào cửa sổ.",
+        "Only take files whose names are in the list: a .txt file (one name per line, or comma-separated) or a folder (the names of all files in it). Leave it empty to take every file with a selected extension (or every file if \"All\" is ticked). You can also drop a .txt file or a folder onto the window.",
+        "只取名称在列表中的文件：.txt 文件（每行一个名称，或用逗号分隔）或文件夹（其中所有文件的名称）。留空则取所有扩展名匹配的文件（勾选“全部”则取所有文件）。也可以把 .txt 文件或文件夹拖放到窗口中。"
     ),
     t!(
         "tt_tr_source",
@@ -939,6 +859,12 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "Chỉ có tác dụng khi có danh sách lọc. \"Chỉ trùng tên\": mục DSC0001 hay DSC0001.JPG đều khớp DSC0001.ARW (và DSC0001.ARW.cos của Capture One).",
         "Only matters when there is a filter list. \"Name only\": an entry DSC0001 or DSC0001.JPG matches DSC0001.ARW (and Capture One's DSC0001.ARW.cos).",
         "仅在有过滤列表时生效。“仅文件名相同”：条目 DSC0001 或 DSC0001.JPG 都匹配 DSC0001.ARW（以及 Capture One 的 DSC0001.ARW.cos）。"
+    ),
+    t!(
+        "tt_tr_all_exts",
+        "Không phân biệt đuôi file: quét mọi file trong thư mục nguồn (trừ file rác của hệ điều hành như Thumbs.db, .DS_Store). Chỉ danh sách lọc quyết định file nào được lấy; không có danh sách thì lấy mọi file.",
+        "Ignore file extensions: scan every file in the source folder (except OS junk such as Thumbs.db and .DS_Store). Only the filter list decides which files are taken; with no list, every file is taken.",
+        "不区分扩展名：扫描源文件夹中的所有文件（Thumbs.db、.DS_Store 等系统垃圾文件除外）。只有过滤列表决定取哪些文件；没有列表则取所有文件。"
     ),
     t!(
         "tt_tr_recursive",
@@ -1058,9 +984,9 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "tt_tab_tools",
-        "Lọc file theo danh sách (.txt hoặc thư mục) rồi sao chép/di chuyển; hoặc lọc RAW theo ảnh khách chọn vào Selects",
-        "Filter files by a list (.txt or folder) and copy/move them; or filter RAW into Selects by the client's picks",
-        "按列表（.txt 或文件夹）过滤文件并复制/移动；或根据客户选片将 RAW 过滤到 Selects"
+        "Lọc file theo danh sách (.txt hoặc thư mục) rồi sao chép/di chuyển sang thư mục bạn chọn",
+        "Filter files by a list (.txt or folder) and copy/move them to a folder you choose",
+        "按列表（.txt 或文件夹）过滤文件，并复制/移动到你选择的文件夹"
     ),
     t!(
         "tt_tab_preset",

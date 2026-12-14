@@ -2,24 +2,58 @@
 //! (nút XUẤT .TXT) hoặc chép thẳng vào clipboard (nút SAO CHÉP), cùng một kiểu ngăn cách giữa các tên.
 //!
 //! Đây là nửa "TẠO LIST" của tab Lọc File ở bản Python, giờ là một tab riêng nằm ngay trên tab Lọc file. Thư mục dự án
-//! (`FilterState::list_dir`, vẽ bằng `filter::project_dir_card`), bộ đuôi file (`FilterState::list_exts`, vẽ bằng
-//! `filter::ext_row`), kiểu ngăn cách (`FilterState::list_format`) và log đều riêng của trang này.
+//! (`FilterState::list_dir`, vẽ bằng `project_dir_card`), bộ đuôi file (`FilterState::list_exts`, vẽ bằng `ext_row`),
+//! kiểu ngăn cách (`FilterState::list_format`) và log đều riêng của trang này.
 
-use eframe::egui::{Label, Ui};
+use eframe::egui::{Checkbox, Label, Ui};
 use peamark_core::{
-    i18n::{tooltip, tr},
-    tools::filter::ListFormat,
+    i18n::{Lang, tooltip, tr},
+    tools::filter::{BUILD_EXTS, ListFormat},
 };
 
 use super::{
-    filter::{ext_row, project_dir_card},
-    tool_common::{busy_indicator, caption, log_fill_height, log_view, with_tip},
+    tool_common::{busy_indicator, caption, log_fill_height, log_view, path_row, small_edit, with_tip},
     widgets::{Tone, button, card, dim},
 };
 use crate::{
     app::{BrowseTarget, PeaMarkApp},
-    tools::filter::ListTarget,
+    theme::Palette,
+    tools::filter::{ExtPick, ListTarget},
 };
+
+/// Thẻ "Thư mục dự án" (ô nhập và nút chọn thư mục), ghi thẳng vào thư mục `dir` (`FilterState::list_dir`). `salt` là
+/// muối Id của ô nhập. Ô nhập bị khoá khi `enabled` là `false` (đang có việc chạy). Trả về `true` khi bấm nút chọn thư
+/// mục.
+fn project_dir_card(
+    ui: &mut Ui,
+    pal: &Palette,
+    lang: Lang,
+    salt: &'static str,
+    dir: &mut String,
+    enabled: bool,
+) -> bool {
+    let mut browse = false;
+    card(ui, pal, |ui| {
+        caption(ui, pal, tr(lang, "lbl_project_dir"));
+        ui.add_space(4.0);
+        browse = path_row(ui, pal, salt, dir, enabled, tr(lang, "btn_browse"), |_| {});
+    });
+    browse
+}
+
+/// Hàng chọn đuôi file: các ô tick (`BUILD_EXTS`) rồi ô nhập đuôi tay "KHÁC:". Ghi thẳng vào bộ `pick`. `salt` là muối
+/// Id của ô nhập.
+fn ext_row(ui: &mut Ui, pal: &Palette, lang: Lang, salt: &'static str, pick: &mut ExtPick, enabled: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.add_enabled_ui(enabled, |ui| {
+            for (tick, ext) in pick.ticks.iter_mut().zip(BUILD_EXTS) {
+                ui.add(Checkbox::new(tick, ext));
+            }
+        });
+        ui.add(Label::new(dim(tr(lang, "lbl_custom"), pal)));
+        small_edit(ui, salt, &mut pick.custom, 90.0, ".RAF", enabled);
+    });
+}
 
 /// Chiều rộng của hai nút XUẤT .TXT và SAO CHÉP.
 const BUTTON_WIDTH: f32 = 170.0;

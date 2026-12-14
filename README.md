@@ -44,7 +44,7 @@ Linux của mình, trừ phần kiểm tra kiểu bằng `cargo check -p peatool
 
 | Thư mục | Nội dung |
 | --- | --- |
-| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter`, `tools/transfer`, `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
+| `crates/peamark-core` | Thư viện không có giao diện: mã hoá cấu hình, gọi API PHP, phiên đăng nhập, đồng bộ số dư/cấu hình, đa ngôn ngữ, nhật ký chẩn đoán (`diag`), phép tính tương thích Python (`quote_plus`, `json.dumps`, …) và logic của các công cụ (`tools/space`, `tools/clean`, `tools/filter` (Tạo list), `tools/transfer` (Lọc file), `tools/convert`, `tools/preset`, `tools/c1sync`, `tools/nle`, `tools/pytext`). |
 | `crates/peamark-app` | Ứng dụng egui (gói `peatools`, tệp chạy `PeaTools.exe`): thanh bên, đăng nhập, cài đặt, banner, hộp thoại, khay hệ thống, bảy trang công cụ theo thứ tự trên thanh bên: NLE Convert, Preset, C1 → XMP Mix, Tạo list, Lọc file, Dọn dẹp, Dung lượng (mở app là vào tab đầu tiên), việc chạy nền (`worker.rs`, `tools/`), cỡ và vị trí cửa sổ lúc mở (`window.rs`) và phần Windows (`platform/`: Explorer, hộp chọn thư mục/file, khay, biểu tượng, vùng làm việc của màn hình). |
 | `crates/peamark-app/assets` | `PeaTools.ico` (biểu tượng do chủ dự án cung cấp; `build.rs` nhúng vào `.exe`, `platform/icon.rs` dùng lại cho cửa sổ, khay và logo thanh bên), `PeaTools.manifest` (nhận biết DPI từng màn hình, Windows 8–11), font và giấy phép. |
 
@@ -61,13 +61,14 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
 | 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file), mỗi tab có bộ đuôi file và log riêng, và đưa NLE Convert lên đầu thanh bên | xong |
-| 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra THEO TXT nạp lại được cả 4 kiểu | xong |
-| 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
+| 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra danh sách xuất ra nạp lại được cả 4 kiểu (nay là danh sách lọc của tab Lọc file) | xong |
+| 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong, nút đã gỡ ở 2k |
 | 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
-| 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong |
-| 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục dự án riêng (trước đó dùng chung một ô) | xong |
+| 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong, nút đã gỡ ở 2k |
+| 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục riêng (trước đó dùng chung một ô); từ 2k tab Lọc file dùng "thư mục nguồn" của Lọc & Sao chép | xong |
 | 2i | NLE Convert (CapCut → FCP7): log từng clip video (timecode, fps, nguồn đọc được hoặc lý do phải dùng mặc định); đối chiếu bộ đọc metadata nhúng với một clip Sony A7C thật (có và không có sidecar) | xong |
-| 2j | Tab Lọc file có thêm chế độ **Lọc & Sao chép** (mặc định; học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, `tools/transfer`): thư mục nguồn, danh sách lọc tuỳ chọn (file `.txt` hoặc thư mục), kiểu khớp (100% cả tên lẫn đuôi / chỉ trùng tên), đuôi file theo hãng (Sony `.arw`, Canon `.cr2` `.cr3`, Fujifilm `.raf`, Nikon `.nef`, Panasonic `.rw2`) cùng ô đuôi khác, Sao chép hoặc Di chuyển, xử lý trùng tên (Ghi đè / Bỏ qua / Đổi tên giữ cả hai), kéo-thả thư mục và `.txt` vào cửa sổ. Khác màn gốc: không có ô thư mục đích, hộp chọn thư mục lưu chỉ hiện khi bấm BẮT ĐẦU. Ba nút lọc RAW cũ giữ nguyên, thành chế độ **Lọc RAW → Selects** (thanh chế độ ở đầu trang) | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2j | Tab Lọc file có thêm chế độ **Lọc & Sao chép** (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, `tools/transfer`): thư mục nguồn, danh sách lọc tuỳ chọn (file `.txt` hoặc thư mục), kiểu khớp (100% cả tên lẫn đuôi / chỉ trùng tên), chọn đuôi file cần quét cùng ô đuôi khác, Sao chép hoặc Di chuyển, xử lý trùng tên (Ghi đè / Bỏ qua / Đổi tên giữ cả hai), kéo-thả thư mục và `.txt` vào cửa sổ. Khác màn gốc: không có ô thư mục đích, hộp chọn thư mục lưu chỉ hiện khi bấm BẮT ĐẦU | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2k | Gỡ hẳn chế độ cũ **Lọc RAW → Selects** (ba nút THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT, thanh chọn chế độ, hộp xác nhận, báo cáo `Danh_sach_kiem_tra_lai.txt` và toàn bộ phần xử lý của chúng): nó chỉ là tập con của Lọc & Sao chép nên tab Lọc file chỉ còn **một luồng duy nhất**. Hàng "Đuôi file cần quét" đổi thành: ô **Tất cả** (không phân biệt đuôi, quét mọi file, chỉ điều kiện lọc quyết định) ngay trước `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, rồi ô **Đuôi khác** (gợi ý `jpg, png, mp4`; đuôi `.rw2` của Panasonic và các đuôi hãng khác gõ vào đây). Ô "Gồm cả thư mục con" chuyển xuống dưới ô thư mục nguồn | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
 | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
@@ -89,9 +90,10 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 Logic và luồng gọi server của ba công cụ đã có test tự động (máy chủ giả, thư mục tạm). Các phần dưới đây chỉ chạy
 được trên Windows nên cần thử bằng tay, tốt nhất trên một thư mục ảnh mẫu (đã sao lưu):
 
-- **Hộp chọn thư mục/file** (nút thư mục ở các ô đường dẫn, "THEO THƯ MỤC", "THEO TXT"): hộp hiện đúng tiêu đề, hộp chọn
-  thư mục mở sẵn ở thư mục đang nhập (ở tab Tạo list và Lọc file là thư mục của chính tab đó; hộp chọn file `.txt` của THEO
-  TXT không đặt thư mục mở sẵn, như bản Python), bấm Huỷ thì giữ nguyên.
+- **Hộp chọn thư mục/file** (nút 📁 ở các ô đường dẫn, nút 📄 chọn file `.txt` làm danh sách lọc, và hộp chọn thư mục lưu khi
+  bấm BẮT ĐẦU): hộp hiện đúng tiêu đề, hộp chọn thư mục mở sẵn ở thư mục đang nhập (ở tab Tạo list và Lọc file là thư mục
+  của chính tab đó; hộp chọn thư mục lưu mở sẵn ở nơi lưu lần trước), hộp chọn file `.txt` chỉ liệt kê file `.txt`, bấm
+  Huỷ thì giữ nguyên.
 - **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
@@ -105,25 +107,31 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   ("Build List", `details` là đúng bộ đuôi của tab này): **SAO CHÉP tính phí và ghi log y hệt XUẤT .TXT** (chủ dự án đã chốt: "sao chép vẫn tính"), kể cả việc tính
   phí ngay cả khi không có file nào khớp (như bản Python, lúc đó không chép gì và không ghi log sử dụng). Kiểu ngăn cách
   chỉ nhớ trong lúc app chạy (như các ô tick đuôi file), mở lại là về "Mỗi file 1 hàng".
-- **Tạo list → THEO TXT** (tab Lọc file): danh sách ở cả bốn kiểu ngăn cách nạp lại được và ra cùng một kết quả, không
-  phải sửa bộ đọc. Bộ đọc giữ nguyên như bản Python (`re.findall(r'[a-zA-Z0-9_-]*\d+[a-zA-Z0-9_-]*', dòng)`): chỉ lấy các cụm
-  chữ-số-`_`-`-` có ít nhất một chữ số nên xuống dòng, dấu phẩy, dấu chấm phẩy hay khoảng trắng đều chỉ là chỗ ngắt. Có
-  test tự động cho cả bốn kiểu, qua XUẤT .TXT lẫn qua SAO CHÉP rồi dán vào file `.txt`. Hai điều có sẵn từ bản Python và
-  đúng ở cả bốn kiểu (không phải lỗi của kiểu mới): chữ có chữ số nằm trong đuôi file như `CR2`, `MP4` cũng bị lấy làm một
-  "yêu cầu" rác; tên file có khoảng trắng hay dấu ngoặc thì bị cắt ngay chỗ đó.
+- **Tạo list → danh sách lọc** (tab Lọc file): danh sách ở cả bốn kiểu ngăn cách nạp lại được làm danh sách lọc và ra
+  cùng một kết quả, không phải sửa bộ đọc: xuống dòng, dấu phẩy, dấu chấm phẩy đều là chỗ ngắt; kiểu "một hàng, cách nhau
+  bởi khoảng trắng" đọc được nhờ luật "tên có khoảng trắng giữ nguyên, chỉ tách theo khoảng trắng khi cả tên chẳng khớp file
+  nào" (mục "Lọc file" bên dưới). Có test tự động cho cả bốn kiểu, qua XUẤT .TXT lẫn qua SAO CHÉP rồi dán vào file `.txt`.
 - **SAO CHÉP vào clipboard**: bấm rồi dán (Ctrl+V) vào Notepad hay Excel. Trên Windows, kiểu "Mỗi file 1 hàng" dán ra từng
   hàng (xuống dòng `\r\n`, giống file xuất ra); ba kiểu còn lại dán ra đúng một hàng. Phần chuyển lệnh chép sang clipboard
   của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
-- **Lọc file → chế độ Lọc & Sao chép** (mặc định; chế độ còn lại chọn ở thanh "Chế độ" đầu trang): chọn thư mục nguồn →
-  (tuỳ chọn) danh sách lọc → tick đuôi file → Sao chép/Di chuyển và cách xử lý trùng tên → **▶ BẮT ĐẦU**. Không có ô thư mục
+- **Lọc file** (một luồng duy nhất, không có thanh chọn chế độ): chọn thư mục nguồn → (tuỳ chọn) danh sách lọc → chọn đuôi
+  file cần quét → Sao chép/Di chuyển và cách xử lý trùng tên → **▶ BẮT ĐẦU**. Không có ô thư mục
   đích: bấm BẮT ĐẦU thì app kiểm tra đầu vào trước (đã đăng nhập, thư mục nguồn có thật, có ít nhất một đuôi file, danh sách
   có thật và đọc được; file `.txt` rỗng hay không phải văn bản báo lỗi ngay) rồi **mới mở hộp chọn thư mục lưu** (mở sẵn ở
   nơi lưu lần trước, lần đầu là thư mục chứa thư mục nguồn). Huỷ hộp chọn là dừng im lặng; thư mục lưu trùng thư mục
   nguồn bị từ chối; thư mục lưu nằm trong thư mục nguồn thì không bị quét lại. Miễn phí (không trừ phí, không ghi log sử
   dụng), không có nút huỷ giữa chừng. Cụ thể:
-  - Mặc định an toàn: **Sao chép**, **Bỏ qua** khi trùng tên (màn gốc mặc định Ghi đè), khớp 100% cả tên lẫn đuôi, cả sáu
-    đuôi của các hãng được tick, gồm cả thư mục con. File luôn được lưu **phẳng** vào thư mục lưu (không giữ cấu trúc thư
-    mục con). Ô "Đuôi khác" nhận `jpg, .xmp`, `jpg; xmp`, `*.jpg` hay cách nhau bởi khoảng trắng.
+  - Mặc định an toàn: **Sao chép**, **Bỏ qua** khi trùng tên (màn gốc mặc định Ghi đè), khớp 100% cả tên lẫn đuôi, "Tất cả"
+    tắt và sáu đuôi `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng` đều được tick, gồm cả thư mục con. File luôn được lưu
+    **phẳng** vào thư mục lưu (không giữ cấu trúc thư mục con).
+  - **Hàng "Đuôi file cần quét"**, từ trái sang phải: ô **Tất cả**, `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, nhãn "Đuôi
+    khác:" và ô nhập (gợi ý `jpg, png, mp4`; nhận `jpg, .xmp`, `jpg; xmp`, `*.jpg` hay cách nhau bởi khoảng trắng; `.rw2` của
+    Panasonic và các đuôi hãng khác gõ vào đây). Chọn **Tất cả** nghĩa là không phân biệt đuôi: quét mọi file trong thư mục
+    nguồn, chỉ danh sách lọc (nếu có) quyết định file nào được lấy; các ô đuôi và ô nhập tay mờ đi nhưng giữ nguyên lựa chọn
+    để tắt "Tất cả" là dùng lại. Chỉ file rác của hệ điều hành không được quét (`._*`, `.DS_Store`, `Thumbs.db`,
+    `desktop.ini`, file tạm `.peatmp`). **Lưu ý:** "Tất cả" + **Di chuyển** + không có danh sách là di chuyển **mọi file** của
+    thư mục nguồn sang nơi lưu; nên thử với Sao chép trước. Thư mục nguồn không có file nào để quét thì báo riêng "Thư mục
+    nguồn không có file nào để quét".
   - Danh sách lọc là file `.txt`/`.csv` (tách theo xuống dòng, dấu phẩy, chấm phẩy, tab; bỏ dấu nháy và đường dẫn nếu dán
     từ "Copy as path"; tên có khoảng trắng giữ nguyên, chỉ tách theo khoảng trắng khi cả tên chẳng khớp file nào; đọc được
     BOM và UTF-16; có byte NUL hoặc quá 8 MiB thì báo lỗi) hoặc một **thư mục** (tên mọi file trong đó, kể cả thư mục con,
@@ -147,29 +155,14 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
     vào ô nào. **Giới hạn:** winit trên Windows không báo vị trí con trỏ lúc thả nên không thể "thả vào ô nào thì vào ô đó",
     app dùng luật trên. Kéo-thả chỉ nhận khi đã đăng nhập, không đang chạy việc và không có hộp thoại; nếu app chạy với
     quyền Administrator thì Windows thường chặn kéo-thả từ Explorer (hạn chế UIPI của Windows, không phải lỗi của app).
-- **Lọc file → chế độ Lọc RAW → Selects** (ba nút cũ): THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT → hộp xác nhận → file RAW và sidecar sang `Selects`, báo cáo
-  `Danh_sach_kiem_tra_lai.txt` khi có yêu cầu không tìm thấy RAW. Miễn phí, tab luôn hiện nhãn "MIỄN PHÍ". Hai chế độ
-  THEO THƯ MỤC và TỰ ĐỘNG QUÉT tìm ảnh khách chọn theo các đuôi file ở tab Lọc file (THEO TXT không cần đuôi). Cả ba nút
-  chỉ làm việc ở thư mục dự án của tab Lọc file.
-- **Lọc file → THEO TXT và THEO THƯ MỤC hỏi trước, quét sau**: bấm THEO TXT là **hộp chọn file `.txt` hiện ngay**, bấm
-  THEO THƯ MỤC là **hộp chọn thư mục ảnh khách trả về hiện ngay** (sau khi kiểm tra đã đăng nhập và thư mục dự án có thật;
-  THEO THƯ MỤC còn kiểm tra đã tick ít nhất một đuôi file, thiếu thì báo ngay mà không hỏi), chưa quét thư mục nào. Bấm
-  Huỷ thì không có gì xảy ra: không quét, không tạo `Selects`, không báo gì, nút dùng lại được ngay. Chọn xong mới tạo
-  `Selects`, quét RAW rồi đối chiếu như cũ (dự án không có RAW thì báo "Không tìm thấy file RAW nào…" sau khi đã chọn).
-  Bản Python quét RAW trước rồi mới hỏi nên hộp chọn đến muộn với thư mục lớn, và với dự án chưa có RAW thì chỉ báo lỗi mà
-  không hề hỏi; đây là chỗ khác bản Python theo yêu cầu của chủ dự án (THEO TXT từ 2026-12-05, THEO THƯ MỤC từ
-  2026-12-06). Một khác biệt nhỏ đi kèm ở THEO THƯ MỤC: kiểm tra đuôi file nay đến trước bước quét RAW (Python: sau), nên
-  dự án vừa không có RAW vừa chưa tick đuôi file nào báo "chọn ít nhất 1 định dạng file" thay vì "không có RAW". TỰ ĐỘNG
-  QUÉT không hỏi gì nên vẫn quét trước như Python. Thử tay trên Windows: hộp chọn hiện ngay cả khi thư mục lớn hay chưa có
-  RAW (THEO TXT chỉ liệt kê file `.txt`; THEO THƯ MỤC mở sẵn ở thư mục dự án của tab Lọc file), Huỷ xong thì thư mục dự án
-  không có thêm thư mục `Selects` nào.
-- **Hai tab Tạo list và Lọc file mỗi tab có thư mục dự án riêng và bộ đuôi file riêng**: ô thư mục, nút 📁, các ô tick và ô
-  "KHÁC:" ở tab này không ảnh hưởng tab kia. Lúc mở app cả hai khởi đầu giống nhau (cùng thư mục làm việc hiện tại, chỉ
-  tick `.JPG`) rồi mỗi tab đổi riêng; XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, ba nút lọc RAW chỉ đọc thư mục
-  của tab Lọc file. Bản Python chỉ có một ô thư mục và một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách
-  riêng là theo yêu cầu của chủ dự án (đuôi file 2026-12-03, thư mục 2026-12-06). Log cũng riêng từng tab, còn việc đang
-  chạy ở tab này thì khoá nút của tab kia (chung cờ "đang chạy"). Thử tay: đổi thư mục hay đuôi file ở một tab rồi chuyển
-  sang tab kia, thư mục và bộ đuôi của tab kia phải giữ nguyên.
+- **Hai tab Tạo list và Lọc file mỗi tab có thư mục riêng và bộ đuôi file riêng**: ô thư mục (thư mục dự án của Tạo list,
+  thư mục nguồn của Lọc file), nút 📁, các ô tick và ô nhập đuôi ở tab này không ảnh hưởng tab kia. Lúc mở app tab Tạo list
+  khởi đầu ở thư mục làm việc hiện tại và chỉ tick `.JPG`; tab Lọc file có ô nguồn trống, sáu đuôi RAW được tick và "Tất cả"
+  tắt. XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, BẮT ĐẦU chỉ đọc thư mục nguồn của tab Lọc file. Bản Python chỉ
+  có một ô thư mục và một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án
+  (đuôi file 2026-12-03, thư mục 2026-12-06). Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia
+  (chung cờ "đang chạy"). Thử tay: đổi thư mục hay đuôi file ở một tab rồi chuyển sang tab kia, thư mục và bộ đuôi của tab
+  kia phải giữ nguyên.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
   (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô

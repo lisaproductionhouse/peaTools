@@ -27,10 +27,7 @@ use crate::{
     tools::{
         Billing, LogKind, PathKind, ToolEvent, ToolId, c1xmp as c1xmp_tool, clean as clean_tool, clean_path_text,
         existing_dir, fill,
-        filter::{
-            self as filter_tool, BuildJob, Dropped, FilterMode, ListTarget, MoveJob, PendingMove, PrepareJob, Progress,
-            Start, SyncMode, TransferJob,
-        },
+        filter::{self as filter_tool, BuildJob, Dropped, ListTarget, Progress, TransferJob},
         nle::{self as nle_tool, Unsaved as NleUnsaved},
         path_is, preset as preset_tool, space as space_tool,
     },
@@ -46,9 +43,7 @@ pub enum BrowseTarget {
     Clean,
     /// Thư mục dự án của tab Tạo list (`FilterState::list_dir`).
     BuildList,
-    /// Thư mục dự án của tab Lọc file (`FilterState::filter_dir`).
-    Filter,
-    /// Thư mục nguồn của chế độ Lọc & Sao chép (`TransferState::source`).
+    /// Thư mục nguồn của tab Lọc file (`TransferState::source`).
     TransferSource,
     /// Danh sách lọc là một thư mục (`TransferState::list`).
     TransferListDir,
@@ -81,7 +76,6 @@ impl PeaMarkApp {
             BrowseTarget::Space(i) => ("title_pick_dir", self.tools.space.dirs.get(i).cloned().unwrap_or_default()),
             BrowseTarget::Clean => ("title_pick_dir", self.tools.clean.dir.clone()),
             BrowseTarget::BuildList => ("title_pick_dir", self.tools.filter.list_dir.clone()),
-            BrowseTarget::Filter => ("title_pick_dir", self.tools.filter.filter_dir.clone()),
             BrowseTarget::TransferSource => ("title_pick_dir", clean_path_text(&transfer.source).to_string()),
             // Đang là thư mục thì mở sẵn ở đó, không thì mở ở thư mục nguồn.
             BrowseTarget::TransferListDir => {
@@ -105,7 +99,6 @@ impl PeaMarkApp {
             }
             BrowseTarget::Clean => self.tools.clean.dir = text,
             BrowseTarget::BuildList => self.tools.filter.list_dir = text,
-            BrowseTarget::Filter => self.tools.filter.filter_dir = text,
             BrowseTarget::TransferSource => self.tools.filter.transfer.source = text,
             BrowseTarget::TransferListDir => self.tools.filter.transfer.list = text,
             BrowseTarget::PresetFolder => self.tools.preset.folder = text,
@@ -115,7 +108,7 @@ impl PeaMarkApp {
     }
 
     /// Nút chọn file: `askopenfilename(filetypes=[...])` rồi `normpath` (huỷ thì giữ nguyên). Dùng cho ô file XMP mẫu của
-    /// tab C1 → XMP Mix và nút 📄 (danh sách lọc là file .txt) của chế độ Lọc & Sao chép; mọi ô khác là ô thư mục.
+    /// tab C1 → XMP Mix và nút 📄 (danh sách lọc là file .txt) của tab Lọc file; mọi ô khác là ô thư mục.
     pub(crate) fn browse_file(&mut self, target: BrowseTarget) {
         let lang = self.lang();
         let all_files: FileType<'_> = (tr(lang, "lbl_all_files"), &["*"]);
@@ -302,58 +295,10 @@ impl PeaMarkApp {
         self.tasks.run_tool(ToolId::BuildList, move |svc, out| filter_tool::build_list(svc, out, job));
     }
 
-    /// Ba nút lọc RAW (`_execute_smart_sync`), ở tab Lọc file: miễn phí và không ghi log sử dụng.
+    /// Nút BẮT ĐẦU của tab Lọc file: miễn phí và không ghi log sử dụng.
     ///
-    /// THEO TXT mở hộp chọn file .txt và THEO THƯ MỤC mở hộp chọn thư mục khách trả về ngay đây, sau khi kiểm tra đăng
-    /// nhập, thư mục dự án (và, với THEO THƯ MỤC, đuôi file) nhưng trước khi tạo `Selects` và quét RAW: quét thư mục lớn
-    /// mất lâu, và dự án không có RAW sẽ kết thúc bằng lỗi trước khi người dùng kịp chọn. (Bản Python quét trước rồi mới
-    /// hỏi.) Huỷ hộp chọn thì dừng im lặng: chưa quét, chưa tạo gì, không ghi log. TỰ ĐỘNG QUÉT không hỏi gì nên vẫn quét
-    /// trước như Python.
-    pub(crate) fn click_sync(&mut self, mode: SyncMode) {
-        if self.tools.filter.busy || !self.guard_tool_run() {
-            return;
-        }
-        let lang = self.lang();
-        // Chỉ đọc thư mục và bộ đuôi file của tab Lọc file (chế độ TXT không dùng đuôi file, nhưng vẫn truyền đi như
-        // Python).
-        let Some(dir) = existing_dir(&self.tools.filter.filter_dir) else {
-            self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
-            return;
-        };
-        let exts = self.tools.filter.filter_exts.selected();
-        let start = match mode {
-            SyncMode::Txt => {
-                let types = [(tr(lang, "lbl_text_files"), &["txt"][..])];
-                let Some(txt) = (self.hooks.pick_file)(Some(tr(lang, "title_pick_txt")), None, &types) else {
-                    return;
-                };
-                Start::Txt(txt)
-            }
-            SyncMode::Folder => {
-                // Thiếu đuôi file thì báo ngay, đừng bắt người dùng chọn thư mục rồi mới báo (Python kiểm tra bước này
-                // trước khi hỏi thư mục).
-                if exts.is_empty() {
-                    self.tools.filter.log.write(LogKind::Error, tr(lang, "msg_pick_ext"), true);
-                    return;
-                }
-                let start_dir = &self.tools.filter.filter_dir;
-                let Some(folder) = (self.hooks.pick_folder)(tr(lang, "title_pick_client_dir"), start_dir) else {
-                    return;
-                };
-                Start::Folder(folder)
-            }
-            SyncMode::Image => Start::Image,
-        };
-        self.tools.filter.busy = true;
-        self.tools.filter.progress = None;
-        let job = PrepareJob { dir, start, exts, lang };
-        self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::prepare(out, job));
-    }
-
-    /// Nút BẮT ĐẦU của chế độ Lọc & Sao chép: miễn phí và không ghi log sử dụng.
-    ///
-    /// Kiểm tra đầu vào trước, theo thứ tự thư mục nguồn -> đuôi file -> danh sách lọc (lỗi ghi vào log của tab, như ba
-    /// nút lọc RAW), rồi MỚI mở hộp chọn thư mục lưu: giao diện không có ô thư mục đích. Huỷ hộp chọn thì dừng im lặng,
+    /// Kiểm tra đầu vào trước, theo thứ tự thư mục nguồn -> đuôi file ("Tất cả" hoặc ít nhất một đuôi) -> danh sách lọc
+    /// (lỗi ghi vào log của tab), rồi MỚI mở hộp chọn thư mục lưu: giao diện không có ô thư mục đích. Huỷ hộp chọn thì dừng im lặng,
     /// chưa quét và chưa tạo gì. Thư mục lưu trùng thư mục nguồn thì báo lỗi (chép một file lên chính nó là vô nghĩa).
     /// Từ đó mọi thứ chạy trên luồng nền (`filter_tool::transfer`) và không hỏi gì thêm: người dùng đã chọn rõ nơi lưu,
     /// hành động và cách xử lý trùng tên.
@@ -435,11 +380,10 @@ impl PeaMarkApp {
         self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::transfer(out, job));
     }
 
-    /// Chỉ nhận kéo-thả khi đang ở chế độ Lọc & Sao chép của tab Lọc file, đã đăng nhập, không bị khoá cập nhật, không
-    /// có hộp thoại nào đang mở và không có việc đang chạy.
+    /// Chỉ nhận kéo-thả khi đang ở tab Lọc file, đã đăng nhập, không bị khoá cập nhật, không có hộp thoại nào đang mở và
+    /// không có việc đang chạy.
     pub(crate) fn drop_target_active(&self) -> bool {
         self.page == Page::Filter
-            && self.tools.filter.mode == FilterMode::Transfer
             && self.session.is_logged_in()
             && !self.session.must_update()
             && self.dialog.is_none()
@@ -480,24 +424,6 @@ impl PeaMarkApp {
                 if yes {
                     self.start_clean_action(clean_tool::Action::Delete);
                 }
-            }
-            ConfirmAction::FilterMove => {
-                let Some(pending) = self.tools.filter.pending.take() else {
-                    self.tools.filter.busy = false;
-                    return;
-                };
-                if !yes {
-                    self.tools.filter.busy = false;
-                    return;
-                }
-                self.tools.filter.progress = Some(Progress {
-                    done: 0,
-                    total: pending.candidates.len(),
-                    text: tr(self.lang(), "msg_prepare").to_string(),
-                    hide_at: None,
-                });
-                let job = MoveJob { project: pending.project, candidates: pending.candidates };
-                self.tasks.run_tool(ToolId::Filter, move |_, out| filter_tool::move_files(out, job));
             }
         }
     }
@@ -927,35 +853,6 @@ impl PeaMarkApp {
         use filter_tool::Event;
         let lang = self.lang();
         match event {
-            Event::ConfirmMove { project, candidates } => {
-                let text = fill(tr(lang, "msg_confirm_move"), &[("n", &candidates.len().to_string())]);
-                self.tools.filter.pending = Some(PendingMove { project, candidates });
-                self.dialog =
-                    Some(Dialog::Confirm { title_key: "title_confirm", text, action: ConfirmAction::FilterMove });
-            }
-            Event::Progress { done, total, name } => {
-                if let Some(p) = self.tools.filter.progress.as_mut() {
-                    p.done = done;
-                    p.total = total;
-                    p.text = fill(
-                        tr(lang, "msg_moving"),
-                        &[("name", &name), ("i", &done.to_string()), ("n", &total.to_string())],
-                    );
-                }
-            }
-            Event::Moved(summary) => {
-                let linger = self.clock() + PROGRESS_LINGER_SECS;
-                if let Some(p) = self.tools.filter.progress.as_mut() {
-                    p.done = p.total;
-                    p.text = tr(lang, "msg_done_short").to_string();
-                    p.hide_at = Some(linger);
-                }
-                let text = fill(
-                    tr(lang, "msg_move_summary"),
-                    &[("raw", &summary.moved_raw.to_string()), ("side", &summary.moved_side.to_string())],
-                );
-                self.tools.filter.log.write(LogKind::Success, &text, true);
-            }
             // Clipboard thuộc luồng giao diện: egui chuyển lệnh này cho hệ điều hành ở cuối khung hình.
             Event::CopyList(text) => self.ctx.copy_text(text),
             Event::TransferProgress { done, total, text } => {

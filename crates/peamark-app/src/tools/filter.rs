@@ -1,33 +1,18 @@
 //! Hai tab của nhóm file: Tạo list (nút XUẤT .TXT, tức "TẠO LIST" / `run_build_list` của bản Python, và nút SAO CHÉP) và
-//! Lọc file (hai chế độ: "Lọc & Sao chép" và "Lọc RAW → Selects", tức `_execute_smart_sync`).
+//! Lọc file ("Lọc & Sao chép").
 //!
-//! Bản Python để cả hai trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file (hai chế độ lọc "theo thư mục"
-//! và "tự động quét" đọc đúng các ô đuôi file của "TẠO LIST") và một ô log. Bản này tách thành hai tab, mỗi tab một thư
-//! mục dự án (`FilterState::list_dir`, `filter_dir`), một bộ đuôi file (`ExtPick`) và một ô log riêng theo yêu cầu của
-//! chủ dự án; lọc RAW chỉ đọc thư mục và bộ đuôi file của tab Lọc file, TẠO LIST chỉ đọc của tab Tạo list. Hai tab chỉ
-//! còn chung cờ "đang chạy" (`FilterState::busy`).
+//! Bản Python để Tạo list và lọc trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file và một ô log. Bản này
+//! tách thành hai tab theo yêu cầu của chủ dự án, mỗi tab có ô log và bộ chọn đuôi file riêng (Tạo list: `ExtPick`; Lọc
+//! file: `TransferState`); hai tab chỉ còn chung cờ "đang chạy" (`FilterState::busy`).
 //!
-//! Tab Lọc file có hai chế độ (`FilterMode`), chung một ô log và một thanh tiến trình:
+//! Tab Lọc file (`TransferState`) học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit: chọn thư mục nguồn,
+//! danh sách lọc tuỳ chọn (file .txt hoặc thư mục), kiểu khớp, đuôi file ("Tất cả" hoặc các đuôi), sao chép hay di chuyển
+//! và cách xử lý trùng tên. Không có ô thư mục đích: bấm BẮT ĐẦU mới mở hộp chọn thư mục lưu
+//! (`PeaMarkApp::click_transfer_start`), rồi một việc nền quét -> lọc -> chép/dời có tiến trình (`transfer`). Việc nền
+//! làm hết trong một lượt, không hỏi xác nhận, vì người dùng đã chọn rõ nơi lưu và cách xử lý trùng tên.
 //!
-//! - **Lọc & Sao chép** (mặc định, `TransferState`): học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit.
-//!   Chọn thư mục nguồn, danh sách lọc tuỳ chọn (file .txt hoặc thư mục), kiểu khớp, đuôi file, sao chép hay di chuyển và
-//!   cách xử lý trùng tên. Không có ô thư mục đích: bấm BẮT ĐẦU mới mở hộp chọn thư mục lưu (`PeaMarkApp::click_transfer_start`),
-//!   rồi một việc nền quét -> lọc -> chép/dời có tiến trình (`transfer`). Việc nền làm hết trong một lượt, không hỏi xác
-//!   nhận, vì người dùng đã chọn rõ nơi lưu và cách xử lý trùng tên.
-//! - **Lọc RAW → Selects** (`SyncMode`): ba nút lọc RAW của bản Python, ở dưới.
-//!
-//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Hai chế độ
-//! của tab Lọc file miễn phí và không ghi log sử dụng. Lọc RAW → Selects chạy qua ba giai đoạn vì cần người dùng xen vào:
-//!
-//! 0. THEO TXT mở hộp chọn file .txt và THEO THƯ MỤC mở hộp chọn thư mục khách trả về ngay khi bấm nút
-//!    (`PeaMarkApp::click_sync`), trước cả giai đoạn 1: bản Python quét RAW rồi mới hỏi, nên hộp chọn đến muộn (thư mục
-//!    lớn) hoặc không đến (dự án không có RAW). Huỷ hộp chọn thì dừng im lặng, chưa tạo gì. Điều đã chọn đi theo
-//!    `Start::Txt` / `Start::Folder` vào giai đoạn 1. TỰ ĐỘNG QUÉT không hỏi gì.
-//! 1. `prepare` (luồng nền): tạo `Selects`, quét RAW, rồi đi tiếp luôn sang giai đoạn 2 (cả ba chế độ đã có đủ thứ cần
-//!    hỏi).
-//! 2. `match_requests` (luồng nền): thu thập yêu cầu, chấm điểm, ghi báo cáo; có file hợp lệ thì dừng để hỏi xác nhận
-//!    (`Event::ConfirmMove`).
-//! 3. `move_files` (luồng nền): di chuyển có tiến trình.
+//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Tab Lọc file
+//! miễn phí và không ghi log sử dụng.
 
 use std::{
     path::{Path, PathBuf},
@@ -38,10 +23,11 @@ use peamark_core::{
     i18n::{Lang, tr},
     service::Service,
     tools::{
-        filter::{self as core, ListFormat, MoveSummary, Prepared, Project},
+        filter::{self as core, ListFormat},
         pathutil,
         transfer::{
-            self as transfer_core, Action, BRAND_EXTS, FilterList, ListError, MatchMode, OnConflict, Outcome, Summary,
+            self as transfer_core, Action, ExtFilter, FilterList, ListError, MatchMode, OnConflict, Outcome,
+            QUICK_EXTS, Summary,
         },
     },
 };
@@ -50,18 +36,7 @@ use serde_json::json;
 use super::{Billing, LogBox, LogKind, ToolEvent, ToolId, fill};
 use crate::worker::ToolOut;
 
-/// Ba cách lấy danh sách ảnh khách chọn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncMode {
-    /// Từ thư mục khách trả về.
-    Folder,
-    /// Từ file TXT.
-    Txt,
-    /// Tự quét ảnh trong chính dự án.
-    Image,
-}
-
-/// Thanh tiến trình khi di chuyển file.
+/// Thanh tiến trình của tab Lọc file (chép/dời file).
 pub struct Progress {
     pub done: usize,
     pub total: usize,
@@ -76,14 +51,8 @@ impl Progress {
     }
 }
 
-/// Danh sách đã chấm điểm, chờ người dùng xác nhận di chuyển.
-pub struct PendingMove {
-    pub project: Project,
-    pub candidates: Vec<PathBuf>,
-}
-
-/// Bộ chọn đuôi file của một tab: các ô tick theo thứ tự `core::BUILD_EXTS` (`build_ext_vars` của bản Python) và ô nhập
-/// đuôi tay (`entry_custom_ext`). Mỗi tab có một bộ riêng, khởi đầu giống nhau (chỉ tick `.JPG`).
+/// Bộ chọn đuôi file của tab Tạo list: các ô tick theo thứ tự `core::BUILD_EXTS` (`build_ext_vars` của bản Python) và ô
+/// nhập đuôi tay (`entry_custom_ext`). Khởi đầu chỉ tick `.JPG`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtPick {
     pub ticks: [bool; core::BUILD_EXTS.len()],
@@ -110,28 +79,6 @@ impl ExtPick {
     }
 }
 
-/// Hai chế độ của tab Lọc file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FilterMode {
-    /// Lọc & Sao chép: lọc theo danh sách rồi chép/dời sang thư mục hỏi lúc bấm BẮT ĐẦU. Mặc định.
-    #[default]
-    Transfer,
-    /// Lọc RAW → Selects: ba nút lọc RAW của bản Python.
-    Selects,
-}
-
-impl FilterMode {
-    /// Theo thứ tự hiển thị trên thanh chọn chế độ.
-    pub const ALL: [FilterMode; 2] = [FilterMode::Transfer, FilterMode::Selects];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            FilterMode::Transfer => "mode_filter_transfer",
-            FilterMode::Selects => "mode_filter_selects",
-        }
-    }
-}
-
 /// Một mục kéo-thả đã được xếp vào đâu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dropped {
@@ -152,7 +99,7 @@ fn is_list_file(path: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("txt") || e.eq_ignore_ascii_case("csv"))
 }
 
-/// Các lựa chọn của chế độ Lọc & Sao chép.
+/// Các lựa chọn của tab Lọc file (Lọc & Sao chép).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferState {
     /// Thư mục nguồn (ô nhập, kéo-thả). Khởi đầu để trống: thư mục làm việc hiện tại không có nghĩa gì ở đây.
@@ -160,8 +107,11 @@ pub struct TransferState {
     /// Danh sách lọc: file .txt hoặc thư mục. Trống là không lọc, lấy mọi file khớp đuôi.
     pub list: String,
     pub match_mode: MatchMode,
-    /// Các ô tick đuôi file theo hãng, thứ tự `BRAND_EXTS`; khởi đầu tick hết.
-    pub ticks: [bool; BRAND_EXTS.len()],
+    /// Ô "Tất cả": không phân biệt đuôi file, quét mọi file và chỉ danh sách lọc quyết định. Khi bật, các ô tick và ô nhập
+    /// đuôi bị khoá và không có tác dụng (giữ nguyên để bật lại khi bỏ chọn "Tất cả"). Khởi đầu tắt.
+    pub all_exts: bool,
+    /// Các ô tick đuôi file, thứ tự `QUICK_EXTS`; khởi đầu tick hết.
+    pub ticks: [bool; QUICK_EXTS.len()],
     /// Đuôi khác, cách nhau bởi dấu phẩy.
     pub custom_exts: String,
     /// Quét cả thư mục con của thư mục nguồn.
@@ -178,7 +128,8 @@ impl Default for TransferState {
             source: String::new(),
             list: String::new(),
             match_mode: MatchMode::default(),
-            ticks: [true; BRAND_EXTS.len()],
+            all_exts: false,
+            ticks: [true; QUICK_EXTS.len()],
             custom_exts: String::new(),
             recursive: true,
             action: Action::default(),
@@ -189,15 +140,18 @@ impl Default for TransferState {
 }
 
 impl TransferState {
-    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay. Ô nhập tay ghi "cách nhau bởi dấu phẩy" nhưng
-    /// người dùng hay gõ `jpg; xmp` hay `*.jpg`: chấm phẩy và dấu sao không bao giờ nằm trong đuôi file nên coi như
-    /// khoảng trắng (bộ tách dùng chung chỉ biết dấu phẩy và khoảng trắng, sẽ ra đuôi `.JPG;` hay `.*.JPG` không khớp gì).
-    pub fn exts(&self) -> Vec<String> {
-        let checked: Vec<&str> =
-            BRAND_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|((ext, _), _)| *ext).collect();
+    /// Đuôi file cần quét: [`ExtFilter::Any`] khi bật "Tất cả" (các ô còn lại không có tác dụng); không thì các ô đã tick
+    /// (viết hoa) rồi các đuôi nhập tay. Ô nhập tay ghi "cách nhau bởi dấu phẩy" nhưng người dùng hay gõ `jpg; xmp` hay
+    /// `*.jpg`: chấm phẩy và dấu sao không bao giờ nằm trong đuôi file nên coi như khoảng trắng (bộ tách dùng chung chỉ
+    /// biết dấu phẩy và khoảng trắng, sẽ ra đuôi `.JPG;` hay `.*.JPG` không khớp gì).
+    pub fn exts(&self) -> ExtFilter {
+        if self.all_exts {
+            return ExtFilter::Any;
+        }
+        let checked: Vec<&str> = QUICK_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
         let mut exts = core::collect_exts(&checked, &self.custom_exts.replace([';', '*'], " "));
         exts.retain(|ext| ext != "."); // "*." hay "." một mình không phải đuôi file nào
-        exts
+        ExtFilter::Only(exts)
     }
 
     /// Xếp các đường dẫn kéo-thả từ Explorer vào ô thư mục nguồn và ô danh sách lọc (Windows không báo vị trí con trỏ lúc
@@ -235,7 +189,7 @@ impl TransferState {
     }
 }
 
-/// Trạng thái của hai tab Tạo list và Lọc file: chung cờ "đang chạy", riêng thư mục dự án, bộ đuôi file và log.
+/// Trạng thái của hai tab Tạo list và Lọc file: chung cờ "đang chạy", riêng các ô nhập, bộ đuôi file và log.
 pub struct FilterState {
     /// Thư mục dự án của tab Tạo list (`tools_dir_var` của bản Python): ô nhập của tab đó, thư mục mà XUẤT .TXT và SAO
     /// CHÉP liệt kê.
@@ -244,70 +198,42 @@ pub struct FilterState {
     pub list_exts: ExtPick,
     /// Kiểu ngăn cách giữa các tên file trong danh sách của tab Tạo list (mặc định mỗi file một hàng, như Python).
     pub list_format: ListFormat,
-    /// Thư mục dự án của tab Lọc file: ô nhập của tab đó, thư mục mà ba nút lọc RAW làm việc.
-    pub filter_dir: String,
-    /// Đuôi file của tab Lọc file: đuôi ảnh khách chọn mà hai chế độ "theo thư mục" và "tự động quét" tìm.
-    pub filter_exts: ExtPick,
-    /// Chế độ đang chọn của tab Lọc file.
-    pub mode: FilterMode,
-    /// Các lựa chọn của chế độ Lọc & Sao chép.
+    /// Các lựa chọn của tab Lọc file.
     pub transfer: TransferState,
     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
     pub busy: bool,
-    /// Log của tab Lọc file (`txt_tools` của bản Python, phần Lọc RAW), dùng chung cho cả hai chế độ.
+    /// Log của tab Lọc file.
     pub log: LogBox,
     /// Log của tab Tạo list.
     pub list_log: LogBox,
     pub progress: Option<Progress>,
-    pub pending: Option<PendingMove>,
 }
 
 impl FilterState {
-    /// Hai tab khởi đầu với cùng thư mục `dir` (thư mục làm việc hiện tại, như `tools_dir_var` của bản Python), rồi mỗi
-    /// tab đổi thư mục của riêng mình mà không ảnh hưởng tab kia.
+    /// Tab Tạo list khởi đầu với thư mục `dir` (thư mục làm việc hiện tại, như `tools_dir_var` của bản Python). Tab Lọc
+    /// file không có thư mục dự án: ô thư mục nguồn của nó để trống.
     pub fn new(dir: &str) -> FilterState {
         FilterState {
             list_dir: dir.to_string(),
             list_exts: ExtPick::default(),
             list_format: ListFormat::default(),
-            filter_dir: dir.to_string(),
-            filter_exts: ExtPick::default(),
-            mode: FilterMode::default(),
             transfer: TransferState::default(),
             busy: false,
             log: LogBox::default(),
             list_log: LogBox::default(),
             progress: None,
-            pending: None,
         }
     }
 }
 
 pub enum Event {
-    /// Có file hợp lệ: hỏi "Di chuyển N file?".
-    ConfirmMove {
-        project: Project,
-        candidates: Vec<PathBuf>,
-    },
-    Progress {
-        done: usize,
-        total: usize,
-        name: String,
-    },
-    Moved(MoveSummary),
     /// Danh sách của nút SAO CHÉP đã sẵn sàng: giao diện đưa chữ này vào clipboard (`Context::copy_text`).
     CopyList(String),
-    /// Lọc & Sao chép: tiến độ (chữ đã dựng sẵn theo ngôn ngữ và hành động).
-    TransferProgress {
-        done: usize,
-        total: usize,
-        text: String,
-    },
-    /// Lọc & Sao chép đã xong (các dòng log đã gửi trước đó). `show_done` là thanh tiến trình hiện "Hoàn tất!" thêm một
+    /// Lọc: tiến độ (chữ đã dựng sẵn theo ngôn ngữ và hành động).
+    TransferProgress { done: usize, total: usize, text: String },
+    /// Lọc đã xong (các dòng log đã gửi trước đó). `show_done` là thanh tiến trình hiện "Hoàn tất!" thêm một
     /// lúc rồi tự ẩn; không thì ẩn ngay (không có file nào được xử lý, hoặc lỗi).
-    TransferFinished {
-        show_done: bool,
-    },
+    TransferFinished { show_done: bool },
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -377,155 +303,15 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Lọc RAW
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Chế độ lọc kèm những gì giao diện đã có sẵn khi bắt đầu giai đoạn 1.
-pub enum Start {
-    /// THEO TXT: file TXT đã chọn ngay khi bấm nút (hộp chọn mở trước khi quét RAW), nên quét xong là đi tiếp luôn.
-    Txt(PathBuf),
-    /// THEO THƯ MỤC: thư mục khách trả về đã chọn ngay khi bấm nút (hộp chọn mở trước khi quét RAW), nên quét xong là đi
-    /// tiếp luôn.
-    Folder(PathBuf),
-    /// TỰ ĐỘNG QUÉT: đọc ảnh khách ngay trong dự án, không hỏi gì.
-    Image,
-}
-
-pub struct PrepareJob {
-    pub dir: PathBuf,
-    pub start: Start,
-    pub exts: Vec<String>,
-    pub lang: Lang,
-}
-
-/// Giai đoạn 1: cấu hình dự án (tạo `Selects`), quét RAW, kiểm tra đuôi file (chỉ TỰ ĐỘNG QUÉT, xem bên trong).
-pub fn prepare(out: &ToolOut, job: PrepareJob) {
-    let PrepareJob { dir, start, exts, lang } = job;
-    let tool = ToolId::Filter;
-    let prepared = match core::prepare(&dir) {
-        Ok(p) => p,
-        Err(e) => {
-            out.log(tool, LogKind::Error, fill(tr(lang, "msg_project_error"), &[("e", &e.to_string())]), true);
-            out.idle(tool);
-            return;
-        }
-    };
-    if prepared.raws.is_empty() {
-        out.log(tool, LogKind::Error, tr(lang, "msg_no_raw_found"), true);
-        out.idle(tool);
-        return;
-    }
-    // Chế độ TXT lấy danh sách ảnh từ file TXT nên không cần đuôi file. Chế độ thư mục cần, nhưng đã được kiểm tra ngay khi
-    // bấm nút, trước khi mở hộp chọn thư mục (`PeaMarkApp::click_sync`): chỉ còn TỰ ĐỘNG QUÉT kiểm tra ở đây, sau khi quét.
-    if matches!(start, Start::Image) && exts.is_empty() {
-        out.log(tool, LogKind::Error, tr(lang, "msg_pick_ext"), true);
-        out.idle(tool);
-        return;
-    }
-    match start {
-        Start::Txt(path) => match_requests(out, MatchJob { prepared, source: Source::Txt(path), exts, dir, lang }),
-        Start::Folder(folder) => {
-            match_requests(out, MatchJob { prepared, source: Source::Folder(folder), exts, dir, lang });
-        }
-        Start::Image => match_requests(out, MatchJob { prepared, source: Source::Project, exts, dir, lang }),
-    }
-}
-
-/// Nơi lấy danh sách ảnh khách chọn.
-pub enum Source {
-    Txt(PathBuf),
-    Folder(PathBuf),
-    /// Quét chính thư mục dự án.
-    Project,
-}
-
-pub struct MatchJob {
-    pub prepared: Prepared,
-    pub source: Source,
-    pub exts: Vec<String>,
-    /// Thư mục dự án (nơi ghi báo cáo).
-    pub dir: PathBuf,
-    pub lang: Lang,
-}
-
-/// Giai đoạn 2: thu thập yêu cầu, chấm điểm, ghi báo cáo lỗi/trùng, rồi xin xác nhận di chuyển.
-pub fn match_requests(out: &ToolOut, job: MatchJob) {
-    let MatchJob { prepared, source, exts, dir, lang } = job;
-    let tool = ToolId::Filter;
-
-    let requests = match &source {
-        Source::Txt(path) => match core::requests_from_txt(path) {
-            Ok(requests) => requests,
-            Err(e) => {
-                out.log(tool, LogKind::Error, fill(tr(lang, "msg_txt_read_error"), &[("e", &e.to_string())]), true);
-                out.idle(tool);
-                return;
-            }
-        },
-        Source::Folder(folder) => core::requests_from_folder(folder, &exts),
-        Source::Project => core::requests_from_project(&prepared.project, &exts),
-    };
-    if requests.is_empty() {
-        out.log(tool, LogKind::Error, tr(lang, "msg_no_requests"), true);
-        out.idle(tool);
-        return;
-    }
-
-    let plan = core::plan_matches(&requests, &prepared.raws);
-    if !plan.errors.is_empty() {
-        match core::write_report(&dir, &plan.errors) {
-            Ok(path) => {
-                let text = fill(
-                    tr(lang, "msg_sync_errors"),
-                    &[("n", &plan.errors.len().to_string()), ("path", &path.to_string_lossy())],
-                );
-                out.log(tool, LogKind::Error, text, false);
-            }
-            Err(e) => {
-                out.log(tool, LogKind::Error, fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())]), false);
-            }
-        }
-    }
-    if plan.candidates.is_empty() {
-        // Python xoá log ở đây (làm mất luôn dòng báo cáo vừa ghi); giữ lại dòng đó nếu có.
-        out.log(tool, LogKind::Error, tr(lang, "msg_nothing_to_move"), plan.errors.is_empty());
-        out.idle(tool);
-        return;
-    }
-    out.send(ToolEvent::Filter(Event::ConfirmMove { project: prepared.project, candidates: plan.candidates }));
-}
-
-pub struct MoveJob {
-    pub project: Project,
-    pub candidates: Vec<PathBuf>,
-}
-
-/// Giai đoạn 3: di chuyển RAW và sidecar vào `Selects`, báo tiến trình.
-pub fn move_files(out: &ToolOut, job: MoveJob) {
-    let MoveJob { project, candidates } = job;
-    let mut last_sent: Option<Instant> = None;
-    let summary = core::move_candidates(&project, &candidates, |done, total, name| {
-        // Không đẩy từng file một khi có hàng nghìn file: tối đa ~25 lần cập nhật mỗi giây.
-        let due = last_sent.is_none_or(|t| t.elapsed() >= Duration::from_millis(40));
-        if due || done == total {
-            last_sent = Some(Instant::now());
-            out.send(ToolEvent::Filter(Event::Progress { done, total, name: name.to_string() }));
-        }
-    });
-    out.send(ToolEvent::Filter(Event::Moved(summary)));
-    out.idle(ToolId::Filter);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Lọc & Sao chép
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Mọi thứ việc nền cần, đã kiểm tra ở `PeaMarkApp::click_transfer_start` (thư mục nguồn có thật, có đuôi file, danh
-/// sách lọc có tồn tại, thư mục lưu đã chọn và khác thư mục nguồn).
+/// Mọi thứ việc nền cần, đã kiểm tra ở `PeaMarkApp::click_transfer_start` (thư mục nguồn có thật, có đuôi file hoặc
+/// "Tất cả", danh sách lọc có tồn tại, thư mục lưu đã chọn và khác thư mục nguồn).
 pub struct TransferJob {
     pub source: PathBuf,
     pub dest: PathBuf,
-    pub exts: Vec<String>,
+    pub exts: ExtFilter,
     pub recursive: bool,
     /// File .txt hoặc thư mục dùng làm danh sách lọc; `None` là không lọc.
     pub list: Option<PathBuf>,
@@ -635,7 +421,7 @@ pub fn load_list(lang: Lang, path: &Path) -> Result<FilterList, String> {
 }
 
 /// Việc nền của Lọc & Sao chép: nạp danh sách -> quét và lọc -> chép/di chuyển có tiến trình -> ghi log tổng kết. Miễn phí
-/// và không ghi log sử dụng, như hai chế độ lọc RAW.
+/// và không ghi log sử dụng.
 pub fn transfer(out: &ToolOut, job: TransferJob) {
     let tool = ToolId::Filter;
     let lang = job.lang;
@@ -665,7 +451,9 @@ pub fn transfer(out: &ToolOut, job: TransferJob) {
 
     if plan.files.is_empty() {
         let first = if plan.scanned == 0 {
-            tr(lang, "msg_tr_none_scanned").to_string()
+            // "Tất cả" mà vẫn không có file nào: thư mục nguồn trống, không phải do đuôi file.
+            let key = if job.exts == ExtFilter::Any { "msg_tr_none_scanned_all" } else { "msg_tr_none_scanned" };
+            tr(lang, key).to_string()
         } else {
             count_text(lang, "msg_tr_none_matched", plan.scanned)
         };
@@ -739,34 +527,52 @@ mod tests {
         pathutil::normpath(path).to_string_lossy().into_owned()
     }
 
+    fn only(list: &[&str]) -> ExtFilter {
+        ExtFilter::Only(list.iter().map(|s| s.to_string()).collect())
+    }
+
     #[test]
-    fn transfer_defaults_pick_every_brand_and_the_safe_choices() {
+    fn transfer_defaults_pick_the_raw_extensions_and_the_safe_choices() {
         let st = TransferState::default();
-        assert_eq!(st.exts(), [".ARW", ".CR2", ".CR3", ".RAF", ".NEF", ".RW2"]);
+        assert!(!st.all_exts, "\"Tất cả\" khởi đầu tắt");
+        assert_eq!(st.exts(), only(&[".ARW", ".CR2", ".CR3", ".NEF", ".RAF", ".DNG"]));
         assert!(st.recursive && st.source.is_empty() && st.list.is_empty() && st.last_dest.is_empty());
         assert_eq!((st.match_mode, st.action, st.on_conflict), (MatchMode::Exact, Action::Copy, OnConflict::Skip));
-        assert_eq!(FilterMode::default(), FilterMode::Transfer);
     }
 
     #[test]
     fn extensions_follow_the_ticks_then_the_custom_field() {
         let mut st = TransferState {
-            ticks: [true, false, false, false, true, false],
+            ticks: [true, false, false, true, false, false],
             custom_exts: "jpg, .xmp  cos".into(),
             ..TransferState::default()
         };
-        assert_eq!(st.exts(), [".ARW", ".NEF", ".JPG", ".XMP", ".COS"]);
-        st.ticks = [false; BRAND_EXTS.len()];
+        assert_eq!(st.exts(), only(&[".ARW", ".NEF", ".JPG", ".XMP", ".COS"]));
+        st.ticks = [false; QUICK_EXTS.len()];
         st.custom_exts.clear();
         assert!(st.exts().is_empty());
     }
 
     #[test]
+    fn all_extensions_ignores_the_ticks_and_the_custom_field_but_keeps_them_for_later() {
+        let mut st = TransferState {
+            all_exts: true,
+            ticks: [false; QUICK_EXTS.len()],
+            custom_exts: "jpg".into(),
+            ..TransferState::default()
+        };
+        assert_eq!(st.exts(), ExtFilter::Any);
+        assert!(!st.exts().is_empty(), "\"Tất cả\" không bao giờ là rỗng, kể cả khi không tick ô nào");
+        st.all_exts = false;
+        assert_eq!(st.exts(), only(&[".JPG"]));
+    }
+
+    #[test]
     fn custom_extensions_tolerate_semicolons_and_wildcards() {
-        let mut st = TransferState { ticks: [false; BRAND_EXTS.len()], ..TransferState::default() };
+        let mut st = TransferState { ticks: [false; QUICK_EXTS.len()], ..TransferState::default() };
         for typed in ["jpg;xmp", "*.jpg, *.xmp", " .JPG ;  xmp; ", "jpg xmp"] {
             st.custom_exts = typed.into();
-            assert_eq!(st.exts(), [".JPG", ".XMP"], "{typed:?}");
+            assert_eq!(st.exts(), only(&[".JPG", ".XMP"]), "{typed:?}");
         }
         // Chỉ có dấu phân cách và dấu sao: không đuôi nào (không thành đuôi ".;", ".*" hay ".").
         for typed in [" , ; ", "*", "*.", ";;", ".", ", ,"] {
@@ -929,18 +735,15 @@ mod tests {
             "msg_tr_list_read_error",
             "msg_tr_dest_error",
             "msg_tr_none_scanned",
+            "msg_tr_none_scanned_all",
             "msg_tr_none_matched",
             "msg_tr_copying",
             "msg_tr_moving",
-            "mode_filter_transfer",
-            "mode_filter_selects",
+            "chk_tr_all_exts",
         ];
         for lang in Lang::ALL {
             for key in keys {
                 assert_ne!(tr(lang, key), key, "thiếu chữ cho {key}");
-            }
-            for mode in FilterMode::ALL {
-                assert_ne!(tr(lang, mode.label_key()), mode.label_key());
             }
         }
     }

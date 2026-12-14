@@ -26,9 +26,6 @@ pub const JPG_EXTS: &[&str] = &[".jpg", ".jpeg", ".avif", ".webp"];
 pub const PNG_EXTS: &[&str] = &[".png", ".tiff", ".tif", ".psd"];
 /// `SIDECAR_EXTS`.
 pub const SIDECAR_EXTS: &[&str] = &[".xml", ".xmp", ".edl", ".thm", ".acr"];
-/// `DEFAULT_C1_FOLDERS`. Giữ nguyên "To_Delete" có chữ hoa như bản Python: nơi dùng so với tên đã hạ chữ thường nên
-/// thư mục To_Delete thực tế KHÔNG bị loại (xem `filter::auto_scan_requests`).
-pub const DEFAULT_C1_FOLDERS: &[&str] = &["capture", "selects", "output", "trash", "To_Delete"];
 
 /// Tên thư mục tạm của nút "Dời vào To_Delete".
 pub const TO_DELETE_DIR: &str = "To_Delete";

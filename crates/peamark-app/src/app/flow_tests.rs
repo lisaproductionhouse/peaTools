@@ -21,14 +21,13 @@ use peamark_core::{
     service::Service,
     session::{Session, cost_label},
     testutil::{MockServer, Recorded, Reply},
-    tools::space::ExplorerTask,
+    tools::{space::ExplorerTask, transfer::QUICK_EXTS},
 };
 use serde_json::{Value, json};
 
 use super::*;
 use crate::{
     theme,
-    tools::filter::FilterMode,
     ui::{SIDEBAR_PAD_X, SIDEBAR_WIDTH},
 };
 
@@ -1211,7 +1210,7 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
                 Some("opt" | "clean" | "tools") => assert_has(text, tr(lang, "lbl_free"), what),
                 Some("lr_c1" | "c1_xmp") => assert_has(text, &format!("⚡ {}", cost_label(lang, 1.0, "mixed")), what),
                 Some("nle") => assert_has(text, &format!("⚡ {}", cost_label(lang, 5.0, "mixed")), what),
-                // Tab Lọc file không có khoá giá (ba nút lọc RAW miễn phí) nhưng vẫn hiện nhãn "MIỄN PHÍ".
+                // Tab Lọc file không có khoá giá (Lọc & Sao chép miễn phí) nhưng vẫn hiện nhãn "MIỄN PHÍ".
                 None if page == Page::Filter => assert_has(text, tr(lang, "lbl_free"), what),
                 _ => {}
             }
@@ -1240,10 +1239,9 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
 
 /// Điều khiển của từng trang công cụ khi đã đăng nhập.
 fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
-    // Hai trang của nhóm file cùng có thư mục dự án và ô đuôi file; phần còn lại chỉ ở đúng một trang: kiểu ngăn cách
-    // và hai nút XUẤT .TXT / SAO CHÉP ở trang Tạo list, ba nút lọc RAW ở trang Lọc file.
-    // Không dùng `btn_copy_list`: bản Trung của nó ("复制") nằm sẵn trong nhãn "过滤并复制" và "复制 (Copy)" của chế độ Lọc &
-    // Sao chép.
+    // Hai trang của nhóm file không dùng chung điều khiển nào: kiểu ngăn cách và hai nút XUẤT .TXT / SAO CHÉP chỉ ở trang
+    // Tạo list; nguồn, danh sách lọc và nút BẮT ĐẦU chỉ ở trang Lọc file.
+    // Không dùng `btn_copy_list`: bản Trung của nó ("复制") nằm sẵn trong nhãn "复制 (Copy)" của trang Lọc file.
     const LIST_ONLY: [&str; 7] = [
         "f1_title",
         "lbl_list_format",
@@ -1253,11 +1251,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
         "opt_list_space",
         "btn_list",
     ];
-    const FILTER_ONLY: [&str; 3] = ["f2_title", "lbl_filter_exts", "btn_sync_folder"];
-    // Phần của chế độ Lọc RAW → Selects (không có ở chế độ Lọc & Sao chép của cùng trang). Không dùng `f2_title`: chữ "Lọc
-    // RAW" của nó nằm sẵn trong nhãn chế độ "Lọc RAW → Selects" của thanh chế độ.
-    const SELECTS_ONLY: [&str; 6] =
-        ["lbl_project_dir", "lbl_custom", "lbl_filter_exts", "btn_sync_folder", "btn_sync_txt", "btn_sync_img"];
+    const FILTER_ONLY: [&str; 3] = ["lbl_tr_source", "lbl_tr_list", "btn_tr_start"];
     let (labels, tips): (&[&str], &[&str]) = match page {
         Page::BuildList => (
             &[
@@ -1274,19 +1268,17 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
             ],
             &[],
         ),
-        // Mặc định là Lọc & Sao chép: thanh chế độ, nguồn, danh sách lọc, kiểu khớp, đuôi file, hành động, trùng tên, nút
-        // BẮT ĐẦU. Chế độ Lọc RAW → Selects (ba nút cũ) có phần kiểm tra riêng ở `check_filter_selects_controls`.
+        // Một luồng duy nhất (Lọc & Sao chép, không có thanh chọn chế độ): nguồn, danh sách lọc, kiểu khớp, đuôi file ("Tất
+        // cả", sáu đuôi RAW, ô nhập đuôi khác), hành động, trùng tên, nút BẮT ĐẦU.
         Page::Filter => (
             &[
-                "lbl_filter_mode",
-                "mode_filter_transfer",
-                "mode_filter_selects",
                 "lbl_tr_source",
                 "lbl_tr_list",
                 "lbl_tr_match",
                 "opt_tr_match_exact",
                 "opt_tr_match_name",
                 "lbl_tr_exts",
+                "chk_tr_all_exts",
                 "lbl_tr_custom_exts",
                 "chk_tr_recursive",
                 "lbl_tr_action",
@@ -1364,7 +1356,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
         assert_has(text, tooltip(lang, key), &format!("{key} ({what})"));
     }
     // Tách tab là tách thật: phần của trang kia không được lọt sang đây (kể cả kiểu ngăn cách và hai nút xuất danh sách,
-    // không có trên trang Lọc file).
+    // không có trên trang Lọc file, và thư mục dự án của Tạo list, trang Lọc file chỉ có thư mục nguồn).
     // Tab Preset (mặc định LR → C1) không có file XMP mẫu, thông số hay Rotation; tab C1 → XMP Mix không có thanh chọn chế độ,
     // ô thư mục nguồn của Preset hay nút CHUYỂN ĐỔI của LR → C1.
     const PRESET_FOREIGN: [&str; 5] =
@@ -1372,8 +1364,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     const MIX_FOREIGN: [&str; 3] = ["lbl_c1x_mode", "lbl_preset_folder", "btn_convert_lr"];
     let foreign: Vec<&str> = match page {
         Page::BuildList => FILTER_ONLY.to_vec(),
-        // Lọc file (chế độ mặc định) không có phần của trang Tạo list lẫn phần của chế độ Lọc RAW → Selects.
-        Page::Filter => LIST_ONLY.into_iter().chain(SELECTS_ONLY).collect(),
+        Page::Filter => LIST_ONLY.into_iter().chain(["lbl_project_dir"]).collect(),
         Page::Preset => PRESET_FOREIGN.to_vec(),
         Page::C1Xmp => MIX_FOREIGN.to_vec(),
         _ => Vec::new(),
@@ -1386,63 +1377,12 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
         assert_has(text, "CapCut", what);
         assert_has(text, "FCP7/Premiere (XML)", what);
     }
-}
-
-/// Chế độ Lọc RAW → Selects của trang Lọc file: thư mục dự án, bộ đuôi file và ba nút lọc; không có phần của chế độ Lọc &
-/// Sao chép.
-fn check_filter_selects_controls(text: &str, lang: Lang, what: &str) {
-    for key in [
-        "lbl_filter_mode",
-        "mode_filter_transfer",
-        "mode_filter_selects",
-        "lbl_project_dir",
-        "lbl_custom",
-        "f2_title",
-        "lbl_filter_exts",
-        "btn_sync_folder",
-        "btn_sync_txt",
-        "btn_sync_img",
-    ] {
-        assert_has(text, tr(lang, key), &format!("{key} ({what})"));
-    }
-    for key in [
-        "lbl_tr_source",
-        "lbl_tr_list",
-        "lbl_tr_match",
-        "lbl_tr_exts",
-        "lbl_tr_action",
-        "lbl_tr_conflict",
-        "btn_tr_start",
-    ] {
-        assert_lacks(text, tr(lang, key), &format!("{key} (phần của chế độ kia, {what})"));
-    }
-}
-
-/// Chế độ thứ hai của trang Lọc file (Lọc RAW → Selects) vẽ đủ ở mọi giao diện và ngôn ngữ, và nhãn "MIỄN PHÍ" vẫn hiện.
-#[test]
-fn filter_selects_mode_renders_in_every_theme_and_language() {
-    let mut count = 0;
-    let mut missing = std::collections::BTreeSet::new();
-    for theme in [Theme::Dark, Theme::Light] {
-        for lang in Lang::ALL {
-            let name = format!("render-selects-{theme:?}-{}", lang.code());
-            let mut h = Harness::new(&name, Setup { lang, theme, ..Setup::default() }, Script::default());
-            h.enter(Scenario::LoggedIn);
-            h.app.page = Page::Filter;
-            h.app.tools.filter.mode = FilterMode::Selects;
-            let text = h.render(3);
-            let what = format!("{theme:?}/{}/Filter/Selects", lang.code());
-            assert_lacks(&text, "Double use of", &format!("cảnh báo trùng Id ({what})"));
-            assert_lacks(&text, "First use of", &format!("cảnh báo trùng Id ({what})"));
-            assert_has(&text, tr(lang, Page::Filter.title_key()), &format!("tiêu đề ({what})"));
-            assert_has(&text, tr(lang, "lbl_free"), &format!("nhãn miễn phí ({what})"));
-            check_filter_selects_controls(&text, lang, &what);
-            missing.extend(missing_glyphs(&h.ctx, &text));
-            count += 1;
+    // Sáu đuôi RAW của hàng "Đuôi file cần quét" hiện đúng chữ đuôi (viết thường), không kèm tên hãng.
+    if page == Page::Filter {
+        for ext in QUICK_EXTS {
+            assert_has(text, ext, &format!("ô đuôi {ext} ({what})"));
         }
     }
-    assert_eq!(count, 2 * 3);
-    assert!(missing.is_empty(), "các ký tự không có glyph trong font đã cài: {missing:?}");
 }
 
 #[test]
