@@ -262,14 +262,14 @@ impl PeaMarkApp {
 
     // ----- Tạo list và Lọc file ---------------------------------------------------------------------------------
 
-    /// Nút XUẤT .TXT (nút TẠO LIST của bản Python, `run_build_list`), ở tab Tạo list: ghi `<tên thư mục>.txt` theo kiểu
-    /// ngăn cách đang chọn. Kết quả ghi vào log của tab đó.
+    /// Nút XUẤT .TXT (nút TẠO LIST của bản Python, `run_build_list`), ở tab Tạo list: ghi `<tên thư mục>.txt` (danh sách
+    /// file) hoặc `<tên thư mục>_tree.txt` (cây thư mục) theo cách xuất đang chọn. Kết quả ghi vào log của tab đó.
     pub(crate) fn click_build_list(&mut self) {
         self.start_list(ListTarget::File);
     }
 
     /// Nút SAO CHÉP, ở tab Tạo list: cùng quy trình với XUẤT .TXT (kiểm tra đầu vào, trừ phí `tools`, log sử dụng) và cùng
-    /// nội dung theo kiểu ngăn cách đang chọn, nhưng chép danh sách vào clipboard thay vì ghi file `.txt`.
+    /// nội dung theo cách xuất đang chọn, nhưng chép vào clipboard thay vì ghi file `.txt`.
     pub(crate) fn click_copy_list(&mut self) {
         self.start_list(ListTarget::Clipboard);
     }
@@ -289,8 +289,13 @@ impl PeaMarkApp {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
             return;
         }
-        let format = self.tools.filter.list_format;
-        let job = BuildJob { dir, exts, format, target, bill: self.billing("tools"), lang };
+        // Dấu phân cách rỗng báo lỗi ở đây, trước khi trừ phí (cây thư mục không có dấu phân cách nên luôn qua).
+        let output = self.tools.filter.list_output();
+        if !output.is_valid() {
+            self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_list_sep_empty"), true);
+            return;
+        }
+        let job = BuildJob { dir, exts, output, target, bill: self.billing("tools"), lang };
         self.tools.filter.busy = true;
         self.tasks.run_tool(ToolId::BuildList, move |svc, out| filter_tool::build_list(svc, out, job));
     }

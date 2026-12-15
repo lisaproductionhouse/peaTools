@@ -11,8 +11,11 @@
 //! (`PeaMarkApp::click_transfer_start`), rồi một việc nền quét -> lọc -> chép/dời có tiến trình (`transfer`). Việc nền
 //! làm hết trong một lượt, không hỏi xác nhận, vì người dùng đã chọn rõ nơi lưu và cách xử lý trùng tên.
 //!
-//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP) tính như nhau. Tab Lọc file
-//! miễn phí và không ghi log sử dụng.
+//! Tab Tạo list xuất theo hai chế độ (`ListMode`): danh sách tên file, nối bằng một dấu phân cách tự điền hoặc xuống dòng
+//! (`ListJoin`), hoặc cây thư mục gồm các file khớp đuôi và những thư mục chứa chúng.
+//!
+//! Chỉ tab Tạo list tính phí và ghi log sử dụng, và cả hai nút của nó (XUẤT .TXT, SAO CHÉP), ở cả hai chế độ, tính như
+//! nhau. Tab Lọc file miễn phí và không ghi log sử dụng.
 
 use std::{
     path::{Path, PathBuf},
@@ -23,7 +26,7 @@ use peamark_core::{
     i18n::{Lang, tr},
     service::Service,
     tools::{
-        filter::{self as core, ListFormat},
+        filter::{self as core, DEFAULT_SEPARATOR, ListFormat, ListOutput},
         pathutil,
         transfer::{
             self as transfer_core, Action, ExtFilter, FilterList, ListError, MatchMode, OnConflict, Outcome,
@@ -196,8 +199,12 @@ pub struct FilterState {
     pub list_dir: String,
     /// Đuôi file của tab Tạo list: những đuôi mà XUẤT .TXT và SAO CHÉP liệt kê.
     pub list_exts: ExtPick,
-    /// Kiểu ngăn cách giữa các tên file trong danh sách của tab Tạo list (mặc định mỗi file một hàng, như Python).
-    pub list_format: ListFormat,
+    /// Tab Tạo list xuất danh sách tên file hay cây thư mục.
+    pub list_mode: ListMode,
+    /// Cách nối các tên file khi `list_mode` là danh sách file: dấu phân cách tự điền hay xuống dòng.
+    pub list_join: ListJoin,
+    /// Dấu phân cách tự điền (mặc định dấu phẩy). Giữ nguyên khi người dùng chuyển sang "Xuống dòng" để quay lại vẫn còn.
+    pub list_separator: String,
     /// Các lựa chọn của tab Lọc file.
     pub transfer: TransferState,
     /// Một việc của một trong hai tab đang chạy: nút của cả hai tab bị khoá.
@@ -216,7 +223,9 @@ impl FilterState {
         FilterState {
             list_dir: dir.to_string(),
             list_exts: ExtPick::default(),
-            list_format: ListFormat::default(),
+            list_mode: ListMode::default(),
+            list_join: ListJoin::default(),
+            list_separator: DEFAULT_SEPARATOR.to_string(),
             transfer: TransferState::default(),
             busy: false,
             log: LogBox::default(),
@@ -224,6 +233,41 @@ impl FilterState {
             progress: None,
         }
     }
+}
+
+impl FilterState {
+    /// Cách xuất tab Tạo list đang chọn, dùng cho cả XUẤT .TXT lẫn SAO CHÉP. Cây thư mục không dùng dấu phân cách; danh
+    /// sách file lấy dấu phân cách tự điền hoặc xuống dòng tuỳ `list_join`. Chưa chắc dùng được: dấu phân cách rỗng không
+    /// hợp lệ (`ListOutput::is_valid`), nơi gọi phải kiểm tra trước khi trừ phí.
+    pub fn list_output(&self) -> ListOutput {
+        match self.list_mode {
+            ListMode::Tree => ListOutput::Tree,
+            ListMode::Files => ListOutput::Names(match self.list_join {
+                ListJoin::Separator => ListFormat::Separator(self.list_separator.clone()),
+                ListJoin::Newline => ListFormat::Newline,
+            }),
+        }
+    }
+}
+
+/// Chế độ xuất của tab Tạo list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListMode {
+    /// Danh sách tên các file nằm thẳng trong thư mục dự án.
+    #[default]
+    Files,
+    /// Cây thư mục của thư mục dự án, cả thư mục con.
+    Tree,
+}
+
+/// Cách nối các tên file trong danh sách (chỉ dùng ở chế độ `ListMode::Files`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListJoin {
+    /// Dấu phân cách tự điền (`FilterState::list_separator`), cả danh sách trên một hàng.
+    #[default]
+    Separator,
+    /// Mỗi tên một hàng.
+    Newline,
 }
 
 pub enum Event {
@@ -250,20 +294,21 @@ pub enum ListTarget {
 pub struct BuildJob {
     pub dir: PathBuf,
     pub exts: Vec<String>,
-    /// Kiểu ngăn cách đang chọn (`FilterState::list_format`), dùng cho cả file lẫn clipboard.
-    pub format: ListFormat,
+    /// Cách xuất đang chọn (`FilterState::list_output`), dùng cho cả file lẫn clipboard.
+    pub output: ListOutput,
     pub target: ListTarget,
     pub bill: Billing,
     pub lang: Lang,
 }
 
-/// Trừ phí rồi xuất danh sách: ghi `<tên thư mục>.txt` (XUẤT .TXT) hoặc chép vào clipboard (SAO CHÉP), theo `job.target`.
+/// Trừ phí rồi xuất danh sách hoặc cây thư mục: ghi `<tên thư mục>.txt` / `<tên thư mục>_tree.txt` (XUẤT .TXT) hoặc chép
+/// vào clipboard (SAO CHÉP), theo `job.target`.
 ///
-/// Hai nút đi cùng một quy trình (kiểm tra đầu vào ở `click_*`, trừ phí `tools`, quét thư mục, log sử dụng "Build
-/// List") và cùng một nội dung (`ListFormat::join`); chỉ khác nơi nhận danh sách. Giống bản Python: tính phí ngay cả khi
-/// không có file nào khớp, và chỉ ghi log sử dụng khi xuất được danh sách.
+/// Hai nút, và cả hai chế độ, đi cùng một quy trình (kiểm tra đầu vào ở `click_*`, trừ phí `tools`, quét thư mục, log sử
+/// dụng "Build List") và cùng một nội dung (`core::list_content`); chỉ khác nơi nhận. Giống bản Python: tính phí ngay cả
+/// khi không có file nào khớp, và chỉ ghi log sử dụng khi xuất được nội dung.
 pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
-    let BuildJob { dir, exts, format, target, bill, lang } = job;
+    let BuildJob { dir, exts, output, target, bill, lang } = job;
     let tool = ToolId::BuildList;
     let Some(amounts) = bill.charge(svc, out) else {
         out.idle(tool);
@@ -271,16 +316,18 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
     };
     // `Ok(Some(dòng báo thành công))`, `Ok(None)` khi không có file nào khớp, `Err(dòng báo lỗi)`.
     let result: Result<Option<String>, String> = match target {
-        ListTarget::File => match core::build_list(&dir, &exts, format) {
+        ListTarget::File => match core::build_list(&dir, &exts, &output) {
             Ok(path) => Ok(path.map(|path| fill(tr(lang, "msg_list_created"), &[("path", &path.to_string_lossy())]))),
             Err(e) => Err(fill(tr(lang, "msg_write_error"), &[("e", &e.to_string())])),
         },
-        ListTarget::Clipboard => match core::list_names(&dir, &exts) {
-            Ok(names) if names.is_empty() => Ok(None),
-            Ok(names) => {
+        ListTarget::Clipboard => match core::list_content(&dir, &exts, &output) {
+            Ok(None) => Ok(None),
+            Ok(Some(listing)) => {
+                let done = if output == ListOutput::Tree { "msg_tree_copied" } else { "msg_list_copied" };
+                let done = fill(tr(lang, done), &[("n", &listing.files.to_string())]);
                 // Clipboard thuộc luồng giao diện: gửi chữ về đó rồi mới báo thành công.
-                out.send(ToolEvent::Filter(Event::CopyList(format.join(&names))));
-                Ok(Some(fill(tr(lang, "msg_list_copied"), &[("n", &names.len().to_string())])))
+                out.send(ToolEvent::Filter(Event::CopyList(listing.text)));
+                Ok(Some(done))
             }
             Err(e) => Err(fill(tr(lang, "msg_project_error"), &[("e", &e.to_string())])),
         },

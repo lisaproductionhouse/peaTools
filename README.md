@@ -61,7 +61,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 1 | Khung ứng dụng, đăng nhập/đăng xuất, đồng bộ 60 giây, khoá cập nhật, banner, Sáng/Tối, VI/EN/CN, khay hệ thống | xong |
 | 2 | Tab Dung lượng, Dọn dẹp, Lọc file (kèm trừ phí/ghi log sử dụng đúng luồng PHP) | xong |
 | 2c | Tách "Tạo list" khỏi "Lọc file" thành tab riêng (nằm ngay trên Lọc file), mỗi tab có bộ đuôi file và log riêng, và đưa NLE Convert lên đầu thanh bên | xong |
-| 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra danh sách xuất ra nạp lại được cả 4 kiểu (nay là danh sách lọc của tab Lọc file) | xong |
+| 2d | Tab Tạo list: chọn kiểu ngăn cách giữa các tên file (4 kiểu, mặc định mỗi file một hàng; từ 2l gộp lại còn 2 kiểu), nút TẠO LIST đổi tên thành XUẤT .TXT và thêm nút SAO CHÉP (chép danh sách vào clipboard); kiểm tra danh sách xuất ra nạp lại được làm danh sách lọc của tab Lọc file | xong |
 | 2e | Tab Lọc file, nút THEO TXT: hiện hộp chọn file `.txt` ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong, nút đã gỡ ở 2k |
 | 2f | NLE Convert: timecode/fps đọc thẳng từ metadata `NonRealTimeMeta` nhúng trong file video khi không có sidecar (theo `ToolsPage.tsx`), bỏ `ffprobe` và KLV; ghi nhận SAO CHÉP vẫn tính phí | xong |
 | 2g | Tab Lọc file, nút THEO THƯ MỤC: hiện hộp chọn thư mục ảnh khách ngay khi bấm nút (trước khi tạo `Selects` và quét RAW); huỷ thì không làm gì | xong, nút đã gỡ ở 2k |
@@ -69,6 +69,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2i | NLE Convert (CapCut → FCP7): log từng clip video (timecode, fps, nguồn đọc được hoặc lý do phải dùng mặc định); đối chiếu bộ đọc metadata nhúng với một clip Sony A7C thật (có và không có sidecar) | xong |
 | 2j | Tab Lọc file có thêm chế độ **Lọc & Sao chép** (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, `tools/transfer`): thư mục nguồn, danh sách lọc tuỳ chọn (file `.txt` hoặc thư mục), kiểu khớp (100% cả tên lẫn đuôi / chỉ trùng tên), chọn đuôi file cần quét cùng ô đuôi khác, Sao chép hoặc Di chuyển, xử lý trùng tên (Ghi đè / Bỏ qua / Đổi tên giữ cả hai), kéo-thả thư mục và `.txt` vào cửa sổ. Khác màn gốc: không có ô thư mục đích, hộp chọn thư mục lưu chỉ hiện khi bấm BẮT ĐẦU | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2k | Gỡ hẳn chế độ cũ **Lọc RAW → Selects** (ba nút THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT, thanh chọn chế độ, hộp xác nhận, báo cáo `Danh_sach_kiem_tra_lai.txt` và toàn bộ phần xử lý của chúng): nó chỉ là tập con của Lọc & Sao chép nên tab Lọc file chỉ còn **một luồng duy nhất**. Hàng "Đuôi file cần quét" đổi thành: ô **Tất cả** (không phân biệt đuôi, quét mọi file, chỉ điều kiện lọc quyết định) ngay trước `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, rồi ô **Đuôi khác** (gợi ý `jpg, png, mp4`; đuôi `.rw2` của Panasonic và các đuôi hãng khác gõ vào đây). Ô "Gồm cả thư mục con" chuyển xuống dưới ô thư mục nguồn | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2l | Tab Tạo list: (1) gộp 4 kiểu định dạng danh sách cũ (mỗi file một hàng, dấu phẩy, dấu chấm phẩy, khoảng trắng) thành **2 kiểu**: **Dấu phân cách** (mặc định; ô nhập đi liền cho gõ ký tự hay chuỗi bất kỳ, mặc định dấu phẩy `,` không kèm khoảng trắng, ô trống bị từ chối trước khi trừ phí) và **Xuống dòng**; (2) thêm chế độ **Cây thư mục** bên cạnh **Danh sách file**: vẽ cây các file khớp đuôi (cả thư mục con, kiểu lệnh `tree`) ra `<tên thư mục>_tree.txt` hoặc chép vào clipboard, tính phí và ghi log y hệt danh sách file | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
 | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
@@ -98,22 +99,44 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): liệt kê tên các file trong thư mục dự án của tab Tạo list theo các đuôi file đã tick
-  ở tab đó, rồi **XUẤT .TXT** (ghi `<tên thư mục>.txt`, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào clipboard, không ghi
-  file). Hai nút dùng chung một **kiểu ngăn cách** giữa các tên file, chọn ở danh sách ngay trên hai nút, mặc định "Mỗi
-  file 1 hàng": (1) mỗi file một hàng (xuống dòng), (2) cách nhau bởi dấu phẩy (`, `), (3) cách nhau bởi dấu chấm phẩy
-  (`; `), (4) một hàng, cách nhau bởi khoảng trắng (` `). Không có dấu ngăn cách thừa ở cuối; nội dung chép vào clipboard
-  giống hệt nội dung file xuất ra. Hai nút này là hai nút duy nhất của hai tab file tính phí (`tools`) và ghi log sử dụng
-  ("Build List", `details` là đúng bộ đuôi của tab này): **SAO CHÉP tính phí và ghi log y hệt XUẤT .TXT** (chủ dự án đã chốt: "sao chép vẫn tính"), kể cả việc tính
-  phí ngay cả khi không có file nào khớp (như bản Python, lúc đó không chép gì và không ghi log sử dụng). Kiểu ngăn cách
-  chỉ nhớ trong lúc app chạy (như các ô tick đuôi file), mở lại là về "Mỗi file 1 hàng".
-- **Tạo list → danh sách lọc** (tab Lọc file): danh sách ở cả bốn kiểu ngăn cách nạp lại được làm danh sách lọc và ra
-  cùng một kết quả, không phải sửa bộ đọc: xuống dòng, dấu phẩy, dấu chấm phẩy đều là chỗ ngắt; kiểu "một hàng, cách nhau
-  bởi khoảng trắng" đọc được nhờ luật "tên có khoảng trắng giữ nguyên, chỉ tách theo khoảng trắng khi cả tên chẳng khớp file
-  nào" (mục "Lọc file" bên dưới). Có test tự động cho cả bốn kiểu, qua XUẤT .TXT lẫn qua SAO CHÉP rồi dán vào file `.txt`.
-- **SAO CHÉP vào clipboard**: bấm rồi dán (Ctrl+V) vào Notepad hay Excel. Trên Windows, kiểu "Mỗi file 1 hàng" dán ra từng
-  hàng (xuống dòng `\r\n`, giống file xuất ra); ba kiểu còn lại dán ra đúng một hàng. Phần chuyển lệnh chép sang clipboard
-  của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
+- **Tạo list** (tab riêng, trên Lọc file): liệt kê các file trong thư mục dự án của tab Tạo list theo các đuôi file đã tick
+  ở tab đó, rồi **XUẤT .TXT** (ghi file `.txt` vào thư mục dự án, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào
+  clipboard, không ghi file). Hai nút dùng chung một **cách xuất**, chọn ở hai hàng ngay trên hai nút:
+  - Hàng **Kiểu xuất**: **Danh sách file** (mặc định) hoặc **Cây thư mục**.
+  - Hàng **Định dạng danh sách** (chỉ dùng cho Danh sách file, nên ở chế độ Cây thư mục cả hàng bị làm mờ): **Dấu phân
+    cách** (mặc định) hoặc **Xuống dòng**. Bốn kiểu cũ (mỗi file một hàng, dấu phẩy, dấu chấm phẩy, khoảng trắng) đã gộp
+    thành hai kiểu này. "Dấu phân cách" có một ô nhập đi liền: gõ ký tự hay chuỗi bất kỳ để đặt giữa hai tên file (mặc
+    định dấu phẩy `,` không kèm khoảng trắng; muốn dấu chấm phẩy thì gõ `;`, muốn khoảng trắng thì gõ một dấu cách, muốn
+    `, ` thì gõ cả dấu cách), cả danh sách nằm trên một hàng và không có dấu phân cách thừa ở đầu hay cuối. "Xuống dòng"
+    là mỗi file một hàng (như bản Python; `\r\n` trên Windows). Ô nhập **không được để trống** (các tên sẽ dính vào nhau):
+    bấm nút khi ô trống thì log báo "Chưa nhập dấu phân cách!" và dừng trước khi trừ phí. Khi chọn "Xuống dòng" ô nhập mờ
+    đi nhưng chữ đã gõ vẫn được giữ để quay lại.
+  - **Danh sách file** chỉ gồm các mục nằm thẳng trong thư mục dự án (như bản Python, không đi vào thư mục con) và được
+    ghi vào `<tên thư mục>.txt`.
+  - **Cây thư mục** vẽ cấu trúc kiểu lệnh `tree` (`├── `, `└── `, `│   `), dòng đầu là tên thư mục, và **đi vào cả thư
+    mục con**: chỉ có các file khớp đuôi đã chọn và những thư mục dẫn tới chúng (thư mục không có file khớp nào, kể cả thư
+    mục rỗng, không xuất hiện); thư mục đứng trước file, mỗi nhóm xếp theo chữ cái không phân biệt hoa thường. Không đi
+    vào symlink hay junction trỏ tới thư mục (tránh vòng lặp); thư mục con không đọc được thì bỏ qua. Ghi vào
+    `<tên thư mục>_tree.txt` (không đè lên `<tên thư mục>.txt`), không dùng dấu phân cách. Số file ở dòng báo của SAO CHÉP
+    là số file của cả cây (kể cả file ở thư mục con).
+
+  Nội dung chép vào clipboard giống hệt nội dung file xuất ra. Hai nút này là hai nút duy nhất của hai tab file tính phí
+  (`tools`) và ghi log sử dụng ("Build List", `details` là đúng bộ đuôi của tab này), ở cả hai chế độ: **SAO CHÉP tính phí
+  và ghi log y hệt XUẤT .TXT** (chủ dự án đã chốt: "sao chép vẫn tính"), kể cả việc tính phí ngay cả khi không có file nào
+  khớp (như bản Python, lúc đó không chép gì, không ghi file và không ghi log sử dụng). Cách xuất chỉ nhớ trong lúc app
+  chạy (như các ô tick đuôi file), mở lại là về "Danh sách file" + "Dấu phân cách" + `,`. File `.txt` ghi UTF-8 không BOM:
+  Notepad của Windows 10 (1903 trở lên) và Windows 11 đọc đúng; Notepad quá cũ có thể hiện ký tự lạ ở các nét khung của cây.
+- **Tạo list → danh sách lọc** (tab Lọc file): danh sách ở chế độ **Xuống dòng**, hoặc **Dấu phân cách** là dấu phẩy, dấu
+  chấm phẩy hay khoảng trắng (kể cả có thêm khoảng trắng sau dấu như `, ` hay `; `), nạp lại được làm danh sách lọc và ra
+  cùng một kết quả, không phải sửa bộ đọc: xuống dòng, dấu phẩy, dấu chấm phẩy đều là chỗ ngắt; danh sách một hàng cách
+  nhau bởi khoảng trắng đọc được nhờ luật "tên có khoảng trắng giữ nguyên, chỉ tách theo khoảng trắng khi cả tên chẳng khớp
+  file nào" (mục "Lọc file" bên dưới). **Giới hạn:** bộ đọc không tách được các dấu phân cách khác (`|`, `-`...; riêng `/` và
+  `\` còn bị coi là đường dẫn), nên danh sách kiểu đó chỉ để đọc hay dán đi nơi khác, không nạp lại làm danh sách lọc được
+  (tooltip của ô nhập có nhắc); cây thư mục cũng không dùng làm danh sách lọc. Có test tự động cho năm kiểu nạp lại được
+  (`,` `, ` `;` khoảng trắng và xuống dòng), qua XUẤT .TXT lẫn qua SAO CHÉP rồi dán vào file `.txt`.
+- **SAO CHÉP vào clipboard**: bấm rồi dán (Ctrl+V) vào Notepad hay Excel. Trên Windows, "Xuống dòng" và Cây thư mục dán ra
+  từng hàng (xuống dòng `\r\n`, giống file xuất ra); "Dấu phân cách" dán ra đúng một hàng. Phần chuyển lệnh chép sang
+  clipboard của hệ điều hành chỉ chạy được trên Windows nên chưa thử thật: test tự động kiểm tra app đã ra lệnh chép đúng chữ.
 - **Lọc file** (một luồng duy nhất, không có thanh chọn chế độ): chọn thư mục nguồn → (tuỳ chọn) danh sách lọc → chọn đuôi
   file cần quét → Sao chép/Di chuyển và cách xử lý trùng tên → **▶ BẮT ĐẦU**. Không có ô thư mục
   đích: bấm BẮT ĐẦU thì app kiểm tra đầu vào trước (đã đăng nhập, thư mục nguồn có thật, có ít nhất một đuôi file, danh sách
@@ -166,7 +189,8 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
   (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô
-  log (sau khi bấm XUẤT .TXT hay SAO CHÉP) và dòng "Đang xử lý…" vẫn nằm trong tầm nhìn, không phải cuộn trang.
+  log (sau khi bấm XUẤT .TXT hay SAO CHÉP) và dòng "Đang xử lý…" vẫn nằm trong tầm nhìn, không phải cuộn trang, ở cả chế
+  độ Danh sách file lẫn Cây thư mục.
 
 ## Việc cần kiểm tra bằng tay trên Windows (biểu tượng và tên, Bước 2b)
 

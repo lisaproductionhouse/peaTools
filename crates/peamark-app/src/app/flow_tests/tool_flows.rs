@@ -13,17 +13,20 @@ use peamark_core::{
     tools::{
         clean::CleanMode,
         convert::{self as convert_core, BatchItem, C1Checks, C1Mode, C1OffsetText, C1Offsets, PresetMode},
-        filter::ListFormat,
+        filter::{ListFormat, ListOutput, newline},
         nle::{self as nle_core, NleApp},
         pytext,
         transfer::{MatchMode, QUICK_EXTS},
     },
 };
 
-use super::*;
+use super::{
+    transfer_flows::{find_text, render_at_size},
+    *,
+};
 use crate::tools::{
     LogBox, LogKind, fill,
-    filter::{ExtPick, FilterState},
+    filter::{ExtPick, FilterState, ListJoin, ListMode},
     nle::Unsaved as NleUnsaved,
 };
 
@@ -597,9 +600,8 @@ fn build_list_writes_the_txt_charges_and_logs_the_extensions() {
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
 
     let out = shoot.client().join("client.txt");
-    let mut lines: Vec<String> = fs::read_to_string(&out).unwrap().lines().map(str::to_string).collect();
-    lines.sort();
-    assert_eq!(lines, ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"]);
+    assert_eq!(default_list_names(&out), CLIENT_JPGS, "chưa đổi gì thì các tên cách nhau bởi dấu phẩy");
+    assert!(!fs::read_to_string(&out).unwrap().contains('\n'), "cả danh sách nằm trên một hàng");
     assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]));
     assert!(a_log_is_empty(&h), "kết quả Tạo list không được ghi vào log của tab Lọc file");
     assert_eq!(h.app.session.account().gold, 11);
@@ -802,10 +804,7 @@ fn build_list_reads_only_its_own_folder_whatever_the_filter_tab_holds() {
     h.app.tools.filter.list_dir = dir_text(&shoot.client());
     h.app.click_build_list();
     wait_for_list_job(&mut h, 1);
-    let mut lines: Vec<String> =
-        fs::read_to_string(shoot.client().join("client.txt")).unwrap().lines().map(str::to_string).collect();
-    lines.sort();
-    assert_eq!(lines, CLIENT_JPGS);
+    assert_eq!(default_list_names(&shoot.client().join("client.txt")), CLIENT_JPGS);
     assert_eq!(h.app.tools.filter.list_log.text(), created);
     assert!(a_log_is_empty(&h), "tab Lọc file không có dấu vết nào của việc Tạo list");
 
@@ -888,10 +887,7 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
     h.app.click_build_list();
     h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
-    let mut lines: Vec<String> =
-        fs::read_to_string(shoot.client().join("client.txt")).unwrap().lines().map(str::to_string).collect();
-    lines.sort();
-    assert_eq!(lines, ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"]);
+    assert_eq!(default_list_names(&shoot.client().join("client.txt")), CLIENT_JPGS);
     assert_eq!(field(&h.server.requests_to("/log_usage.php")[0], "details"), r#"{"extensions": [".JPG"]}"#);
 
     // Đổi bộ của chính tab Tạo list (`.ARW` + `.XMP` tay) thì danh sách đổi theo, còn bộ của tab Lọc file không bị đụng.
@@ -902,10 +898,10 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
     h.app.click_build_list();
     h.pump_until_requests("log_usage lần hai", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == 2);
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
-    let mut lines: Vec<String> =
-        fs::read_to_string(shoot.proj().join("proj.txt")).unwrap().lines().map(str::to_string).collect();
-    lines.sort();
-    assert_eq!(lines, ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"]);
+    assert_eq!(
+        default_list_names(&shoot.proj().join("proj.txt")),
+        ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"]
+    );
     assert_eq!(field(&h.server.requests_to("/log_usage.php")[1], "details"), r#"{"extensions": [".ARW", ".XMP"]}"#);
     assert_eq!(h.app.tools.filter.transfer, filter_before);
     assert!(a_log_is_empty(&h), "tab Lọc file không có dấu vết nào của việc Tạo list");
@@ -947,17 +943,66 @@ fn only_the_tab_with_an_empty_extension_set_complains() {
     );
 }
 
-// ----- Tạo list: kiểu ngăn cách, XUẤT .TXT và SAO CHÉP -----------------------------------------------------------
+// ----- Tạo list: dấu phân cách, cây thư mục, XUẤT .TXT và SAO CHÉP ---------------------------------------------------
 
 /// Ba ảnh khách trong thư mục `client` của `shoot`, theo thứ tự chữ cái.
 const CLIENT_JPGS: [&str; 3] = ["IMG_0001.JPG", "IMG_0003.JPG", "IMG_0009.JPG"];
 
-/// Tên file trong nội dung một danh sách: tách theo đúng dấu ngăn cách của `format` rồi sắp xếp (thứ tự của `read_dir`
-/// tuỳ hệ điều hành). Dấu ngăn cách thừa ở đầu hay cuối cho ra phần tử rỗng nên test bắt được.
-fn list_entries(content: &str, format: ListFormat) -> Vec<String> {
+/// Tên file trong nội dung một danh sách: tách theo đúng dấu phân cách của `format` rồi sắp xếp (thứ tự của `read_dir`
+/// tuỳ hệ điều hành). Dấu phân cách thừa ở đầu hay cuối cho ra phần tử rỗng nên test bắt được.
+fn list_entries(content: &str, format: &ListFormat) -> Vec<String> {
     let mut names: Vec<String> = content.split(format.separator()).map(str::to_string).collect();
     names.sort();
     names
+}
+
+/// Tên file trong file `.txt` mà XUẤT .TXT đã ghi khi chưa ai đổi cách xuất: các tên cách nhau bởi dấu phẩy.
+fn default_list_names(path: &Path) -> Vec<String> {
+    list_entries(&fs::read_to_string(path).unwrap(), &ListFormat::default())
+}
+
+/// Các cách nối tên file để vòng lặp thử: mặc định (dấu phẩy), dấu phân cách tự điền (có khoảng trắng, nhiều ký tự, không
+/// phải ASCII) và xuống dòng.
+fn list_formats() -> [ListFormat; 6] {
+    [
+        ListFormat::default(),
+        ListFormat::Separator("; ".into()),
+        ListFormat::Separator(" ".into()),
+        ListFormat::Separator(" | ".into()),
+        ListFormat::Separator("、".into()),
+        ListFormat::Newline,
+    ]
+}
+
+/// Chọn `format` ở tab Tạo list như người dùng chọn: chế độ danh sách file, kiểu nối và chữ trong ô dấu phân cách.
+fn choose_format(h: &mut Harness, format: &ListFormat) {
+    let st = &mut h.app.tools.filter;
+    st.list_mode = ListMode::Files;
+    match format {
+        ListFormat::Separator(text) => {
+            st.list_join = ListJoin::Separator;
+            st.list_separator = text.clone();
+        }
+        ListFormat::Newline => st.list_join = ListJoin::Newline,
+    }
+}
+
+/// Thư mục `Album` nhiều tầng cho test cây thư mục: `c.JPG` ở gốc; `2024` có `b.JPG`, `notes.txt` và thư mục con `Day_1`
+/// (một `a.JPG`); `Raw` chỉ có `.ARW`; `Empty` rỗng.
+fn album(shoot: &Shoot) -> PathBuf {
+    let album = shoot.root.path().join("Album");
+    for name in ["c.JPG", "2024/b.JPG", "2024/notes.txt", "2024/Day_1/a.JPG", "Raw/x.ARW"] {
+        let path = album.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, name);
+    }
+    fs::create_dir_all(album.join("Empty")).unwrap();
+    album
+}
+
+/// Cây của `album` với đuôi `.JPG`: thư mục đứng trước file, `Raw` và `Empty` (không có `.JPG` nào bên trong) không có mặt.
+fn album_tree() -> String {
+    ["Album", "├── 2024", "│   ├── Day_1", "│   │   └── a.JPG", "│   └── b.JPG", "└── c.JPG"].join(newline())
 }
 
 /// Chờ việc nền của Tạo list xong hẳn: server đã nhận đủ `usages` log sử dụng (tính từ đầu test) và các nút đã mở lại.
@@ -978,31 +1023,87 @@ fn copy_list_and_wait(h: &mut Harness, usages: usize) {
     wait_for_list_job(h, usages);
 }
 
-/// Mặc định mỗi file một hàng (như bản Python); XUẤT .TXT ghi `<tên thư mục>.txt` đúng kiểu ngăn cách đang chọn và không
-/// để dấu ngăn cách thừa ở cuối.
+/// Gõ `typed` vào ô đang giữ bàn phím: một khung hình có sự kiện chữ, như người dùng gõ thật.
+fn type_text(h: &mut Harness, typed: &str) {
+    let mut input = raw();
+    input.events = vec![egui::Event::Text(typed.to_string())];
+    h.frame_with(input).drop_without_applying_deltas();
+    h.render(1);
+}
+
+/// Mỗi lần xuất (XUẤT .TXT hay SAO CHÉP, danh sách file hay cây thư mục) đi cùng một vòng với server: trừ phí `tools` rồi
+/// ghi log sử dụng "Build List" kèm bộ đuôi file; `jobs` lần liên tiếp.
+fn assert_list_billing(h: &Harness, jobs: usize) {
+    let billing: Vec<String> = paths(&h.server.requests())
+        .into_iter()
+        .filter(|p| p.ends_with("/deduct_balance.php") || p.ends_with("/log_usage.php"))
+        .collect();
+    let expected: Vec<&str> = (0..jobs).flat_map(|_| ["POST /deduct_balance.php", "POST /log_usage.php"]).collect();
+    assert_eq!(billing, expected);
+    for deduct in h.server.requests_to("/deduct_balance.php") {
+        assert_eq!(field(&deduct, "tool_key"), "tools");
+    }
+    for usage in h.server.requests_to("/log_usage.php") {
+        assert_eq!(field(&usage, "tool_name"), "Build List");
+        assert_eq!(field(&usage, "details"), r#"{"extensions": [".JPG"]}"#);
+        assert_eq!(field(&usage, "gold_deducted"), "1");
+        assert_eq!(field(&usage, "coin_deducted"), "0");
+    }
+}
+
+/// Tab Tạo list mở ra ở chế độ danh sách file, các tên cách nhau bởi dấu phẩy (ô dấu phân cách ghi sẵn ","). `list_output`
+/// đưa đúng cách xuất đang chọn cho XUẤT .TXT và SAO CHÉP: dấu phân cách dùng đúng như gõ, "Xuống dòng" bỏ qua ô nhập,
+/// cây thư mục không dùng dấu phân cách; ô trống chỉ không hợp lệ khi thật sự dùng tới.
+#[test]
+fn the_create_list_tab_starts_as_a_comma_separated_file_list() {
+    let mut st = FilterState::new("");
+    assert_eq!((st.list_mode, st.list_join, st.list_separator.as_str()), (ListMode::Files, ListJoin::Separator, ","));
+    assert_eq!(st.list_output(), ListOutput::Names(ListFormat::Separator(",".into())));
+    assert_eq!(ListFormat::default(), ListFormat::Separator(",".into()), "dấu phẩy, không kèm khoảng trắng");
+
+    st.list_separator = " | ".into();
+    assert_eq!(st.list_output(), ListOutput::Names(ListFormat::Separator(" | ".into())), "dùng đúng như gõ");
+    st.list_join = ListJoin::Newline;
+    assert_eq!(st.list_output(), ListOutput::Names(ListFormat::Newline));
+    assert_eq!(st.list_separator, " | ", "chữ trong ô được giữ để quay lại");
+
+    st.list_mode = ListMode::Tree;
+    assert_eq!(st.list_output(), ListOutput::Tree);
+    st.list_join = ListJoin::Separator;
+    assert_eq!(st.list_output(), ListOutput::Tree, "cây thư mục không dùng dấu phân cách");
+
+    st.list_mode = ListMode::Files;
+    st.list_separator.clear();
+    assert!(!st.list_output().is_valid(), "dấu phân cách trống không dùng được");
+    st.list_separator = " ".into();
+    assert!(st.list_output().is_valid(), "một dấu cách là dấu phân cách hợp lệ");
+}
+
+/// Mặc định các tên cách nhau bởi dấu phẩy; XUẤT .TXT ghi `<tên thư mục>.txt` đúng dấu phân cách đang chọn (kể cả dấu tự
+/// điền nhiều ký tự, có khoảng trắng hay không phải ASCII) và không để dấu phân cách thừa ở cuối.
 #[test]
 fn export_txt_writes_the_list_with_the_chosen_separator() {
     let mut h = logged_in("list_format_export", json!({"tools": 1}));
     let shoot = shoot();
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
     h.app.tools.filter.list_dir = dir_text(&shoot.client());
-    assert_eq!(h.app.tools.filter.list_format, ListFormat::Lines, "mặc định là mỗi file một hàng");
+    assert_eq!(h.app.tools.filter.list_output(), ListOutput::default(), "mặc định: dấu phẩy");
 
     let out = shoot.client().join("client.txt");
-    for (i, format) in ListFormat::ALL.into_iter().enumerate() {
-        h.app.tools.filter.list_format = format;
+    for (i, format) in list_formats().iter().enumerate() {
+        choose_format(&mut h, format);
         export_list_and_wait(&mut h, i + 1);
 
         let content = fs::read_to_string(&out).unwrap();
         assert_eq!(list_entries(&content, format), CLIENT_JPGS, "{format:?}: {content:?}");
-        assert_eq!(content.matches(format.separator()).count(), 2, "{format:?}: dấu ngăn cách thừa trong {content:?}");
+        assert_eq!(content.matches(format.separator()).count(), 2, "{format:?}: dấu phân cách thừa trong {content:?}");
         let created = fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]);
         assert_eq!(h.app.tools.filter.list_log.text(), created, "{format:?}");
     }
     assert!(h.copied.is_empty(), "XUẤT .TXT không đụng tới clipboard");
 }
 
-/// SAO CHÉP chép vào clipboard đúng nội dung mà XUẤT .TXT sẽ ghi ở cùng kiểu ngăn cách, và không ghi file `.txt`.
+/// SAO CHÉP chép vào clipboard đúng nội dung mà XUẤT .TXT sẽ ghi ở cùng cách nối, và không ghi file `.txt`.
 #[test]
 fn copy_puts_the_list_on_the_clipboard_in_the_chosen_format_without_writing_a_file() {
     let mut h = logged_in("list_format_copy", json!({"tools": 1}));
@@ -1010,19 +1111,150 @@ fn copy_puts_the_list_on_the_clipboard_in_the_chosen_format_without_writing_a_fi
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
     h.app.tools.filter.list_dir = dir_text(&shoot.client());
 
-    for (i, format) in ListFormat::ALL.into_iter().enumerate() {
-        h.app.tools.filter.list_format = format;
+    for (i, format) in list_formats().iter().enumerate() {
+        choose_format(&mut h, format);
         copy_list_and_wait(&mut h, i + 1);
 
         assert_eq!(h.copied.len(), i + 1, "mỗi lần bấm SAO CHÉP chép đúng một lần ({format:?})");
         let pasted = h.copied.last().unwrap();
         assert_eq!(list_entries(pasted, format), CLIENT_JPGS, "{format:?}: {pasted:?}");
-        assert_eq!(pasted.matches(format.separator()).count(), 2, "{format:?}: dấu ngăn cách thừa trong {pasted:?}");
+        assert_eq!(pasted.matches(format.separator()).count(), 2, "{format:?}: dấu phân cách thừa trong {pasted:?}");
         assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_list_copied"), &[("n", "3")]), "{format:?}");
         assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Success);
     }
     assert!(!shoot.client().join("client.txt").exists(), "SAO CHÉP không xuất file .txt");
     assert!(a_log_is_empty(&h), "kết quả của Tạo list không được ghi vào log của tab Lọc file");
+}
+
+/// Dấu phân cách trống ghép các tên vào nhau nên cả hai nút báo lỗi ở log của tab Tạo list và dừng trước khi trừ phí (không
+/// ghi file, không chép). Chỉ khi thật sự dùng tới: "Xuống dòng" và cây thư mục không cần dấu phân cách nên chạy bình thường.
+#[test]
+fn an_empty_separator_is_rejected_before_charging_but_only_where_it_is_used() {
+    let mut h = logged_in("list_empty_separator", json!({"tools": 1}));
+    let shoot = shoot();
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&shoot.client());
+    h.app.tools.filter.list_separator.clear();
+
+    for click in [PeaMarkApp::click_build_list, PeaMarkApp::click_copy_list] {
+        h.app.tools.filter.list_log.clear();
+        click(&mut h.app);
+        assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_sep_empty"));
+        assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Error);
+        assert!(!h.app.tools.filter.busy);
+    }
+    h.settle(100);
+    assert!(h.server.requests_to("/deduct_balance.php").is_empty(), "lỗi đầu vào: chưa trừ phí");
+    assert!(h.copied.is_empty());
+    assert!(!shoot.client().join("client.txt").exists());
+    assert!(a_log_is_empty(&h), "lỗi của Tạo list chỉ hiện ở tab Tạo list");
+
+    // Ô vẫn trống nhưng chọn "Xuống dòng": không dùng tới dấu phân cách nên chạy được.
+    h.app.tools.filter.list_join = ListJoin::Newline;
+    export_list_and_wait(&mut h, 1);
+    let content = fs::read_to_string(shoot.client().join("client.txt")).unwrap();
+    assert_eq!(list_entries(&content, &ListFormat::Newline), CLIENT_JPGS);
+
+    // Cây thư mục cũng vậy, kể cả khi đang chọn kiểu "Dấu phân cách".
+    h.app.tools.filter.list_join = ListJoin::Separator;
+    h.app.tools.filter.list_mode = ListMode::Tree;
+    copy_list_and_wait(&mut h, 2);
+    let tree = ["client", "├── IMG_0001.JPG", "├── IMG_0003.JPG", "└── IMG_0009.JPG"].join(newline());
+    assert_eq!(h.copied, [tree]);
+}
+
+/// Chế độ cây thư mục: XUẤT .TXT ghi `<tên thư mục>_tree.txt` (không đụng tới `<tên thư mục>.txt` của danh sách file) với đúng
+/// cây của các file khớp đuôi, cả ở thư mục con, thư mục đứng trước file; thư mục không có file khớp không có mặt.
+#[test]
+fn export_txt_writes_the_folder_tree_to_its_own_file() {
+    let mut h = logged_in("list_tree_export", json!({"tools": 1}));
+    let shoot = shoot();
+    let album = album(&shoot);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&album);
+    h.app.tools.filter.list_mode = ListMode::Tree;
+
+    export_list_and_wait(&mut h, 1);
+    let tree_file = album.join("Album_tree.txt");
+    assert_eq!(fs::read_to_string(&tree_file).unwrap(), album_tree());
+    assert!(!album.join("Album.txt").exists(), "cây thư mục không ghi vào file danh sách");
+    let created = fill(text("msg_list_created"), &[("path", &tree_file.to_string_lossy())]);
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+    assert!(h.copied.is_empty(), "XUẤT .TXT không đụng tới clipboard");
+
+    // Danh sách file của cùng thư mục vẫn ghi vào file riêng của nó, chỉ lấy file nằm thẳng trong thư mục; hai file không
+    // ghi đè lên nhau.
+    h.app.tools.filter.list_mode = ListMode::Files;
+    export_list_and_wait(&mut h, 2);
+    assert_eq!(default_list_names(&album.join("Album.txt")), ["c.JPG"]);
+    assert_eq!(fs::read_to_string(&tree_file).unwrap(), album_tree(), "file cây không đổi");
+}
+
+/// SAO CHÉP ở chế độ cây thư mục: chép đúng cây mà XUẤT .TXT sẽ ghi, không ghi file nào, báo số file của cây (cả file ở thư
+/// mục con); kiểu nối và dấu phân cách không ảnh hưởng tới cây.
+#[test]
+fn copy_puts_the_folder_tree_on_the_clipboard_without_writing_a_file() {
+    let mut h = logged_in("list_tree_copy", json!({"tools": 1}));
+    let shoot = shoot();
+    let album = album(&shoot);
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&album);
+    h.app.tools.filter.list_mode = ListMode::Tree;
+    h.app.tools.filter.list_join = ListJoin::Newline;
+    h.app.tools.filter.list_separator = "#".into();
+
+    copy_list_and_wait(&mut h, 1);
+    assert_eq!(h.copied, [album_tree()]);
+    assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_tree_copied"), &[("n", "3")]));
+    assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Success);
+    assert!(!album.join("Album_tree.txt").exists() && !album.join("Album.txt").exists(), "SAO CHÉP không ghi file");
+    assert!(a_log_is_empty(&h), "kết quả của Tạo list không được ghi vào log của tab Lọc file");
+}
+
+/// Cây thư mục tính phí và ghi log sử dụng giống hệt danh sách file, ở cả hai nút: trừ phí `tools` trước, log "Build List"
+/// kèm bộ đuôi file sau.
+#[test]
+fn the_folder_tree_is_charged_and_logged_exactly_like_the_list() {
+    let mut h = logged_in("list_tree_billing", json!({"tools": 1}));
+    let shoot = shoot();
+    let album = album(&shoot);
+    h.app.tools.filter.list_dir = dir_text(&album);
+    h.app.tools.filter.list_mode = ListMode::Tree;
+
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    export_list_and_wait(&mut h, 1);
+    h.set_script(|s| s.deduct = ok_deduct(10, 3, 1, 0));
+    copy_list_and_wait(&mut h, 2);
+
+    assert_list_billing(&h, 2);
+    let account = h.app.session.account();
+    assert_eq!((account.gold, account.coin), (10, 3), "số dư theo phản hồi của lần trừ phí thứ hai");
+}
+
+/// Cây không có file nào khớp: vẫn bị tính phí (như danh sách file và TẠO LIST của bản Python) nhưng không ghi file, không
+/// chép clipboard và không ghi log sử dụng; log báo không có file khớp.
+#[test]
+fn a_folder_tree_without_matches_still_charges_but_writes_and_copies_nothing() {
+    let mut h = logged_in("list_tree_empty", json!({"tools": 1}));
+    let shoot = shoot();
+    let album = album(&shoot);
+    h.app.tools.filter.list_dir = dir_text(&album);
+    h.app.tools.filter.list_mode = ListMode::Tree;
+    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.tools.filter.list_exts.custom = "mp4".into(); // `Album` chỉ có .JPG, .TXT và .ARW
+
+    for click in [PeaMarkApp::click_build_list, PeaMarkApp::click_copy_list] {
+        h.app.tools.filter.list_log.clear();
+        click(&mut h.app);
+        h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+        assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_empty"));
+        assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Hint);
+    }
+    h.settle(150);
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 2, "trừ phí trước khi biết có file hay không");
+    assert!(h.server.requests_to("/log_usage.php").is_empty());
+    assert!(h.copied.is_empty());
+    assert!(!album.join("Album_tree.txt").exists());
 }
 
 /// SAO CHÉP đi cùng quy trình với XUẤT .TXT: trừ phí `tools` trước, ghi log sau, và dòng log sử dụng "Build List" (kèm bộ
@@ -1038,23 +1270,7 @@ fn copy_is_charged_and_logged_exactly_like_export_txt() {
     h.set_script(|s| s.deduct = ok_deduct(10, 3, 1, 0));
     copy_list_and_wait(&mut h, 2);
 
-    let billing: Vec<String> = paths(&h.server.requests())
-        .into_iter()
-        .filter(|p| p.ends_with("/deduct_balance.php") || p.ends_with("/log_usage.php"))
-        .collect();
-    assert_eq!(
-        billing,
-        ["POST /deduct_balance.php", "POST /log_usage.php", "POST /deduct_balance.php", "POST /log_usage.php"]
-    );
-    for deduct in h.server.requests_to("/deduct_balance.php") {
-        assert_eq!(field(&deduct, "tool_key"), "tools");
-    }
-    for usage in h.server.requests_to("/log_usage.php") {
-        assert_eq!(field(&usage, "tool_name"), "Build List");
-        assert_eq!(field(&usage, "details"), r#"{"extensions": [".JPG"]}"#);
-        assert_eq!(field(&usage, "gold_deducted"), "1");
-        assert_eq!(field(&usage, "coin_deducted"), "0");
-    }
+    assert_list_billing(&h, 2);
     let account = h.app.session.account();
     assert_eq!((account.gold, account.coin), (10, 3), "số dư theo phản hồi của lần trừ phí thứ hai");
 }
@@ -1187,32 +1403,40 @@ fn copy_reads_only_the_create_list_tabs_extensions() {
     h.app.tools.filter.transfer.all_exts = true;
     h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
     h.app.tools.filter.list_exts.custom = "xmp".into();
-    h.app.tools.filter.list_format = ListFormat::Comma;
+    h.app.tools.filter.list_separator = "|".into();
     copy_list_and_wait(&mut h, 1);
 
     let pasted = h.copied.last().unwrap();
     assert_eq!(
-        list_entries(pasted, ListFormat::Comma),
+        list_entries(pasted, &ListFormat::Separator("|".into())),
         ["IMG_0001.ARW", "IMG_0001.XMP", "IMG_0002.ARW", "IMG_0003.ARW"]
     );
     assert_eq!(field(&h.server.requests_to("/log_usage.php")[0], "details"), r#"{"extensions": [".ARW", ".XMP"]}"#);
 }
 
-/// Danh sách ở cả bốn kiểu ngăn cách (xuất bằng XUẤT .TXT, hoặc chép bằng SAO CHÉP rồi dán vào một file .txt) đều nạp lại
-/// được làm danh sách lọc của tab Lọc file và ra cùng một kết quả (chỉ trùng tên): ba ảnh khách -> hai RAW khớp
-/// (IMG_0001, IMG_0003), còn IMG_0009.JPG không có RAW nên vào danh sách không tìm thấy.
+/// Danh sách ở mọi cách nối mà bộ đọc tách được (dấu phẩy mặc định, dấu phẩy kèm khoảng trắng, chấm phẩy, khoảng trắng,
+/// xuống dòng), xuất bằng XUẤT .TXT hoặc chép bằng SAO CHÉP rồi dán vào một file .txt, đều nạp lại được làm danh sách lọc của
+/// tab Lọc file và ra cùng một kết quả (chỉ trùng tên): ba ảnh khách -> hai RAW khớp (IMG_0001, IMG_0003), còn IMG_0009.JPG
+/// không có RAW nên vào danh sách không tìm thấy.
 #[test]
-fn every_list_format_loads_back_as_the_filter_list() {
+fn every_readable_list_format_loads_back_as_the_filter_list() {
     let mut h = logged_in("list_as_filter_list", json!({"tools": 1}));
     let shoot = shoot();
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
     let exported = shoot.client().join("client.txt");
     let pasted = shoot.root.path().join("da_dan.txt");
+    let formats = [
+        ListFormat::default(),
+        ListFormat::Separator(", ".into()),
+        ListFormat::Separator(";".into()),
+        ListFormat::Separator(" ".into()),
+        ListFormat::Newline,
+    ];
 
     let mut usages = 0;
     let mut runs = 0;
-    for format in ListFormat::ALL {
-        h.app.tools.filter.list_format = format;
+    for format in &formats {
+        choose_format(&mut h, format);
         h.app.tools.filter.list_dir = dir_text(&shoot.client());
         usages += 1;
         export_list_and_wait(&mut h, usages);
@@ -1246,46 +1470,77 @@ fn every_list_format_loads_back_as_the_filter_list() {
     assert!(shoot.proj().join("IMG_0001.ARW").exists() && shoot.proj().join("IMG_0003.ARW").exists());
 }
 
-/// Giao diện nối đúng vào hành động: bấm từng kiểu ngăn cách thì đổi kiểu đang chọn; SAO CHÉP chép vào clipboard còn
-/// XUẤT .TXT ghi file, cả hai theo kiểu đang chọn.
+/// Giao diện nối đúng vào hành động: bấm từng lựa chọn đổi đúng trạng thái; ô dấu phân cách nhận chữ gõ vào; SAO CHÉP chép vào
+/// clipboard còn XUẤT .TXT ghi file, cả hai theo cách xuất đang chọn (dấu phân cách, xuống dòng, cây thư mục); chế độ cây
+/// thư mục làm mờ hàng định dạng danh sách nên bấm vào đó không đổi gì và chữ đã gõ vẫn còn khi quay lại.
 #[test]
-fn the_create_list_page_wires_radios_and_buttons_to_their_actions() {
+fn the_create_list_page_wires_radios_separator_box_and_buttons_to_their_actions() {
     let mut h = logged_in("list_page_wiring", json!({"tools": 1}));
     let shoot = shoot();
+    let album = album(&shoot);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
     h.app.tools.filter.list_dir = dir_text(&shoot.client());
     h.app.page = Page::BuildList;
     h.render(3);
+    let choice = |h: &Harness| (h.app.tools.filter.list_mode, h.app.tools.filter.list_join);
+    assert_eq!(choice(&h), (ListMode::Files, ListJoin::Separator), "mặc định");
 
-    // Bấm lần lượt cả bốn lựa chọn theo thứ tự ngược, để mỗi cú bấm đều đổi sang một kiểu khác kiểu đang chọn.
-    let choices = [
-        (ListFormat::Lines, "opt_list_lines"),
-        (ListFormat::Comma, "opt_list_comma"),
-        (ListFormat::Semicolon, "opt_list_semicolon"),
-        (ListFormat::Space, "opt_list_space"),
-    ];
-    for (format, key) in choices.into_iter().rev() {
-        h.click_label(text(key));
-        assert_eq!(h.app.tools.filter.list_format, format, "bấm {key}");
-    }
+    // Bấm "Xuống dòng" rồi "Dấu phân cách": kiểu nối đổi theo từng cú bấm.
+    h.click_label(text("opt_list_newline"));
+    assert_eq!(choice(&h), (ListMode::Files, ListJoin::Newline));
+    h.click_label(text("opt_list_separator"));
+    assert_eq!(choice(&h), (ListMode::Files, ListJoin::Separator));
 
-    // Mỗi nút dùng đúng kiểu đang chọn: SAO CHÉP -> clipboard, XUẤT .TXT -> file.
-    h.click_label(text("opt_list_semicolon"));
+    // Ô dấu phân cách nhận chữ gõ vào: xoá ô cho gợi ý hiện ra, bấm vào gợi ý rồi gõ ";".
+    h.app.tools.filter.list_separator.clear();
+    h.render(2);
+    h.click_label(text("ph_list_separator"));
+    type_text(&mut h, ";");
+    assert_eq!(h.app.tools.filter.list_separator, ";");
+
+    // Mỗi nút dùng đúng cách xuất đang chọn: SAO CHÉP -> clipboard, XUẤT .TXT -> file.
+    let semicolon = ListFormat::Separator(";".into());
     h.click_label(text("btn_copy_list"));
     wait_for_list_job(&mut h, 1);
-    assert_eq!(list_entries(h.copied.last().unwrap(), ListFormat::Semicolon), CLIENT_JPGS);
+    assert_eq!(list_entries(h.copied.last().unwrap(), &semicolon), CLIENT_JPGS);
     assert!(!shoot.client().join("client.txt").exists(), "SAO CHÉP không ghi file");
 
     h.click_label(text("btn_list"));
     wait_for_list_job(&mut h, 2);
     let content = fs::read_to_string(shoot.client().join("client.txt")).unwrap();
-    assert_eq!(list_entries(&content, ListFormat::Semicolon), CLIENT_JPGS);
+    assert_eq!(list_entries(&content, &semicolon), CLIENT_JPGS);
     assert_eq!(h.copied.len(), 1, "XUẤT .TXT không chép vào clipboard");
+
+    // "Xuống dòng": cùng nút, mỗi tên một hàng.
+    h.click_label(text("opt_list_newline"));
+    h.click_label(text("btn_copy_list"));
+    wait_for_list_job(&mut h, 3);
+    assert_eq!(list_entries(h.copied.last().unwrap(), &ListFormat::Newline), CLIENT_JPGS);
+
+    // "Cây thư mục": cùng hai nút, nội dung là cây; XUẤT .TXT ghi file `_tree.txt`.
+    h.app.tools.filter.list_dir = dir_text(&album);
+    h.click_label(text("opt_list_mode_tree"));
+    assert_eq!(choice(&h), (ListMode::Tree, ListJoin::Newline));
+    h.click_label(text("btn_copy_list"));
+    wait_for_list_job(&mut h, 4);
+    assert_eq!(h.copied.last().unwrap(), &album_tree());
+    h.click_label(text("btn_list"));
+    wait_for_list_job(&mut h, 5);
+    assert_eq!(fs::read_to_string(album.join("Album_tree.txt")).unwrap(), album_tree());
+
+    // Ở chế độ cây thư mục, hàng định dạng bị khoá: bấm vào đó không đổi gì. Quay lại "Danh sách file" thì chọn lại được và
+    // chữ đã gõ trong ô vẫn còn.
+    h.click_label(text("opt_list_separator"));
+    assert_eq!(choice(&h), (ListMode::Tree, ListJoin::Newline), "hàng bị làm mờ không nhận bấm");
+    h.click_label(text("opt_list_mode_files"));
+    h.click_label(text("opt_list_separator"));
+    assert_eq!(choice(&h), (ListMode::Files, ListJoin::Separator));
+    assert_eq!(h.app.tools.filter.list_separator, ";", "chữ trong ô được giữ lại");
 }
 
-/// Cửa sổ nhỏ nhất (900×620): trang Tạo list có thêm danh sách kiểu ngăn cách và hai nút, nhưng dòng đầu của ô log (nơi hai
-/// nút báo kết quả) và dòng "Đang xử lý..." vẫn phải nằm trong tầm nhìn, không bắt người dùng cuộn trang mới thấy. Chữ
-/// nằm ngoài vùng nhìn thấy không được vẽ nên không có trong khung hình.
+/// Cửa sổ nhỏ nhất (900×620): trang Tạo list có hai hàng chọn cách xuất và hai nút, nhưng dòng đầu của ô log (nơi hai nút
+/// báo kết quả) và dòng "Đang xử lý..." vẫn phải nằm trong tầm nhìn, không bắt người dùng cuộn trang mới thấy, ở cả chế độ danh
+/// sách file lẫn cây thư mục. Chữ nằm ngoài vùng nhìn thấy không được vẽ nên không có trong khung hình.
 #[test]
 fn the_create_list_result_and_busy_lines_stay_in_view_in_the_smallest_window() {
     let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 620.0));
@@ -1293,29 +1548,113 @@ fn the_create_list_result_and_busy_lines_stay_in_view_in_the_smallest_window() {
         let name = format!("list_small_{}", lang.code());
         let mut h = logged_in_with(&name, Setup { lang, ..Setup::default() }, "me@example.com", 12, 3);
         h.app.page = Page::BuildList;
-        let result = fill(tr(lang, "msg_list_copied"), &[("n", "128")]);
-        h.app.tools.filter.list_log.write(LogKind::Success, &result, true);
 
-        for busy in [false, true] {
-            h.app.tools.filter.busy = busy;
-            let mut last = None;
-            for _ in 0..3 {
-                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-                if let Some(previous) = last.replace(h.frame_with(input)) {
-                    previous.drop_without_applying_deltas();
-                }
+        for (mode, done) in [(ListMode::Files, "msg_list_copied"), (ListMode::Tree, "msg_tree_copied")] {
+            let result = fill(tr(lang, done), &[("n", "128")]);
+            h.app.tools.filter.list_mode = mode;
+            h.app.tools.filter.list_log.write(LogKind::Success, &result, true);
+
+            for busy in [false, true] {
+                h.app.tools.filter.busy = busy;
+                let out = render_at_size(&mut h, 900.0, 620.0);
+                // Rảnh thì phải thấy dòng kết quả; đang chạy thì phải thấy dòng "Đang xử lý..." (kết quả chỉ hiện khi xong việc).
+                let (what, label) = if busy {
+                    ("dòng đang xử lý", tr(lang, "lbl_working"))
+                } else {
+                    ("dòng kết quả", result.as_str())
+                };
+                let rect = painted_text_rect(&out, label).unwrap_or_else(|| {
+                    panic!("{}: {what} nằm ngoài vùng nhìn thấy (busy = {busy}, {mode:?})", lang.code())
+                });
+                assert!(screen.contains_rect(rect), "{}: {what} {rect:?} tràn khỏi cửa sổ {screen:?}", lang.code());
+                out.drop_without_applying_deltas();
             }
-            let out = last.unwrap();
-            // Rảnh thì phải thấy dòng kết quả; đang chạy thì phải thấy dòng "Đang xử lý..." (kết quả chỉ hiện khi xong việc).
-            let (what, label) = if busy {
-                ("dòng đang xử lý", tr(lang, "lbl_working"))
-            } else {
-                ("dòng kết quả", result.as_str())
-            };
-            let rect = painted_text_rect(&out, label)
-                .unwrap_or_else(|| panic!("{}: {what} nằm ngoài vùng nhìn thấy (busy = {busy})", lang.code()));
-            assert!(screen.contains_rect(rect), "{}: {what} {rect:?} tràn khỏi cửa sổ {screen:?}", lang.code());
-            out.drop_without_applying_deltas();
+        }
+    }
+}
+
+/// Độ đục (0-255) của màu mà dòng chữ `label` được vẽ: 255 là bình thường, nhỏ hơn là bị làm mờ vì điều khiển đang bị khoá
+/// (egui nhân độ trong suốt của màu chữ khi `Ui::disable`).
+fn text_alpha(out: &egui::FullOutput, label: &str) -> u8 {
+    fn find(shape: &egui::epaint::Shape, label: &str) -> Option<u8> {
+        match shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(t.fallback_color.a()),
+            egui::epaint::Shape::Vec(list) => list.iter().find_map(|s| find(s, label)),
+            _ => None,
+        }
+    }
+    out.shapes
+        .iter()
+        .find_map(|clipped| find(&clipped.shape, label))
+        .unwrap_or_else(|| panic!("không thấy chữ {label:?}"))
+}
+
+/// Hai hàng chọn cách xuất canh thẳng cột ở mọi ngôn ngữ và cỡ cửa sổ: hai nhãn cùng cột, hai lựa chọn đầu cùng cột, mỗi
+/// nhãn đứng cùng dòng với các lựa chọn của nó, hàng "Định dạng danh sách" nằm dưới hàng "Kiểu xuất", hai nút nằm dưới cả hai
+/// hàng, và mọi nhãn nằm gọn trong cửa sổ. Chế độ cây thư mục làm mờ hàng định dạng (nhãn của hàng vẫn rõ để rê chuột đọc được
+/// gợi ý), hàng "Kiểu xuất" luôn rõ.
+#[test]
+fn the_output_rows_line_up_and_fit_in_every_language_and_window() {
+    const KEYS: [&str; 8] = [
+        "lbl_list_mode",
+        "opt_list_mode_files",
+        "opt_list_mode_tree",
+        "lbl_list_format",
+        "opt_list_separator",
+        "opt_list_newline",
+        "btn_list",
+        "btn_copy_list",
+    ];
+    for lang in Lang::ALL {
+        let name = format!("list_rows_{}", lang.code());
+        let mut h = logged_in_with(&name, Setup { lang, ..Setup::default() }, "me@example.com", 12, 3);
+        h.app.page = Page::BuildList;
+        for (width, height) in [(900.0, 620.0), (1120.0, 740.0), (1500.0, 900.0)] {
+            let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, height));
+            for mode in [ListMode::Files, ListMode::Tree] {
+                h.app.tools.filter.list_mode = mode;
+                let out = render_at_size(&mut h, width, height);
+                let what = format!("{}/{width}x{height}/{mode:?}", lang.code());
+                let at = |key: &str| find_text(&out, tr(lang, key));
+
+                // Nằm gọn trong cửa sổ (nhãn toàn chữ Hán ở bản Trung không có nét vẽ nên không có khung để xét).
+                for key in KEYS {
+                    if let Some(rect) = at(key).1 {
+                        assert!(screen.contains_rect(rect), "{what}: {key} {rect:?} tràn khỏi cửa sổ {screen:?}");
+                    }
+                }
+
+                let (mode_label, files, tree) =
+                    (at("lbl_list_mode").0, at("opt_list_mode_files").0, at("opt_list_mode_tree").0);
+                let (format_label, separator, newline) =
+                    (at("lbl_list_format").0, at("opt_list_separator").0, at("opt_list_newline").0);
+                let (export, copy) = (at("btn_list").0, at("btn_copy_list").0);
+                assert_eq!(mode_label.x, format_label.x, "{what}: hai nhãn không cùng cột");
+                assert_eq!(files.x, separator.x, "{what}: hai lựa chọn đầu không cùng cột");
+                assert!(files.x > mode_label.x, "{what}: lựa chọn phải nằm bên phải nhãn");
+                assert!(
+                    tree.x > files.x && newline.x > separator.x,
+                    "{what}: lựa chọn sau phải ở bên phải lựa chọn đầu"
+                );
+                let same_line = |a: f32, b: f32| (a - b).abs() < 6.0;
+                assert!(same_line(mode_label.y, files.y) && same_line(mode_label.y, tree.y), "{what}: hàng Kiểu xuất");
+                assert!(
+                    same_line(format_label.y, separator.y) && same_line(format_label.y, newline.y),
+                    "{what}: hàng Định dạng danh sách"
+                );
+                assert!(format_label.y > mode_label.y + 15.0, "{what}: hàng định dạng phải nằm dưới hàng kiểu xuất");
+                assert!(export.y > format_label.y + 15.0 && same_line(export.y, copy.y), "{what}: hai nút nằm dưới");
+
+                let dimmed = mode == ListMode::Tree;
+                for key in ["opt_list_separator", "opt_list_newline"] {
+                    let alpha = text_alpha(&out, tr(lang, key));
+                    assert_eq!(alpha < 255, dimmed, "{what}: {key} có độ đục {alpha}/255");
+                }
+                for key in ["lbl_list_mode", "opt_list_mode_files", "opt_list_mode_tree", "lbl_list_format"] {
+                    assert_eq!(text_alpha(&out, tr(lang, key)), 255, "{what}: {key} luôn rõ");
+                }
+                out.drop_without_applying_deltas();
+            }
         }
     }
 }

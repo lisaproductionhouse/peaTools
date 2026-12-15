@@ -958,7 +958,7 @@ fn transfer_status_line_under_the_button_shows_the_first_log_line() {
 // ----- Bố cục -------------------------------------------------------------------------------------------------------
 
 /// Vẽ vài khung hình ở cửa sổ `width` x `height`, trả về khung cuối.
-fn render_at_size(h: &mut Harness, width: f32, height: f32) -> egui::FullOutput {
+pub(super) fn render_at_size(h: &mut Harness, width: f32, height: f32) -> egui::FullOutput {
     let mut last = None;
     for _ in 0..3 {
         let input = egui::RawInput {
@@ -1042,7 +1042,7 @@ fn filter_page_fits_the_default_window_and_never_overlaps_or_overflows() {
 
 /// Dòng chữ `label` (đúng nội dung, dòng đầu tiên tìm thấy) trong khung hình `out`: gốc của chữ và khung nét vẽ. Khung nét vẽ là
 /// `None` khi chữ không vẽ ra gì: bộ font của app không có chữ Hán nên nhãn toàn chữ Hán ở bản Trung không có nét vẽ nào.
-fn find_text(out: &egui::FullOutput, label: &str) -> (egui::Pos2, Option<Rect>) {
+pub(super) fn find_text(out: &egui::FullOutput, label: &str) -> (egui::Pos2, Option<Rect>) {
     fn find(shape: &egui::epaint::Shape, label: &str) -> Option<(egui::Pos2, Option<Rect>)> {
         match shape {
             egui::epaint::Shape::Text(t) if t.galley.text() == label => {

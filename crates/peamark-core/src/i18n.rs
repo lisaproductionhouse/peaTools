@@ -100,22 +100,15 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     // Hai nút của tab Tạo list: XUẤT .TXT (nút TẠO LIST của bản Python) và SAO CHÉP (chép vào clipboard).
     t!("btn_list", "XUẤT .TXT", "EXPORT .TXT", "导出 .TXT"),
     t!("btn_copy_list", "SAO CHÉP", "COPY", "复制"),
-    // Kiểu ngăn cách giữa các tên file: bốn lựa chọn theo thứ tự hiển thị (`ListFormat::ALL`).
+    // Cách xuất của tab Tạo list: "Kiểu xuất" (danh sách file hay cây thư mục) rồi "Định dạng danh sách" (dấu phân cách tự
+    // điền hay xuống dòng; chỉ dùng cho danh sách file).
+    t!("lbl_list_mode", "Kiểu xuất", "Export type", "导出类型"),
+    t!("opt_list_mode_files", "Danh sách file", "File list", "文件列表"),
+    t!("opt_list_mode_tree", "Cây thư mục", "Folder tree", "目录树"),
     t!("lbl_list_format", "Định dạng danh sách", "List format", "列表格式"),
-    t!("opt_list_lines", "Mỗi file 1 hàng (xuống dòng)", "One file per line (line break)", "每个文件一行（换行）"),
-    t!("opt_list_comma", "Cách nhau bởi dấu phẩy (\", \")", "Separated by commas (\", \")", "用逗号分隔（\", \"）"),
-    t!(
-        "opt_list_semicolon",
-        "Cách nhau bởi dấu chấm phẩy (\"; \")",
-        "Separated by semicolons (\"; \")",
-        "用分号分隔（\"; \"）"
-    ),
-    t!(
-        "opt_list_space",
-        "Một hàng, cách nhau bởi khoảng trắng (\" \")",
-        "Single line, separated by spaces (\" \")",
-        "单行，用空格分隔（\" \"）"
-    ),
+    t!("opt_list_separator", "Dấu phân cách", "Separator", "分隔符"),
+    t!("ph_list_separator", "ký tự", "text", "字符"),
+    t!("opt_list_newline", "Xuống dòng", "Line break", "换行"),
     // ---- Tab Lọc file: "Lọc & Sao chép" (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit) ----
     t!(
         "lbl_tr_source",
@@ -532,12 +525,19 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     ),
     t!("title_confirm", "Xác nhận", "Confirm", "确认"),
     t!("msg_no_ext", "⚠️ Chưa chọn định dạng file nào!", "⚠️ No extensions selected!", "⚠️ 未选择任何文件格式！"),
+    t!("msg_list_sep_empty", "⚠️ Chưa nhập dấu phân cách!", "⚠️ Enter a separator!", "⚠️ 请输入分隔符！"),
     t!("msg_list_created", "✅ Đã tạo: {path}", "✅ Created: {path}", "✅ 已创建：{path}"),
     t!(
         "msg_list_copied",
         "✅ Đã sao chép danh sách {n} file vào clipboard",
         "✅ Copied the list of {n} file(s) to the clipboard",
         "✅ 已将 {n} 个文件的列表复制到剪贴板"
+    ),
+    t!(
+        "msg_tree_copied",
+        "✅ Đã sao chép cây thư mục ({n} file) vào clipboard",
+        "✅ Copied the folder tree ({n} file(s)) to the clipboard",
+        "✅ 已将目录树（{n} 个文件）复制到剪贴板"
     ),
     t!(
         "msg_list_empty",
@@ -966,21 +966,51 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
     ),
     t!(
         "tt_tab_list",
-        "Liệt kê tên file theo đuôi đã chọn: xuất ra .txt hoặc chép vào clipboard",
-        "List file names by extension: export to .txt or copy to the clipboard",
-        "按所选扩展名列出文件名：导出为 .txt 或复制到剪贴板"
+        "Liệt kê tên file (hoặc vẽ cây thư mục) theo đuôi đã chọn: xuất ra .txt hoặc chép vào clipboard",
+        "List file names (or draw the folder tree) by extension: export to .txt or copy to the clipboard",
+        "按所选扩展名列出文件名（或绘制目录树）：导出为 .txt 或复制到剪贴板"
     ),
     t!(
         "tt_btn_list",
-        "Ghi danh sách (đúng định dạng đang chọn) ra file <tên thư mục>.txt trong thư mục dự án",
-        "Write the list (in the selected format) to <folder name>.txt inside the project folder",
-        "将列表（按所选格式）写入项目文件夹中的 <文件夹名>.txt"
+        "Ghi kết quả (đúng cách xuất đang chọn) ra file trong thư mục dự án: <tên thư mục>.txt cho danh sách file, <tên thư mục>_tree.txt cho cây thư mục",
+        "Write the result (as selected) to a file inside the project folder: <folder name>.txt for the file list, <folder name>_tree.txt for the folder tree",
+        "将结果（按所选方式）写入项目文件夹中的文件：文件列表为 <文件夹名>.txt，目录树为 <文件夹名>_tree.txt"
     ),
     t!(
         "tt_btn_copy_list",
-        "Chép danh sách (đúng định dạng đang chọn) vào clipboard, không tạo file .txt. Tính phí như XUẤT .TXT",
-        "Copy the list (in the selected format) to the clipboard without creating a .txt file. Same fee as EXPORT .TXT",
-        "将列表（按所选格式）复制到剪贴板，不创建 .txt 文件。费用与“导出 .TXT”相同"
+        "Chép kết quả (đúng cách xuất đang chọn) vào clipboard, không tạo file .txt. Tính phí như XUẤT .TXT",
+        "Copy the result (as selected) to the clipboard without creating a .txt file. Same fee as EXPORT .TXT",
+        "将结果（按所选方式）复制到剪贴板，不创建 .txt 文件。费用与“导出 .TXT”相同"
+    ),
+    t!(
+        "tt_list_mode_files",
+        "Liệt kê tên các file nằm thẳng trong thư mục dự án (không đi vào thư mục con)",
+        "List the names of the files directly inside the project folder (subfolders are not entered)",
+        "列出项目文件夹中直接包含的文件名（不进入子文件夹）"
+    ),
+    t!(
+        "tt_list_mode_tree",
+        "Vẽ cây thư mục của thư mục dự án, cả thư mục con: chỉ gồm các file khớp đuôi đã chọn và những thư mục chứa chúng (thư mục không có file khớp thì bị bỏ)",
+        "Draw the folder tree of the project folder, subfolders included: only the files with the selected extensions and the folders that contain them (folders without a match are left out)",
+        "绘制项目文件夹的目录树（含子文件夹）：只包含符合所选扩展名的文件及其所在的文件夹（没有匹配文件的文件夹会被省略）"
+    ),
+    t!(
+        "tt_list_format",
+        "Cách nối các tên file khi xuất danh sách file. Cây thư mục luôn mỗi mục một hàng nên không dùng cài đặt này",
+        "How the file names are joined when exporting a file list. A folder tree always has one entry per line, so it does not use this setting",
+        "导出文件列表时文件名的连接方式。目录树始终每项一行，不使用此设置"
+    ),
+    t!(
+        "tt_list_separator",
+        "Ký tự (hoặc chuỗi) đặt giữa hai tên file, cả danh sách nằm trên một hàng. Mặc định là dấu phẩy. Muốn cách bằng khoảng trắng thì nhập một dấu cách. Tab Lọc file chỉ đọc lại được danh sách ngăn bằng dấu phẩy, chấm phẩy, khoảng trắng hoặc xuống dòng",
+        "Character (or text) placed between two file names; the whole list sits on one line. The default is a comma. For spaces, type a single space. The Filter tab can only read back lists separated by commas, semicolons, spaces or line breaks",
+        "放在两个文件名之间的字符（或文本），整个列表在同一行。默认为逗号。要用空格分隔，请输入一个空格。“过滤”标签页只能读回以逗号、分号、空格或换行分隔的列表"
+    ),
+    t!(
+        "tt_list_newline",
+        "Mỗi tên file một hàng (xuống dòng giữa hai tên)",
+        "One file name per line (a line break between two names)",
+        "每个文件名一行（文件名之间换行）"
     ),
     t!(
         "tt_tab_tools",

@@ -1239,16 +1239,17 @@ fn check_page(text: &str, lang: Lang, scenario: Scenario, page: Page, what: &str
 
 /// Điều khiển của từng trang công cụ khi đã đăng nhập.
 fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
-    // Hai trang của nhóm file không dùng chung điều khiển nào: kiểu ngăn cách và hai nút XUẤT .TXT / SAO CHÉP chỉ ở trang
-    // Tạo list; nguồn, danh sách lọc và nút BẮT ĐẦU chỉ ở trang Lọc file.
+    // Hai trang của nhóm file không dùng chung điều khiển nào: cách xuất (danh sách file hay cây thư mục, dấu phân cách hay
+    // xuống dòng) và hai nút XUẤT .TXT / SAO CHÉP chỉ ở trang Tạo list; nguồn, danh sách lọc và nút BẮT ĐẦU chỉ ở trang Lọc file.
     // Không dùng `btn_copy_list`: bản Trung của nó ("复制") nằm sẵn trong nhãn "复制 (Copy)" của trang Lọc file.
-    const LIST_ONLY: [&str; 7] = [
+    const LIST_ONLY: [&str; 8] = [
         "f1_title",
+        "lbl_list_mode",
+        "opt_list_mode_files",
+        "opt_list_mode_tree",
         "lbl_list_format",
-        "opt_list_lines",
-        "opt_list_comma",
-        "opt_list_semicolon",
-        "opt_list_space",
+        "opt_list_separator",
+        "opt_list_newline",
         "btn_list",
     ];
     const FILTER_ONLY: [&str; 3] = ["lbl_tr_source", "lbl_tr_list", "btn_tr_start"];
@@ -1257,11 +1258,12 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
             &[
                 "lbl_project_dir",
                 "lbl_custom",
+                "lbl_list_mode",
+                "opt_list_mode_files",
+                "opt_list_mode_tree",
                 "lbl_list_format",
-                "opt_list_lines",
-                "opt_list_comma",
-                "opt_list_semicolon",
-                "opt_list_space",
+                "opt_list_separator",
+                "opt_list_newline",
                 "f1_title",
                 "btn_list",
                 "btn_copy_list",
@@ -1355,7 +1357,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     for key in tips {
         assert_has(text, tooltip(lang, key), &format!("{key} ({what})"));
     }
-    // Tách tab là tách thật: phần của trang kia không được lọt sang đây (kể cả kiểu ngăn cách và hai nút xuất danh sách,
+    // Tách tab là tách thật: phần của trang kia không được lọt sang đây (kể cả cách xuất và hai nút xuất danh sách,
     // không có trên trang Lọc file, và thư mục dự án của Tạo list, trang Lọc file chỉ có thư mục nguồn).
     // Tab Preset (mặc định LR → C1) không có file XMP mẫu, thông số hay Rotation; tab C1 → XMP Mix không có thanh chọn chế độ,
     // ô thư mục nguồn của Preset hay nút CHUYỂN ĐỔI của LR → C1.
