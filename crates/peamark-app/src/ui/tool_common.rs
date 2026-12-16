@@ -1,14 +1,18 @@
-//! Thành phần dùng chung của các trang công cụ: hàng đường dẫn, ô log, thanh tiến trình, nút có gợi ý.
+//! Thành phần dùng chung của các trang công cụ: hàng đường dẫn, hàng chọn đuôi file, ô log, thanh tiến trình, nút có gợi ý.
 
 use eframe::egui::{
-    Align, AsIdSalt, CornerRadius, Frame, Label, Layout, Margin, ProgressBar, Rect, Response, RichText, ScrollArea,
-    Sense, Spinner, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
+    Align, AsIdSalt, Checkbox, CornerRadius, Frame, Label, Layout, Margin, ProgressBar, Rect, Response, RichText,
+    ScrollArea, Sense, Spinner, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
+};
+use peamark_core::{
+    i18n::{Lang, tooltip, tr},
+    tools::transfer::QUICK_EXTS,
 };
 
 use super::widgets::{dim, icon_button};
 use crate::{
     theme::{Palette, font, font_bold},
-    tools::{LogBox, LogKind, LogLine},
+    tools::{LogBox, LogKind, LogLine, filter::ExtPick},
 };
 
 /// Log ngắn hơn mức này thì vẽ từng dòng tự xuống hàng (đọc và chép được nguyên đường dẫn dài). Dài hơn thì chỉ vẽ các
@@ -96,6 +100,45 @@ pub fn small_edit(
         enabled,
         TextEdit::singleline(text).id_salt(salt).hint_text(hint).desired_width(width).margin(Margin::symmetric(10, 7)),
     )
+}
+
+/// Chiều rộng ô nhập "Đuôi khác" của [`ext_row`]: đủ cho chữ gợi ý (`vd: cr2, mov, .txt`) và để cả hàng, từ "Tất cả" tới ô này,
+/// nằm trên một dòng ở cửa sổ mặc định (1120×740).
+const CUSTOM_EXTS_WIDTH: f32 = 160.0;
+
+/// Hàng chọn đuôi file dùng chung của hai tab Lọc file và Tạo list (nên hai tab trông và hoạt động giống hệt nhau): ô "Tất
+/// cả" (không phân biệt đuôi), các ô tick `QUICK_EXTS`, rồi ô nhập "Đuôi khác". Bật "Tất cả" thì các ô đứng sau nó bị khoá vì
+/// không còn tác dụng (giữ nguyên lựa chọn để bật lại khi bỏ chọn "Tất cả"). Cả hàng bị khoá khi `enabled` là `false` (đang
+/// có việc chạy). `salt` là muối Id của ô nhập; `all_tip` là gợi ý của ô "Tất cả", do từng tab nói theo thư mục của mình.
+pub fn ext_row(
+    ui: &mut Ui,
+    pal: &Palette,
+    lang: Lang,
+    salt: &'static str,
+    pick: &mut ExtPick,
+    all_tip: &str,
+    enabled: bool,
+) {
+    ui.horizontal_wrapped(|ui| {
+        if !enabled {
+            ui.disable();
+        }
+        let all = ui.add(Checkbox::new(&mut pick.all, tr(lang, "chk_all_exts")));
+        with_tip(all, all_tip);
+        if pick.all {
+            ui.disable();
+        }
+        ui.add_space(8.0);
+        for (tick, ext) in pick.ticks.iter_mut().zip(QUICK_EXTS) {
+            ui.add(Checkbox::new(tick, ext));
+        }
+        ui.add_space(8.0);
+        let tip = tooltip(lang, "tt_custom_exts");
+        let label = ui.add(Label::new(dim(tr(lang, "lbl_custom_exts"), pal)).sense(Sense::hover()));
+        with_tip(label, tip);
+        let edit = small_edit(ui, salt, &mut pick.custom, CUSTOM_EXTS_WIDTH, tr(lang, "ph_custom_exts"), true);
+        with_tip(edit, tip);
+    });
 }
 
 /// "Đang xử lý..." kèm vòng quay, hiện cạnh các nút khi công cụ đang chạy việc nền.

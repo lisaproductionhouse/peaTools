@@ -632,7 +632,7 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
     let mut h = logged_in("build_checks", json!({"tools": 1}));
     let shoot = shoot();
 
-    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.tools.filter.list_exts = ExtPick::default(); // không tick ô nào, ô "Đuôi khác" trống
     h.app.click_build_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
@@ -646,20 +646,25 @@ fn build_list_needs_an_extension_and_a_real_folder_before_charging() {
 
     // Đuôi nhập tay được thêm vào danh sách (viết hoa, có dấu chấm).
     let pick = &mut h.app.tools.filter.list_exts;
-    pick.ticks = [false; 5];
+    pick.ticks = [false; QUICK_EXTS.len()];
     pick.custom = "raf, xmp".into();
-    assert_eq!(pick.selected(), [".RAF", ".XMP"]);
+    assert_eq!(pick.filter().labels(), [".RAF", ".XMP"]);
 }
 
-/// Mở app là tab Tạo list chỉ tick `.JPG` (`DEFAULT_CHECKED_EXT`), ô nhập tay trống; tab Lọc file tick sẵn sáu đuôi RAW,
-/// không bật "Tất cả" và để trống ô nhập tay.
+/// Mở app là tab Tạo list không tick ô nào và có sẵn `jpg` ở ô "Đuôi khác" (vẫn liệt kê `.JPG` như trước, vì ô `.jpeg` không
+/// gộp `.jpg`); tab Lọc file tick sẵn bốn đuôi RAW (`.arw .cr3 .dng .nef`) và để trống ô "Đuôi khác". Cả hai không bật "Tất cả".
 #[test]
 fn each_file_tab_starts_with_its_own_default_extensions() {
     let h = logged_in("filter_defaults", json!({}));
     let st = &h.app.tools.filter;
-    assert_eq!(st.list_exts.selected(), [".JPG"]);
-    assert_eq!(st.list_exts, ExtPick::default());
-    assert!(!st.transfer.all_exts && st.transfer.ticks.iter().all(|on| *on) && st.transfer.custom_exts.is_empty());
+    assert_eq!(st.list_exts, ExtPick::list_default());
+    assert!(!st.list_exts.all && st.list_exts.ticks.iter().all(|on| !on) && st.list_exts.custom == "jpg");
+    assert_eq!(st.list_exts.filter().labels(), [".JPG"]);
+
+    assert_eq!(st.transfer.exts, ExtPick::transfer_default());
+    assert!(!st.transfer.exts.all && st.transfer.exts.custom.is_empty());
+    assert_eq!(st.transfer.exts.ticks, [true, true, true, false, false, true, false]);
+    assert_eq!(st.transfer.exts.filter().labels(), [".ARW", ".CR3", ".DNG", ".NEF"]);
 }
 
 // ----- Tách tab Tạo list khỏi Lọc file ---------------------------------------------------------------------------
@@ -743,16 +748,14 @@ fn only_the_create_list_tab_shows_the_tools_price() {
 }
 
 /// Mỗi trang hiện ô nhập của chính nó (thư mục dự án và đuôi nhập tay của Tạo list; thư mục nguồn và đuôi nhập tay của
-/// Lọc file), không hiện của trang kia. Dùng `.CR3` và `.NEF` (viết hoa, khác các ô tick của Lọc file viết thường) chứ
-/// không dùng `.RAF`, vì `.RAF` cũng là chữ gợi ý của ô nhập Tạo list khi để trống nên không phân biệt được "đang có giá
-/// trị" với "đang trống".
+/// Lọc file), không hiện của trang kia. Dùng `.CR3` và `.NEF` viết hoa để khác với chữ của các ô tick (viết thường).
 #[test]
 fn each_file_tab_shows_its_own_folder_and_extensions() {
     let mut h = logged_in("own_dir_own_exts", json!({}));
     h.app.tools.filter.list_dir = "D:/Khach/Dam_cuoi_Lan".into();
     h.app.tools.filter.transfer.source = "E:/Luu_tru/Chup_san_pham".into();
     h.app.tools.filter.list_exts.custom = ".CR3".into();
-    h.app.tools.filter.transfer.custom_exts = ".NEF".into();
+    h.app.tools.filter.transfer.exts.custom = ".NEF".into();
     let pages = [
         (Page::BuildList, "D:/Khach/Dam_cuoi_Lan", "E:/Luu_tru/Chup_san_pham", ".CR3", ".NEF"),
         (Page::Filter, "E:/Luu_tru/Chup_san_pham", "D:/Khach/Dam_cuoi_Lan", ".NEF", ".CR3"),
@@ -764,20 +767,19 @@ fn each_file_tab_shows_its_own_folder_and_extensions() {
         assert_lacks(&shown, other_dir, &format!("thư mục của trang kia ({page:?})"));
         assert_has(&shown, own, &format!("đuôi nhập tay của chính trang ({page:?})"));
         assert_lacks(&shown, other, &format!("đuôi nhập tay của trang kia ({page:?})"));
-        let ticks: &[&str] =
-            if page == Page::BuildList { &peamark_core::tools::filter::BUILD_EXTS } else { &QUICK_EXTS };
-        for ext in ticks {
+        // Cả hai trang hiện cùng bảy ô đuôi.
+        for ext in QUICK_EXTS {
             assert_has(&shown, ext, &format!("ô đuôi file {ext} ({page:?})"));
         }
     }
 
-    // Ô nhập tay để trống thì mỗi trang hiện chữ gợi ý của riêng nó.
+    // Ô nhập tay để trống thì cả hai trang hiện cùng chữ gợi ý.
     h.app.tools.filter.list_exts.custom.clear();
-    h.app.tools.filter.transfer.custom_exts.clear();
-    h.app.page = Page::BuildList;
-    assert_has(&h.render(3), ".RAF", "gợi ý của ô nhập tay (Tạo list)");
-    h.app.page = Page::Filter;
-    assert_has(&h.render(3), text("ph_tr_custom_exts"), "gợi ý của ô nhập tay (Lọc file)");
+    h.app.tools.filter.transfer.exts.custom.clear();
+    for page in [Page::BuildList, Page::Filter] {
+        h.app.page = page;
+        assert_has(&h.render(3), text("ph_custom_exts"), &format!("gợi ý của ô nhập tay ({page:?})"));
+    }
 }
 
 /// Tab Tạo list khởi đầu ở thư mục làm việc hiện tại (như `tools_dir_var` của bản Python); tab Lọc file không có thư mục
@@ -882,8 +884,8 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
 
     // Tab Lọc file đổi sang "Tất cả" và `.RAF` tay: TẠO LIST vẫn liệt kê `.JPG` của chính nó.
     h.app.tools.filter.list_dir = dir_text(&shoot.client());
-    h.app.tools.filter.transfer.all_exts = true;
-    h.app.tools.filter.transfer.custom_exts = "raf".into();
+    h.app.tools.filter.transfer.exts.all = true;
+    h.app.tools.filter.transfer.exts.custom = "raf".into();
     h.app.click_build_list();
     h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
     h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
@@ -893,7 +895,7 @@ fn build_list_reads_only_the_create_list_tabs_extensions() {
     // Đổi bộ của chính tab Tạo list (`.ARW` + `.XMP` tay) thì danh sách đổi theo, còn bộ của tab Lọc file không bị đụng.
     let filter_before = h.app.tools.filter.transfer.clone();
     h.app.tools.filter.list_dir = dir_text(&shoot.proj());
-    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
+    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false, false, false]; // chỉ .arw
     h.app.tools.filter.list_exts.custom = "xmp".into();
     h.app.click_build_list();
     h.pump_until_requests("log_usage lần hai", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == 2);
@@ -914,7 +916,7 @@ fn only_the_tab_with_an_empty_extension_set_complains() {
     let shoot = shoot();
 
     // Tab Tạo list hết đuôi, tab Lọc file vẫn còn đuôi: TẠO LIST dừng trước khi trừ phí.
-    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.tools.filter.list_exts = ExtPick::default();
     h.app.click_build_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy && a_log_is_empty(&h));
@@ -924,9 +926,9 @@ fn only_the_tab_with_an_empty_extension_set_complains() {
     // Tab Lọc file hết đuôi (không tick ô nào, không nhập tay, không "Tất cả"), tab Tạo list đã có đuôi trở lại: chỉ
     // BẮT ĐẦU phàn nàn, và chưa hỏi nơi lưu.
     h.app.tools.filter.list_log.clear();
-    h.app.tools.filter.list_exts = ExtPick::default();
+    h.app.tools.filter.list_exts = ExtPick::list_default();
     h.app.tools.filter.transfer.source = dir_text(&shoot.proj());
-    h.app.tools.filter.transfer.ticks = [false; QUICK_EXTS.len()];
+    h.app.tools.filter.transfer.exts = ExtPick::default();
     h.app.click_transfer_start();
     assert_eq!(h.app.tools.filter.log.text(), text("msg_no_ext"));
     assert!(h.app.tools.filter.list_log.is_empty());
@@ -1240,7 +1242,7 @@ fn a_folder_tree_without_matches_still_charges_but_writes_and_copies_nothing() {
     let album = album(&shoot);
     h.app.tools.filter.list_dir = dir_text(&album);
     h.app.tools.filter.list_mode = ListMode::Tree;
-    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.tools.filter.list_exts.ticks = [false; QUICK_EXTS.len()];
     h.app.tools.filter.list_exts.custom = "mp4".into(); // `Album` chỉ có .JPG, .TXT và .ARW
 
     for click in [PeaMarkApp::click_build_list, PeaMarkApp::click_copy_list] {
@@ -1300,7 +1302,7 @@ fn copy_needs_an_extension_and_a_real_folder_before_charging() {
     let mut h = logged_in("list_copy_checks", json!({"tools": 1}));
     let shoot = shoot();
 
-    h.app.tools.filter.list_exts.ticks = [false; 5];
+    h.app.tools.filter.list_exts = ExtPick::default();
     h.app.click_copy_list();
     assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
     assert!(!h.app.tools.filter.busy);
@@ -1400,8 +1402,8 @@ fn copy_reads_only_the_create_list_tabs_extensions() {
     h.app.tools.filter.list_dir = dir_text(&shoot.proj());
 
     // Tab Lọc file chọn "Tất cả" thì SAO CHÉP vẫn chỉ lấy `.ARW` + `.XMP` của chính tab Tạo list.
-    h.app.tools.filter.transfer.all_exts = true;
-    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false];
+    h.app.tools.filter.transfer.exts.all = true;
+    h.app.tools.filter.list_exts.ticks = [true, false, false, false, false, false, false]; // chỉ .arw
     h.app.tools.filter.list_exts.custom = "xmp".into();
     h.app.tools.filter.list_separator = "|".into();
     copy_list_and_wait(&mut h, 1);
@@ -1589,21 +1591,23 @@ fn text_alpha(out: &egui::FullOutput, label: &str) -> u8 {
         .unwrap_or_else(|| panic!("không thấy chữ {label:?}"))
 }
 
-/// Hai hàng chọn cách xuất canh thẳng cột ở mọi ngôn ngữ và cỡ cửa sổ: hai nhãn cùng cột, hai lựa chọn đầu cùng cột, mỗi
-/// nhãn đứng cùng dòng với các lựa chọn của nó, hàng "Định dạng danh sách" nằm dưới hàng "Kiểu xuất", hai nút nằm dưới cả hai
-/// hàng, và mọi nhãn nằm gọn trong cửa sổ. Chế độ cây thư mục làm mờ hàng định dạng (nhãn của hàng vẫn rõ để rê chuột đọc được
-/// gợi ý), hàng "Kiểu xuất" luôn rõ.
+/// Bố cục trang Tạo list ở mọi ngôn ngữ và cỡ cửa sổ, từ đầu vào tới kết quả: "Kiểu xuất" nằm trong thẻ thư mục dự án, ngay dưới ô
+/// thư mục và thẳng hàng bên trái với nhãn "Thư mục dự án"; thẻ bên dưới có hàng đuôi file, rồi hàng "Định dạng danh sách" (thẳng
+/// hàng bên trái với tiêu đề thẻ), rồi hai nút. Mỗi nhãn đứng cùng dòng với các lựa chọn của nó và mọi nhãn nằm gọn trong cửa sổ.
+/// Chế độ cây thư mục làm mờ hàng định dạng (nhãn của hàng vẫn rõ để rê chuột đọc được gợi ý), hàng "Kiểu xuất" luôn rõ.
 #[test]
-fn the_output_rows_line_up_and_fit_in_every_language_and_window() {
-    const KEYS: [&str; 8] = [
+fn the_create_list_page_runs_from_the_input_card_to_the_buttons_in_every_language_and_window() {
+    const KEYS: [&str; 10] = [
+        "lbl_project_dir",
         "lbl_list_mode",
         "opt_list_mode_files",
         "opt_list_mode_tree",
+        "f1_title",
+        "chk_all_exts",
         "lbl_list_format",
         "opt_list_separator",
         "opt_list_newline",
         "btn_list",
-        "btn_copy_list",
     ];
     for lang in Lang::ALL {
         let name = format!("list_rows_{}", lang.code());
@@ -1618,31 +1622,41 @@ fn the_output_rows_line_up_and_fit_in_every_language_and_window() {
                 let at = |key: &str| find_text(&out, tr(lang, key));
 
                 // Nằm gọn trong cửa sổ (nhãn toàn chữ Hán ở bản Trung không có nét vẽ nên không có khung để xét).
-                for key in KEYS {
+                for key in KEYS.into_iter().chain(["btn_copy_list"]) {
                     if let Some(rect) = at(key).1 {
                         assert!(screen.contains_rect(rect), "{what}: {key} {rect:?} tràn khỏi cửa sổ {screen:?}");
                     }
                 }
 
+                let project = at("lbl_project_dir").0;
+                let folder_button = find_text(&out, "📁").0;
                 let (mode_label, files, tree) =
                     (at("lbl_list_mode").0, at("opt_list_mode_files").0, at("opt_list_mode_tree").0);
+                let (title, all) = (at("f1_title").0, at("chk_all_exts").0);
                 let (format_label, separator, newline) =
                     (at("lbl_list_format").0, at("opt_list_separator").0, at("opt_list_newline").0);
                 let (export, copy) = (at("btn_list").0, at("btn_copy_list").0);
-                assert_eq!(mode_label.x, format_label.x, "{what}: hai nhãn không cùng cột");
-                assert_eq!(files.x, separator.x, "{what}: hai lựa chọn đầu không cùng cột");
-                assert!(files.x > mode_label.x, "{what}: lựa chọn phải nằm bên phải nhãn");
-                assert!(
-                    tree.x > files.x && newline.x > separator.x,
-                    "{what}: lựa chọn sau phải ở bên phải lựa chọn đầu"
-                );
                 let same_line = |a: f32, b: f32| (a - b).abs() < 6.0;
+
+                // Thẻ thư mục dự án: "Kiểu xuất" dưới ô thư mục, thẳng cột bên trái với nhãn của thẻ, lựa chọn nằm bên phải nhãn.
+                assert!(mode_label.y > folder_button.y + 10.0, "{what}: Kiểu xuất phải nằm dưới ô thư mục");
+                assert!(
+                    (mode_label.x - project.x).abs() < 1.5,
+                    "{what}: Kiểu xuất lệch trái: {mode_label:?} / {project:?}"
+                );
+                assert!(files.x > mode_label.x && tree.x > files.x, "{what}: lựa chọn phải nằm bên phải nhãn");
                 assert!(same_line(mode_label.y, files.y) && same_line(mode_label.y, tree.y), "{what}: hàng Kiểu xuất");
+
+                // Thẻ thứ hai nằm dưới thẻ thư mục: tiêu đề, hàng đuôi file, hàng định dạng rồi hai nút.
+                assert!(title.y > mode_label.y + 15.0, "{what}: thẻ tạo danh sách nằm dưới Kiểu xuất");
+                assert!(all.y > title.y + 10.0, "{what}: hàng đuôi nằm dưới tiêu đề thẻ");
+                assert!(format_label.y > all.y + 15.0, "{what}: hàng định dạng nằm dưới hàng đuôi");
+                assert!((format_label.x - title.x).abs() < 1.5, "{what}: hàng định dạng lệch trái: {format_label:?}");
+                assert!(separator.x > format_label.x && newline.x > separator.x, "{what}: thứ tự trong hàng định dạng");
                 assert!(
                     same_line(format_label.y, separator.y) && same_line(format_label.y, newline.y),
                     "{what}: hàng Định dạng danh sách"
                 );
-                assert!(format_label.y > mode_label.y + 15.0, "{what}: hàng định dạng phải nằm dưới hàng kiểu xuất");
                 assert!(export.y > format_label.y + 15.0 && same_line(export.y, copy.y), "{what}: hai nút nằm dưới");
 
                 let dimmed = mode == ListMode::Tree;
@@ -1655,6 +1669,398 @@ fn the_output_rows_line_up_and_fit_in_every_language_and_window() {
                 }
                 out.drop_without_applying_deltas();
             }
+        }
+    }
+}
+
+// ----- Bộ đuôi file dùng chung của hai tab: "Tất cả", ô .jpeg và ô "Đuôi khác" ---------------------------------------
+
+/// Thư mục `Everything` cho các test "Tất cả": bốn file thường ở gốc (`a.ARW`, `b.JPG`, `c.mp4`, `notes.txt`), hai file rác của
+/// hệ điều hành (`Thumbs.db`, `._b.JPG`), thư mục `Folder.JPG` (tên giống một ảnh, bên trong có `inner.txt`) và thư mục con `sub`
+/// (có `d.png`).
+fn everything(shoot: &Shoot) -> PathBuf {
+    let dir = shoot.root.path().join("Everything");
+    for name in ["a.ARW", "b.JPG", "c.mp4", "notes.txt", "Thumbs.db", "._b.JPG", "Folder.JPG/inner.txt", "sub/d.png"] {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, name);
+    }
+    dir
+}
+
+/// Bốn file thường nằm thẳng trong [`everything`], theo thứ tự chữ.
+const EVERYTHING_FILES: [&str; 4] = ["a.ARW", "b.JPG", "c.mp4", "notes.txt"];
+
+/// Cây của [`everything`] khi lấy mọi file: cả hai thư mục con (kể cả `Folder.JPG`) có mặt và đứng trước các file; file rác thì không.
+fn everything_tree() -> String {
+    [
+        "Everything",
+        "├── Folder.JPG",
+        "│   └── inner.txt",
+        "├── sub",
+        "│   └── d.png",
+        "├── a.ARW",
+        "├── b.JPG",
+        "├── c.mp4",
+        "└── notes.txt",
+    ]
+    .join(newline())
+}
+
+/// "Tất cả" ở tab Tạo list: chỉ cần bật ô đó là đủ (bình thường không chọn đuôi nào thì báo thiếu đuôi), các ô tick và ô "Đuôi khác"
+/// không còn tác dụng; XUẤT .TXT và SAO CHÉP liệt kê mọi file thường nằm thẳng trong thư mục: không có thư mục (kể cả `Folder.JPG`),
+/// không có file rác của hệ điều hành, không có `<tên thư mục>.txt` do chính lần xuất trước ghi ra. Log sử dụng ghi `*` thay cho
+/// danh sách đuôi.
+#[test]
+fn create_list_all_lists_every_regular_file_of_the_folder_and_nothing_else() {
+    let mut h = logged_in("list_all_flat", json!({"tools": 1}));
+    let shoot = shoot();
+    let dir = everything(&shoot);
+    let out = dir.join("Everything.txt");
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&dir);
+
+    // Không chọn gì thì thiếu đuôi; chỉ bật "Tất cả" (không tick, không nhập tay) là chạy được.
+    h.app.tools.filter.list_exts = ExtPick::default();
+    h.app.click_build_list();
+    assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"));
+    assert!(!h.app.tools.filter.busy && !out.exists());
+    h.app.tools.filter.list_exts.all = true;
+    export_list_and_wait(&mut h, 1);
+    assert_eq!(default_list_names(&out), EVERYTHING_FILES);
+    let created = fill(text("msg_list_created"), &[("path", &out.to_string_lossy())]);
+    assert_eq!(h.app.tools.filter.list_log.text(), created);
+    let usage = &h.server.requests_to("/log_usage.php")[0];
+    assert_eq!(field(usage, "tool_name"), "Build List");
+    assert_eq!(field(usage, "details"), r#"{"extensions": ["*"]}"#);
+
+    // Ô tick và ô "Đuôi khác" (ở đây `.png` và `xyz`) không có tác dụng khi bật "Tất cả"; `Everything.txt` vừa ghi nằm sẵn trong
+    // thư mục nhưng không lọt vào danh sách mới, cả khi xuất lại lẫn khi chép.
+    let pick = &mut h.app.tools.filter.list_exts;
+    pick.ticks = [false, false, false, false, false, false, true];
+    pick.custom = "xyz".into();
+    export_list_and_wait(&mut h, 2);
+    assert_eq!(default_list_names(&out), EVERYTHING_FILES);
+    copy_list_and_wait(&mut h, 3);
+    assert_eq!(list_entries(h.copied.last().unwrap(), &ListFormat::default()), EVERYTHING_FILES);
+    assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_list_copied"), &[("n", "4")]));
+    for usage in h.server.requests_to("/log_usage.php") {
+        assert_eq!(field(&usage, "details"), r#"{"extensions": ["*"]}"#);
+    }
+    assert!(a_log_is_empty(&h), "kết quả của Tạo list không được ghi vào log của tab Lọc file");
+}
+
+/// "Tất cả" ở chế độ cây thư mục: cây gồm mọi file của mọi thư mục con (thư mục đứng trước file, file rác không có mặt); các file
+/// `Everything.txt` và `Everything_tree.txt` mà lần xuất trước ghi vào thư mục gốc không lọt vào cây hay danh sách của lần sau.
+#[test]
+fn create_list_all_draws_the_tree_of_every_file_and_never_lists_its_own_exports() {
+    let mut h = logged_in("list_all_tree", json!({"tools": 1}));
+    let shoot = shoot();
+    let dir = everything(&shoot);
+    let (list_file, tree_file) = (dir.join("Everything.txt"), dir.join("Everything_tree.txt"));
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&dir);
+    h.app.tools.filter.list_exts.all = true;
+    h.app.tools.filter.list_mode = ListMode::Tree;
+
+    copy_list_and_wait(&mut h, 1);
+    assert_eq!(h.copied.last().unwrap(), &everything_tree());
+    assert_eq!(h.app.tools.filter.list_log.text(), fill(text("msg_tree_copied"), &[("n", "6")]));
+    assert!(!list_file.exists() && !tree_file.exists(), "SAO CHÉP không ghi file");
+
+    // Xuất cây ra file rồi xuất danh sách file: mỗi cái vào file riêng, và cái nọ không lọt vào cái kia.
+    export_list_and_wait(&mut h, 2);
+    assert_eq!(fs::read_to_string(&tree_file).unwrap(), everything_tree());
+    h.app.tools.filter.list_mode = ListMode::Files;
+    export_list_and_wait(&mut h, 3);
+    assert_eq!(default_list_names(&list_file), EVERYTHING_FILES);
+
+    // Cả hai file nay nằm sẵn trong thư mục gốc, nhưng cây và danh sách xuất lại vẫn y như cũ.
+    h.app.tools.filter.list_mode = ListMode::Tree;
+    copy_list_and_wait(&mut h, 4);
+    assert_eq!(h.copied.last().unwrap(), &everything_tree());
+    export_list_and_wait(&mut h, 5);
+    assert_eq!(fs::read_to_string(&tree_file).unwrap(), everything_tree());
+    h.app.tools.filter.list_mode = ListMode::Files;
+    copy_list_and_wait(&mut h, 6);
+    assert_eq!(list_entries(h.copied.last().unwrap(), &ListFormat::default()), EVERYTHING_FILES);
+    for usage in h.server.requests_to("/log_usage.php") {
+        assert_eq!(field(&usage, "details"), r#"{"extensions": ["*"]}"#);
+    }
+}
+
+/// Thư mục không có file nào để liệt kê ("Tất cả" ở thư mục rỗng, chỉ có file rác, hoặc chỉ có thư mục con ở kiểu danh sách file):
+/// log nói "không có file nào" (không phải "không khớp đuôi nào"), vẫn bị tính phí như mọi lần Tạo list không ra gì, không ghi
+/// file, không chép, không ghi log sử dụng. Cây của thư mục chỉ có thư mục con thì có nội dung.
+#[test]
+fn create_list_all_in_a_folder_without_files_says_so_and_still_charges() {
+    let mut h = logged_in("list_all_empty", json!({"tools": 1}));
+    let shoot = shoot();
+    let root = shoot.root.path();
+    let (empty, junk, only_folders) = (root.join("Empty"), root.join("OnlyJunk"), root.join("OnlyFolders"));
+    fs::create_dir_all(&empty).unwrap();
+    fs::create_dir_all(&junk).unwrap();
+    for name in ["Thumbs.db", "._a.ARW", ".DS_Store"] {
+        write(&junk.join(name), name);
+    }
+    fs::create_dir_all(only_folders.join("sub")).unwrap();
+    write(&only_folders.join("sub").join("x.txt"), "x");
+    h.app.tools.filter.list_exts.all = true;
+
+    let runs = [
+        (&empty, ListMode::Files),
+        (&junk, ListMode::Files),
+        (&only_folders, ListMode::Files),
+        (&empty, ListMode::Tree),
+        (&junk, ListMode::Tree),
+    ];
+    let mut clicks = 0;
+    for (dir, mode) in runs {
+        h.app.tools.filter.list_dir = dir_text(dir);
+        h.app.tools.filter.list_mode = mode;
+        for click in [PeaMarkApp::click_build_list, PeaMarkApp::click_copy_list] {
+            h.app.tools.filter.list_log.clear();
+            click(&mut h.app);
+            h.pump_until("Tạo list xong", |a| !a.tools.filter.busy);
+            clicks += 1;
+            let what = format!("{} ({mode:?})", dir.display());
+            assert_eq!(h.app.tools.filter.list_log.text(), text("msg_list_empty_all"), "{what}");
+            assert_eq!(h.app.tools.filter.list_log.lines()[0].kind, LogKind::Hint, "{what}");
+        }
+    }
+    h.settle(150);
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), clicks, "mỗi lần bấm đều bị trừ phí");
+    assert!(h.server.requests_to("/log_usage.php").is_empty());
+    assert!(h.copied.is_empty(), "không có gì để chép");
+    for (dir, name) in [(&empty, "Empty"), (&junk, "OnlyJunk"), (&only_folders, "OnlyFolders")] {
+        assert!(!dir.join(format!("{name}.txt")).exists() && !dir.join(format!("{name}_tree.txt")).exists(), "{name}");
+    }
+
+    // Chế độ cây: thư mục chỉ có thư mục con thì đã có file bên trong, nên có cây.
+    h.app.tools.filter.list_dir = dir_text(&only_folders);
+    h.app.tools.filter.list_mode = ListMode::Tree;
+    copy_list_and_wait(&mut h, 1);
+    assert_eq!(h.copied.last().unwrap(), &["OnlyFolders", "└── sub", "    └── x.txt"].join(newline()));
+}
+
+/// Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg` (không gộp `.jpg`); muốn lấy `.jpg` thì gõ `jpg` ở ô "Đuôi khác" (vì vậy tab Tạo list mở ra
+/// với ô này ghi sẵn `jpg`). Log sử dụng ghi đúng bộ đuôi đã dùng: ô tick trước, ô nhập tay sau.
+#[test]
+fn the_jpeg_box_matches_only_jpeg_and_jpg_goes_in_the_other_extensions_box() {
+    let mut h = logged_in("list_jpeg_vs_jpg", json!({"tools": 1}));
+    let shoot = shoot();
+    let pics = shoot.root.path().join("Pics");
+    fs::create_dir_all(&pics).unwrap();
+    for name in ["a.jpeg", "B.JPEG", "c.jpg", "D.JPG", "e.png"] {
+        write(&pics.join(name), name);
+    }
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&pics);
+
+    let (none, jpeg, png) = (
+        [false; 7],
+        [false, false, false, true, false, false, false],
+        [false, false, false, false, false, false, true],
+    );
+    let cases: [([bool; 7], &str, &[&str], &str); 4] = [
+        (jpeg, "", &["B.JPEG", "a.jpeg"], r#"[".JPEG"]"#),
+        (jpeg, "jpg", &["B.JPEG", "D.JPG", "a.jpeg", "c.jpg"], r#"[".JPEG", ".JPG"]"#),
+        (none, "jpg", &["D.JPG", "c.jpg"], r#"[".JPG"]"#), // lựa chọn khởi đầu của tab Tạo list
+        (png, "", &["e.png"], r#"[".PNG"]"#),
+    ];
+    for (i, (ticks, custom, expected, labels)) in cases.into_iter().enumerate() {
+        let pick = &mut h.app.tools.filter.list_exts;
+        pick.ticks = ticks;
+        pick.custom = custom.into();
+        copy_list_and_wait(&mut h, i + 1);
+        let pasted = list_entries(h.copied.last().unwrap(), &ListFormat::default());
+        assert_eq!(pasted, expected, "ticks {ticks:?} + ô nhập {custom:?}");
+        let details = field(&h.server.requests_to("/log_usage.php")[i], "details");
+        assert_eq!(details, format!(r#"{{"extensions": {labels}}}"#), "ticks {ticks:?} + ô nhập {custom:?}");
+    }
+}
+
+/// Ô "Đuôi khác" nhận đuôi gõ theo mọi cách quen tay: có hay không có dấu chấm, hoa hay thường, cách nhau bằng dấu phẩy, chấm phẩy,
+/// khoảng trắng hay tab, kể cả dạng `*.jpg`; chữ gợi ý `cr2, mov, .txt` dùng được nguyên văn. Ô tick và ô nhập tay cộng lại với nhau.
+/// Chỉ có dấu sao, dấu chấm hay dấu chấm phẩy thì chưa phải đuôi nào: báo thiếu đuôi, chưa trừ phí.
+#[test]
+fn the_other_extensions_box_takes_extensions_however_they_are_typed() {
+    let mut h = logged_in("list_typed_exts", json!({"tools": 1}));
+    let shoot = shoot();
+    let mixed = shoot.root.path().join("Mixed");
+    fs::create_dir_all(&mixed).unwrap();
+    for name in ["a.CR2", "b.MOV", "c.txt", "d.jpg", "e.arw", "f.doc"] {
+        write(&mixed.join(name), name);
+    }
+    h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
+    h.app.tools.filter.list_dir = dir_text(&mixed);
+
+    let (none, arw) = ([false; 7], [true, false, false, false, false, false, false]);
+    let cases: [(&str, [bool; 7], &[&str]); 6] = [
+        ("cr2, mov, .txt", none, &["a.CR2", "b.MOV", "c.txt"]), // đúng chữ gợi ý
+        ("*.jpg; mov", none, &["b.MOV", "d.jpg"]),
+        ("  .CR2 ,, cr2;  Cr2 ", none, &["a.CR2"]),
+        ("DOC\tTXT", none, &["c.txt", "f.doc"]),
+        ("cr2", arw, &["a.CR2", "e.arw"]),
+        ("MOV", arw, &["b.MOV", "e.arw"]),
+    ];
+    for (i, (custom, ticks, expected)) in cases.into_iter().enumerate() {
+        let pick = &mut h.app.tools.filter.list_exts;
+        pick.ticks = ticks;
+        pick.custom = custom.into();
+        copy_list_and_wait(&mut h, i + 1);
+        let pasted = list_entries(h.copied.last().unwrap(), &ListFormat::default());
+        assert_eq!(pasted, expected, "ô nhập {custom:?}");
+    }
+
+    let charged = h.server.requests_to("/deduct_balance.php").len();
+    for custom in ["*", ".", ";", " ; * ", "*."] {
+        h.app.tools.filter.list_exts.ticks = [false; 7];
+        h.app.tools.filter.list_exts.custom = custom.into();
+        h.app.click_copy_list();
+        assert_eq!(h.app.tools.filter.list_log.text(), text("msg_no_ext"), "ô nhập {custom:?}");
+        assert!(!h.app.tools.filter.busy);
+    }
+    h.settle(100);
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), charged, "lỗi đầu vào: chưa trừ phí");
+}
+
+/// Gõ bằng bàn phím vào ô "Đuôi khác" ghi vào đúng bộ đuôi của tab đang mở (Tạo list hay Lọc file); khi "Tất cả" đang bật thì ô bị khoá
+/// nên gõ vào không đổi gì.
+#[test]
+fn typing_in_the_other_extensions_box_fills_the_extension_set_of_its_own_tab() {
+    let mut h = logged_in("typing_exts", json!({}));
+    h.app.tools.filter.list_exts.custom.clear();
+    h.app.tools.filter.transfer.exts.custom.clear();
+
+    // Tab Tạo list với "Tất cả" bật: ô bị khoá, bấm vào rồi gõ không có tác dụng.
+    h.app.page = Page::BuildList;
+    h.app.tools.filter.list_exts.all = true;
+    h.render(3);
+    h.click_label(text("ph_custom_exts"));
+    type_text(&mut h, "xyz");
+    assert!(h.app.tools.filter.list_exts.custom.is_empty(), "ô bị khoá không nhận chữ");
+
+    // Tắt "Tất cả": gõ được; mỗi tab nhận chữ của riêng mình.
+    h.app.tools.filter.list_exts.all = false;
+    h.render(3);
+    h.click_label(text("ph_custom_exts"));
+    type_text(&mut h, "cr2, mov");
+    assert_eq!(h.app.tools.filter.list_exts.custom, "cr2, mov");
+    assert!(h.app.tools.filter.transfer.exts.custom.is_empty());
+
+    h.app.page = Page::Filter;
+    h.render(3);
+    h.click_label(text("ph_custom_exts"));
+    type_text(&mut h, ".txt");
+    assert_eq!(h.app.tools.filter.transfer.exts.custom, ".txt");
+    assert_eq!(h.app.tools.filter.list_exts.custom, "cr2, mov", "tab Tạo list không đổi");
+}
+
+/// Ô "Tất cả" của tab Tạo list: bật thì các ô đuôi và ô "Đuôi khác" bị làm mờ và không nhận bấm (lựa chọn của chúng vẫn được giữ),
+/// tắt thì dùng lại; ô "Tất cả" thì luôn rõ.
+#[test]
+fn the_create_list_all_checkbox_turns_the_other_extension_boxes_off_and_keeps_their_choices() {
+    let mut h = logged_in("list_all_checkbox", json!({}));
+    h.app.page = Page::BuildList;
+    let ticks = |h: &Harness| h.app.tools.filter.list_exts.ticks;
+    let alpha = |h: &mut Harness, label: &str| {
+        let out = render_at_size(h, 1120.0, 740.0);
+        let a = text_alpha(&out, label);
+        out.drop_without_applying_deltas();
+        a
+    };
+    h.render(3);
+
+    // Chưa bật "Tất cả": ô đuôi nhận bấm (khởi đầu không tick ô nào).
+    assert_eq!(ticks(&h), [false; 7]);
+    h.click_label(".arw");
+    h.click_label(".jpeg");
+    assert_eq!(ticks(&h), [true, false, false, true, false, false, false]);
+    assert_eq!(alpha(&mut h, ".cr3"), 255);
+
+    // Bật "Tất cả": các ô đuôi không nhận bấm nữa, ô nhập tay giữ nguyên chữ `jpg` ghi sẵn.
+    h.click_label(text("chk_all_exts"));
+    assert!(h.app.tools.filter.list_exts.all);
+    h.render(3);
+    h.click_label(".arw");
+    h.click_label(".cr3");
+    assert_eq!(ticks(&h), [true, false, false, true, false, false, false], "lúc chọn Tất cả, các ô đuôi không đổi");
+    assert_eq!(h.app.tools.filter.list_exts.custom, "jpg");
+    assert_eq!(alpha(&mut h, text("chk_all_exts")), 255, "ô Tất cả luôn rõ");
+    for label in [".cr3", ".jpeg", text("lbl_custom_exts")] {
+        assert!(alpha(&mut h, label) < 255, "{label:?} phải bị làm mờ khi chọn Tất cả");
+    }
+
+    // Tắt lại: lựa chọn cũ còn nguyên và các ô dùng được trở lại.
+    h.click_label(text("chk_all_exts"));
+    assert!(!h.app.tools.filter.list_exts.all);
+    h.render(3);
+    assert_eq!(ticks(&h), [true, false, false, true, false, false, false]);
+    h.click_label(".cr3");
+    assert_eq!(ticks(&h), [true, true, false, true, false, false, false]);
+    assert_eq!(alpha(&mut h, ".cr3"), 255);
+}
+
+/// Hai tab dùng chung một hàng đuôi file: cùng các ô theo cùng thứ tự ("Tất cả", rồi `.arw .cr3 .dng .jpeg .mp4 .nef .png`, rồi nhãn
+/// và ô "Đuôi khác" với cùng chữ gợi ý), và khoảng cách giữa các phần tử giống hệt nhau ở mọi ngôn ngữ và cỡ cửa sổ.
+#[test]
+fn both_file_tabs_draw_the_same_extension_row_in_every_language() {
+    for lang in Lang::ALL {
+        let name = format!("same_ext_row_{}", lang.code());
+        let mut h = logged_in_with(&name, Setup { lang, ..Setup::default() }, "me@example.com", 12, 3);
+        // Để trống ô "Đuôi khác" ở cả hai tab thì chữ gợi ý hiện ra ở cả hai (Tạo list mở ra với `jpg` ghi sẵn).
+        h.app.tools.filter.list_exts.custom.clear();
+        h.app.tools.filter.transfer.exts.custom.clear();
+        let row = [
+            tr(lang, "chk_all_exts"),
+            ".arw",
+            ".cr3",
+            ".dng",
+            ".jpeg",
+            ".mp4",
+            ".nef",
+            ".png",
+            tr(lang, "lbl_custom_exts"),
+            tr(lang, "ph_custom_exts"),
+        ];
+        for (width, height) in [(1120.0, 740.0), (1500.0, 900.0)] {
+            let mut rows: Vec<Vec<egui::Pos2>> = Vec::new();
+            for page in [Page::BuildList, Page::Filter] {
+                h.app.page = page;
+                let out = render_at_size(&mut h, width, height);
+                rows.push(row.iter().map(|label| find_text(&out, label).0).collect());
+                out.drop_without_applying_deltas();
+            }
+            let (list, filter) = (&rows[0], &rows[1]);
+            for (i, label) in row.iter().enumerate() {
+                let (a, b) = (list[i] - list[0], filter[i] - filter[0]);
+                assert!(
+                    (a - b).length() < 0.5,
+                    "{}/{width}x{height}: {label:?} cách ô \"Tất cả\" {a:?} ở Tạo list nhưng {b:?} ở Lọc file",
+                    lang.code()
+                );
+            }
+        }
+    }
+}
+
+/// Chữ và gợi ý của hàng đuôi file dùng chung có đủ ở ba ngôn ngữ; gợi ý của ô "Đuôi khác" nêu `cr2, mov, .txt` và nói rõ `.jpg` gõ ở ô
+/// này còn ô `.jpeg` chỉ khớp `.jpeg`.
+#[test]
+fn the_extension_row_texts_and_tooltips_exist_in_every_language() {
+    for lang in Lang::ALL {
+        let code = lang.code();
+        for key in ["chk_all_exts", "lbl_custom_exts", "ph_custom_exts", "msg_list_empty_all"] {
+            assert_ne!(tr(lang, key), key, "{code}: thiếu chữ {key}");
+        }
+        assert!(tr(lang, "ph_custom_exts").contains("cr2, mov, .txt"), "{code}: gợi ý của ô Đuôi khác");
+        for key in ["tt_tr_all_exts", "tt_list_all_exts", "tt_custom_exts"] {
+            assert!(!tooltip(lang, key).is_empty(), "{code}: thiếu gợi ý {key}");
+        }
+        let tip = tooltip(lang, "tt_custom_exts");
+        for needed in ["cr2, mov, .txt", ".jpg", ".jpeg"] {
+            assert!(tip.contains(needed), "{code}: gợi ý của ô Đuôi khác phải nêu {needed:?}: {tip}");
         }
     }
 }

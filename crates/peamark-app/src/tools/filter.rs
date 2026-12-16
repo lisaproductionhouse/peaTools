@@ -2,8 +2,9 @@
 //! Lọc file ("Lọc & Sao chép").
 //!
 //! Bản Python để Tạo list và lọc trong một tab nên dùng chung một thư mục dự án, một bộ đuôi file và một ô log. Bản này
-//! tách thành hai tab theo yêu cầu của chủ dự án, mỗi tab có ô log và bộ chọn đuôi file riêng (Tạo list: `ExtPick`; Lọc
-//! file: `TransferState`); hai tab chỉ còn chung cờ "đang chạy" (`FilterState::busy`).
+//! tách thành hai tab theo yêu cầu của chủ dự án, mỗi tab có ô log và lựa chọn đuôi file riêng; hai tab chỉ còn chung cờ
+//! "đang chạy" (`FilterState::busy`). Lựa chọn đuôi file của hai tab cùng một kiểu (`ExtPick`: "Tất cả", các ô tick
+//! `QUICK_EXTS`, ô "Đuôi khác"), cùng một hàng giao diện và cùng một cách đọc ra `ExtFilter`; chỉ khác lựa chọn khởi đầu.
 //!
 //! Tab Lọc file (`TransferState`) học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit: chọn thư mục nguồn,
 //! danh sách lọc tuỳ chọn (file .txt hoặc thư mục), kiểu khớp, đuôi file ("Tất cả" hoặc các đuôi), sao chép hay di chuyển
@@ -54,31 +55,66 @@ impl Progress {
     }
 }
 
-/// Bộ chọn đuôi file của tab Tạo list: các ô tick theo thứ tự `core::BUILD_EXTS` (`build_ext_vars` của bản Python) và ô
-/// nhập đuôi tay (`entry_custom_ext`). Khởi đầu chỉ tick `.JPG`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Đuôi được tick sẵn khi mở app ở tab Lọc file: RAW của Sony, Canon, Adobe và Nikon. `.jpeg`, `.mp4` và `.png` để người
+/// dùng tự tick vì tab này chủ yếu dùng cho ảnh RAW.
+const TRANSFER_TICKED: [&str; 4] = [".arw", ".cr3", ".dng", ".nef"];
+
+/// Chữ điền sẵn ở ô "Đuôi khác" của tab Tạo list khi mở app: `jpg`, ảnh máy ảnh mà khách chọn, thứ mà tab này thường liệt
+/// kê (trước đây là ô `.JPG` tick sẵn). Ô tick `.jpeg` không gộp `.jpg` nên đuôi này nằm ở ô nhập tay.
+const LIST_CUSTOM: &str = "jpg";
+
+/// Lựa chọn đuôi file dùng chung của hai tab Tạo list và Lọc file: ô "Tất cả", các ô tick theo thứ tự `QUICK_EXTS` và ô
+/// nhập "Đuôi khác".
+///
+/// Hai tab dùng đúng kiểu này, cùng một hàng giao diện (`ui::tool_common::ext_row`) và cùng một cách đọc ra bộ lọc
+/// ([`ExtPick::filter`]) nên không thể lệch nhau; chỉ khác lựa chọn khởi đầu ([`ExtPick::list_default`],
+/// [`ExtPick::transfer_default`]). `Default` là lựa chọn trống: không tick ô nào, ô nhập trống.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtPick {
-    pub ticks: [bool; core::BUILD_EXTS.len()],
+    /// Ô "Tất cả": không phân biệt đuôi file, mọi file đều được quét ([`ExtFilter::Any`]), chỉ điều kiện lọc của tab (danh
+    /// sách lọc, thư mục) quyết định. Khi bật, các ô tick và ô nhập đuôi bị khoá và không có tác dụng (giữ nguyên để bật lại
+    /// khi bỏ chọn "Tất cả").
+    pub all: bool,
+    /// Các ô tick đuôi file, thứ tự `QUICK_EXTS`.
+    pub ticks: [bool; QUICK_EXTS.len()],
+    /// Đuôi khác (`.cr2`, `.raf`, `.jpg`, `.mov`, `.txt`...), cách nhau bởi dấu phẩy hoặc khoảng trắng, có hay không có dấu
+    /// chấm.
     pub custom: String,
 }
 
-impl Default for ExtPick {
-    /// Chỉ tick `.JPG` (`core::DEFAULT_CHECKED_EXT`), ô nhập tay trống.
-    fn default() -> Self {
-        let mut ticks = [false; core::BUILD_EXTS.len()];
-        for (tick, ext) in ticks.iter_mut().zip(core::BUILD_EXTS) {
-            *tick = ext == core::DEFAULT_CHECKED_EXT;
-        }
-        ExtPick { ticks, custom: String::new() }
-    }
-}
-
 impl ExtPick {
-    /// Đuôi file đang chọn: các ô đã tick (viết hoa) rồi các đuôi nhập tay.
-    pub fn selected(&self) -> Vec<String> {
-        let checked: Vec<&str> =
-            core::BUILD_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
-        core::collect_exts(&checked, &self.custom)
+    /// "Tất cả" tắt, chỉ tick các đuôi trong `ticked` (phải là đuôi của `QUICK_EXTS`), ô "Đuôi khác" điền sẵn `custom`.
+    fn starting_with(ticked: &[&str], custom: &str) -> ExtPick {
+        let mut ticks = [false; QUICK_EXTS.len()];
+        for (tick, ext) in ticks.iter_mut().zip(QUICK_EXTS) {
+            *tick = ticked.contains(&ext);
+        }
+        ExtPick { all: false, ticks, custom: custom.to_string() }
+    }
+
+    /// Lựa chọn khởi đầu của tab Tạo list: không tick ô nào, ô "Đuôi khác" điền sẵn `jpg`.
+    pub fn list_default() -> ExtPick {
+        ExtPick::starting_with(&[], LIST_CUSTOM)
+    }
+
+    /// Lựa chọn khởi đầu của tab Lọc file: tick bốn đuôi RAW (`.arw`, `.cr3`, `.dng`, `.nef`), ô "Đuôi khác" trống.
+    pub fn transfer_default() -> ExtPick {
+        ExtPick::starting_with(&TRANSFER_TICKED, "")
+    }
+
+    /// Đuôi file cần quét: [`ExtFilter::Any`] khi bật "Tất cả" (các ô còn lại không có tác dụng); không thì các ô đã tick
+    /// (viết hoa) rồi các đuôi nhập tay. Ô nhập tay ghi "cách nhau bởi dấu phẩy" nhưng người dùng hay gõ `jpg; xmp` hay
+    /// `*.jpg`: chấm phẩy và dấu sao không bao giờ nằm trong đuôi file nên coi như khoảng trắng (bộ tách dùng chung chỉ
+    /// biết dấu phẩy và khoảng trắng, sẽ ra đuôi `.JPG;` hay `.*.JPG` không khớp gì). Không có đuôi nào (không tick ô nào,
+    /// ô nhập trống) là `ExtFilter::Only` rỗng: nơi gọi báo "chưa chọn định dạng" thay vì quét.
+    pub fn filter(&self) -> ExtFilter {
+        if self.all {
+            return ExtFilter::Any;
+        }
+        let checked: Vec<&str> = QUICK_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
+        let mut exts = core::collect_exts(&checked, &self.custom.replace([';', '*'], " "));
+        exts.retain(|ext| ext != "."); // "*." hay "." một mình không phải đuôi file nào
+        ExtFilter::Only(exts)
     }
 }
 
@@ -110,13 +146,9 @@ pub struct TransferState {
     /// Danh sách lọc: file .txt hoặc thư mục. Trống là không lọc, lấy mọi file khớp đuôi.
     pub list: String,
     pub match_mode: MatchMode,
-    /// Ô "Tất cả": không phân biệt đuôi file, quét mọi file và chỉ danh sách lọc quyết định. Khi bật, các ô tick và ô nhập
-    /// đuôi bị khoá và không có tác dụng (giữ nguyên để bật lại khi bỏ chọn "Tất cả"). Khởi đầu tắt.
-    pub all_exts: bool,
-    /// Các ô tick đuôi file, thứ tự `QUICK_EXTS`; khởi đầu tick hết.
-    pub ticks: [bool; QUICK_EXTS.len()],
-    /// Đuôi khác, cách nhau bởi dấu phẩy.
-    pub custom_exts: String,
+    /// Đuôi file cần quét, cùng kiểu với tab Tạo list. Với "Tất cả" thì quét mọi file và chỉ danh sách lọc quyết định.
+    /// Khởi đầu: "Tất cả" tắt, tick bốn đuôi RAW ([`ExtPick::transfer_default`]).
+    pub exts: ExtPick,
     /// Quét cả thư mục con của thư mục nguồn.
     pub recursive: bool,
     pub action: Action,
@@ -131,9 +163,7 @@ impl Default for TransferState {
             source: String::new(),
             list: String::new(),
             match_mode: MatchMode::default(),
-            all_exts: false,
-            ticks: [true; QUICK_EXTS.len()],
-            custom_exts: String::new(),
+            exts: ExtPick::transfer_default(),
             recursive: true,
             action: Action::default(),
             on_conflict: OnConflict::default(),
@@ -143,20 +173,6 @@ impl Default for TransferState {
 }
 
 impl TransferState {
-    /// Đuôi file cần quét: [`ExtFilter::Any`] khi bật "Tất cả" (các ô còn lại không có tác dụng); không thì các ô đã tick
-    /// (viết hoa) rồi các đuôi nhập tay. Ô nhập tay ghi "cách nhau bởi dấu phẩy" nhưng người dùng hay gõ `jpg; xmp` hay
-    /// `*.jpg`: chấm phẩy và dấu sao không bao giờ nằm trong đuôi file nên coi như khoảng trắng (bộ tách dùng chung chỉ
-    /// biết dấu phẩy và khoảng trắng, sẽ ra đuôi `.JPG;` hay `.*.JPG` không khớp gì).
-    pub fn exts(&self) -> ExtFilter {
-        if self.all_exts {
-            return ExtFilter::Any;
-        }
-        let checked: Vec<&str> = QUICK_EXTS.iter().zip(self.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect();
-        let mut exts = core::collect_exts(&checked, &self.custom_exts.replace([';', '*'], " "));
-        exts.retain(|ext| ext != "."); // "*." hay "." một mình không phải đuôi file nào
-        ExtFilter::Only(exts)
-    }
-
     /// Xếp các đường dẫn kéo-thả từ Explorer vào ô thư mục nguồn và ô danh sách lọc (Windows không báo vị trí con trỏ lúc
     /// thả nên không biết người dùng nhắm ô nào, phải đoán):
     ///
@@ -197,7 +213,8 @@ pub struct FilterState {
     /// Thư mục dự án của tab Tạo list (`tools_dir_var` của bản Python): ô nhập của tab đó, thư mục mà XUẤT .TXT và SAO
     /// CHÉP liệt kê.
     pub list_dir: String,
-    /// Đuôi file của tab Tạo list: những đuôi mà XUẤT .TXT và SAO CHÉP liệt kê.
+    /// Đuôi file của tab Tạo list: những đuôi mà XUẤT .TXT và SAO CHÉP liệt kê, hoặc "Tất cả" (mọi file). Khởi đầu: ô "Đuôi
+    /// khác" điền sẵn `jpg` ([`ExtPick::list_default`]).
     pub list_exts: ExtPick,
     /// Tab Tạo list xuất danh sách tên file hay cây thư mục.
     pub list_mode: ListMode,
@@ -222,7 +239,7 @@ impl FilterState {
     pub fn new(dir: &str) -> FilterState {
         FilterState {
             list_dir: dir.to_string(),
-            list_exts: ExtPick::default(),
+            list_exts: ExtPick::list_default(),
             list_mode: ListMode::default(),
             list_join: ListJoin::default(),
             list_separator: DEFAULT_SEPARATOR.to_string(),
@@ -293,7 +310,8 @@ pub enum ListTarget {
 
 pub struct BuildJob {
     pub dir: PathBuf,
-    pub exts: Vec<String>,
+    /// Đuôi file cần liệt kê, hoặc `ExtFilter::Any` khi chọn "Tất cả".
+    pub exts: ExtFilter,
     /// Cách xuất đang chọn (`FilterState::list_output`), dùng cho cả file lẫn clipboard.
     pub output: ListOutput,
     pub target: ListTarget,
@@ -336,10 +354,12 @@ pub fn build_list(svc: &Service, out: &ToolOut, job: BuildJob) {
         Ok(Some(done)) => {
             out.log(tool, LogKind::Success, done, true);
             out.idle(tool);
-            bill.log_usage(svc, "Build List", &json!({"extensions": exts}), amounts);
+            bill.log_usage(svc, "Build List", &json!({"extensions": exts.labels()}), amounts);
         }
         Ok(None) => {
-            out.log(tool, LogKind::Hint, tr(lang, "msg_list_empty"), true);
+            // "Tất cả" mà vẫn không có gì: thư mục không có file nào, không phải do đuôi file.
+            let key = if exts == ExtFilter::Any { "msg_list_empty_all" } else { "msg_list_empty" };
+            out.log(tool, LogKind::Hint, tr(lang, key), true);
             out.idle(tool);
         }
         Err(text) => {
@@ -581,51 +601,72 @@ mod tests {
     #[test]
     fn transfer_defaults_pick_the_raw_extensions_and_the_safe_choices() {
         let st = TransferState::default();
-        assert!(!st.all_exts, "\"Tất cả\" khởi đầu tắt");
-        assert_eq!(st.exts(), only(&[".ARW", ".CR2", ".CR3", ".NEF", ".RAF", ".DNG"]));
+        assert!(!st.exts.all, "\"Tất cả\" khởi đầu tắt");
+        assert_eq!(st.exts, ExtPick::transfer_default());
+        assert_eq!(st.exts.filter(), only(&[".ARW", ".CR3", ".DNG", ".NEF"]));
         assert!(st.recursive && st.source.is_empty() && st.list.is_empty() && st.last_dest.is_empty());
         assert_eq!((st.match_mode, st.action, st.on_conflict), (MatchMode::Exact, Action::Copy, OnConflict::Skip));
     }
 
     #[test]
-    fn extensions_follow_the_ticks_then_the_custom_field() {
-        let mut st = TransferState {
-            ticks: [true, false, false, true, false, false],
-            custom_exts: "jpg, .xmp  cos".into(),
-            ..TransferState::default()
+    fn the_list_default_keeps_listing_jpg_through_the_other_extensions_box() {
+        let pick = ExtPick::list_default();
+        assert!(!pick.all && pick.ticks.iter().all(|on| !on) && pick.custom == "jpg");
+        assert_eq!(pick.filter(), only(&[".JPG"]));
+        assert_eq!(FilterState::new("/x").list_exts, pick);
+    }
+
+    #[test]
+    fn the_default_picks_only_tick_extensions_that_exist() {
+        let ticked = |pick: &ExtPick| -> Vec<&'static str> {
+            QUICK_EXTS.iter().zip(pick.ticks).filter(|(_, on)| *on).map(|(ext, _)| *ext).collect()
         };
-        assert_eq!(st.exts(), only(&[".ARW", ".NEF", ".JPG", ".XMP", ".COS"]));
-        st.ticks = [false; QUICK_EXTS.len()];
-        st.custom_exts.clear();
-        assert!(st.exts().is_empty());
+        assert_eq!(ticked(&ExtPick::transfer_default()), TRANSFER_TICKED, "mỗi đuôi tick sẵn phải có trong QUICK_EXTS");
+        assert!(ticked(&ExtPick::list_default()).is_empty());
+        assert_eq!(ExtPick::default(), ExtPick { all: false, ticks: [false; QUICK_EXTS.len()], custom: String::new() });
+        assert!(ExtPick::default().filter().is_empty(), "lựa chọn trống không quét gì");
+    }
+
+    #[test]
+    fn extensions_follow_the_ticks_then_the_custom_field() {
+        // `.arw` và `.nef` là ô thứ nhất và thứ sáu của `QUICK_EXTS`.
+        let mut pick = ExtPick {
+            ticks: [true, false, false, false, false, true, false],
+            custom: "jpg, .xmp  cos".into(),
+            ..ExtPick::default()
+        };
+        assert_eq!(pick.filter(), only(&[".ARW", ".NEF", ".JPG", ".XMP", ".COS"]));
+        pick.ticks = [false; QUICK_EXTS.len()];
+        pick.custom.clear();
+        assert!(pick.filter().is_empty());
     }
 
     #[test]
     fn all_extensions_ignores_the_ticks_and_the_custom_field_but_keeps_them_for_later() {
-        let mut st = TransferState {
-            all_exts: true,
-            ticks: [false; QUICK_EXTS.len()],
-            custom_exts: "jpg".into(),
-            ..TransferState::default()
-        };
-        assert_eq!(st.exts(), ExtFilter::Any);
-        assert!(!st.exts().is_empty(), "\"Tất cả\" không bao giờ là rỗng, kể cả khi không tick ô nào");
-        st.all_exts = false;
-        assert_eq!(st.exts(), only(&[".JPG"]));
+        let mut pick = ExtPick { all: true, ticks: [false; QUICK_EXTS.len()], custom: "jpg".into() };
+        assert_eq!(pick.filter(), ExtFilter::Any);
+        assert!(!pick.filter().is_empty(), "\"Tất cả\" không bao giờ là rỗng, kể cả khi không tick ô nào");
+        pick.all = false;
+        assert_eq!(pick.filter(), only(&[".JPG"]));
     }
 
     #[test]
     fn custom_extensions_tolerate_semicolons_and_wildcards() {
-        let mut st = TransferState { ticks: [false; QUICK_EXTS.len()], ..TransferState::default() };
+        let mut pick = ExtPick::default();
         for typed in ["jpg;xmp", "*.jpg, *.xmp", " .JPG ;  xmp; ", "jpg xmp"] {
-            st.custom_exts = typed.into();
-            assert_eq!(st.exts(), only(&[".JPG", ".XMP"]), "{typed:?}");
+            pick.custom = typed.into();
+            assert_eq!(pick.filter(), only(&[".JPG", ".XMP"]), "{typed:?}");
         }
         // Chỉ có dấu phân cách và dấu sao: không đuôi nào (không thành đuôi ".;", ".*" hay ".").
         for typed in [" , ; ", "*", "*.", ";;", ".", ", ,"] {
-            st.custom_exts = typed.into();
-            assert!(st.exts().is_empty(), "{typed:?}");
+            pick.custom = typed.into();
+            assert!(pick.filter().is_empty(), "{typed:?}");
         }
+        // Các gợi ý của ô nhập (và `.cr2`, `.raf`, `.jpg` thay cho các ô tick đã bỏ) dùng được ngay.
+        pick.custom = "cr2, mov, .txt".into();
+        assert_eq!(pick.filter(), only(&[".CR2", ".MOV", ".TXT"]));
+        pick.custom = ".raf .jpg".into();
+        assert_eq!(pick.filter(), only(&[".RAF", ".JPG"]));
     }
 
     #[test]
@@ -786,7 +827,10 @@ mod tests {
             "msg_tr_none_matched",
             "msg_tr_copying",
             "msg_tr_moving",
-            "chk_tr_all_exts",
+            "chk_all_exts",
+            "lbl_custom_exts",
+            "ph_custom_exts",
+            "msg_list_empty_all",
         ];
         for lang in Lang::ALL {
             for key in keys {

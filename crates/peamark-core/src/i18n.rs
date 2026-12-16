@@ -94,9 +94,8 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
     t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
-    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này mỗi tab riêng thư mục và bộ đuôi file) ----
+    // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này mỗi tab riêng thư mục và lựa chọn đuôi file) ----
     t!("f1_title", "Tạo danh sách file", "Create file list", "创建文件列表"),
-    t!("lbl_custom", "KHÁC:", "Other:", "其他:"),
     // Hai nút của tab Tạo list: XUẤT .TXT (nút TẠO LIST của bản Python) và SAO CHÉP (chép vào clipboard).
     t!("btn_list", "XUẤT .TXT", "EXPORT .TXT", "导出 .TXT"),
     t!("btn_copy_list", "SAO CHÉP", "COPY", "复制"),
@@ -138,9 +137,10 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "仅文件名相同（忽略扩展名）"
     ),
     t!("lbl_tr_exts", "Đuôi file cần quét", "File extensions to scan", "要扫描的文件扩展名"),
-    t!("chk_tr_all_exts", "Tất cả", "All", "全部"),
-    t!("lbl_tr_custom_exts", "Đuôi khác:", "Other:", "其他扩展名："),
-    t!("ph_tr_custom_exts", "vd: jpg, png, mp4", "e.g. jpg, png, mp4", "例如：jpg, png, mp4"),
+    // Hàng chọn đuôi file dùng chung của hai tab Lọc file và Tạo list: "Tất cả", các ô tick `QUICK_EXTS`, ô "Đuôi khác".
+    t!("chk_all_exts", "Tất cả", "All", "全部"),
+    t!("lbl_custom_exts", "Đuôi khác:", "Other:", "其他扩展名："),
+    t!("ph_custom_exts", "vd: cr2, mov, .txt", "e.g. cr2, mov, .txt", "例如：cr2, mov, .txt"),
     t!("chk_tr_recursive", "Gồm cả thư mục con", "Include subfolders", "包含子文件夹"),
     t!("lbl_tr_action", "Hành động:", "Action:", "操作："),
     t!("opt_tr_copy", "Sao chép (Copy)", "Copy", "复制 (Copy)"),
@@ -545,6 +545,12 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "No files match the selected extensions.",
         "没有与所选格式匹配的文件。"
     ),
+    t!(
+        "msg_list_empty_all",
+        "Thư mục không có file nào để liệt kê.",
+        "The folder has no files to list.",
+        "文件夹中没有可列出的文件。"
+    ),
     t!("msg_write_error", "❌ Lỗi ghi file: {e}", "❌ File write error: {e}", "❌ 写入文件出错：{e}"),
     t!(
         "msg_project_error",
@@ -865,6 +871,18 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "Không phân biệt đuôi file: quét mọi file trong thư mục nguồn (trừ file rác của hệ điều hành như Thumbs.db, .DS_Store). Chỉ danh sách lọc quyết định file nào được lấy; không có danh sách thì lấy mọi file.",
         "Ignore file extensions: scan every file in the source folder (except OS junk such as Thumbs.db and .DS_Store). Only the filter list decides which files are taken; with no list, every file is taken.",
         "不区分扩展名：扫描源文件夹中的所有文件（Thumbs.db、.DS_Store 等系统垃圾文件除外）。只有过滤列表决定取哪些文件；没有列表则取所有文件。"
+    ),
+    t!(
+        "tt_list_all_exts",
+        "Không phân biệt đuôi file: liệt kê mọi file của thư mục dự án (trừ file rác của hệ điều hành như Thumbs.db, .DS_Store và các file danh sách .txt do công cụ này đã xuất). Cây thư mục thì gồm mọi file của cả thư mục con.",
+        "Ignore file extensions: list every file of the project folder (except OS junk such as Thumbs.db and .DS_Store, and the .txt lists this tool exported earlier). The folder tree includes every file of the subfolders too.",
+        "不区分扩展名：列出项目文件夹中的所有文件（Thumbs.db、.DS_Store 等系统垃圾文件，以及本工具之前导出的 .txt 列表除外）。目录树则包含所有子文件夹中的所有文件。"
+    ),
+    t!(
+        "tt_custom_exts",
+        "Gõ thêm các đuôi file không có ô tick, cách nhau bằng dấu phẩy hoặc khoảng trắng (có hay không có dấu chấm đều được): cr2, mov, .txt. File .jpg cũng gõ ở đây: ô .jpeg chỉ khớp đúng đuôi .jpeg.",
+        "Type extra file extensions that have no tick box, separated by commas or spaces (with or without the dot): cr2, mov, .txt. Type .jpg here too: the .jpeg box matches only the .jpeg extension.",
+        "输入没有勾选框的其他文件扩展名，用逗号或空格分隔（带不带点均可）：cr2, mov, .txt。.jpg 文件也在此输入：.jpeg 选项只匹配 .jpeg 扩展名。"
     ),
     t!(
         "tt_tr_recursive",

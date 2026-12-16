@@ -13,13 +13,13 @@ use super::{
     tool_flows::{dir_text, logged_in, text, write},
     *,
 };
-use crate::tools::{LogKind, fill};
+use crate::tools::{LogKind, fill, filter::ExtPick};
 
 // ----- Công cụ phụ -----------------------------------------------------------------------------------------------
 
-/// Thẻ nhớ giả: thư mục nguồn `src` có file của cả sáu đuôi mặc định (`.arw .cr2 .cr3 .nef .raf .dng`), một file `.RW2` (chỉ
-/// quét được khi gõ `rw2` vào ô "Đuôi khác"), `notes.txt` và thư mục con `sub` (một RAW và một `.JPG`). Thư mục lưu `out`
-/// chưa tồn tại.
+/// Thẻ nhớ giả: thư mục nguồn `src` có file của sáu đuôi RAW (`.arw .cr3 .dng .nef` có ô tick, `.cr2 .raf` phải gõ vào ô "Đuôi
+/// khác"), một file `.RW2` (chỉ quét được khi gõ `rw2` vào ô đó), `notes.txt` và thư mục con `sub` (một RAW và một `.JPG`).
+/// Thư mục lưu `out` chưa tồn tại.
 struct Card {
     root: tempfile::TempDir,
 }
@@ -76,11 +76,15 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 /// App đã đăng nhập, mở sẵn tab Lọc file, ô nguồn trỏ vào thẻ nhớ. Bảng giá `tools` là 3 để kiểm chứng tab vẫn miễn phí.
+///
+/// Các test luồng không dựa vào lựa chọn đuôi khởi đầu của tab (đã có test riêng): chúng bắt đầu từ [`six_raw`], tức sáu đuôi
+/// RAW của thẻ nhớ giả.
 fn ready(name: &str) -> (Harness, Card) {
     let mut h = logged_in(name, json!({"tools": 3}));
     let card = Card::new();
     h.app.page = Page::Filter;
     h.app.tools.filter.transfer.source = dir_text(&card.src());
+    six_raw(&mut h);
     (h, card)
 }
 
@@ -91,13 +95,21 @@ fn start(h: &mut Harness, dest: &Path) {
     h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
 }
 
-/// Chọn đúng các đuôi `ticked` (theo thứ tự trên màn hình: ARW, CR2, CR3, NEF, RAF, DNG) và đuôi nhập tay `custom`; không
-/// bật "Tất cả".
-fn pick_exts(h: &mut Harness, ticked: [bool; 6], custom: &str) {
-    let st = &mut h.app.tools.filter.transfer;
-    st.all_exts = false;
-    st.ticks = ticked;
-    st.custom_exts = custom.into();
+/// Chọn đúng các đuôi `ticked` (đuôi của `QUICK_EXTS`, viết thường kèm dấu chấm) và đuôi nhập tay `custom`; không bật "Tất cả".
+fn pick_exts(h: &mut Harness, ticked: &[&str], custom: &str) {
+    assert!(ticked.iter().all(|ext| QUICK_EXTS.contains(ext)), "{ticked:?} có đuôi không có ô tick");
+    let pick = &mut h.app.tools.filter.transfer.exts;
+    pick.all = false;
+    pick.ticks = QUICK_EXTS.map(|ext| ticked.contains(&ext));
+    pick.custom = custom.into();
+}
+
+/// Bốn đuôi RAW có ô tick (Sony, Canon, Adobe, Nikon), cũng là lựa chọn khởi đầu của tab.
+const RAW4: [&str; 4] = [".arw", ".cr3", ".dng", ".nef"];
+
+/// Sáu đuôi RAW của `Card::new`: bốn ô tick [`RAW4`] cộng `.cr2` và `.raf` gõ vào ô "Đuôi khác".
+fn six_raw(h: &mut Harness) {
+    pick_exts(h, &RAW4, "cr2, raf");
 }
 
 /// Bộ đuôi `Only` gồm đúng các đuôi này (viết hoa kèm dấu chấm, như `exts()` trả về).
@@ -118,9 +130,9 @@ fn head(key: &'static str, done: usize, total: usize, dest: &Path) -> String {
     fill(text(key), &[("done", &done.to_string()), ("total", &total.to_string()), ("dest", &dir_text(dest))])
 }
 
-/// Mọi file của `Card::new` mà sáu đuôi mặc định quét tới (kể cả `sub/DSC0008.ARW` và `DSC0007.DNG`), không có `.RW2`,
+/// Mọi file của `Card::new` mà sáu đuôi RAW của [`six_raw`] quét tới (kể cả `sub/DSC0008.ARW` và `DSC0007.DNG`), không có `.RW2`,
 /// `.JPG`, `.txt`.
-const QUICK_EXT_FILES: [&str; 8] = [
+const SIX_RAW_FILES: [&str; 8] = [
     "DSC0001.ARW",
     "DSC0002.ARW",
     "DSC0003.CR3",
@@ -164,18 +176,19 @@ fn no_charges(h: &mut Harness) {
 // ----- Trạng thái ban đầu và giao diện ---------------------------------------------------------------------------
 
 /// Trạng thái ban đầu của tab Lọc file: các lựa chọn an toàn, không có ô thư mục lưu, và hàng đuôi file đúng như yêu cầu
-/// ("Tất cả" rồi `.arw .cr2 .cr3 .nef .raf .dng` rồi ô "Đuôi khác").
+/// ("Tất cả" rồi `.arw .cr3 .dng .jpeg .mp4 .nef .png` rồi ô "Đuôi khác"; khởi đầu tick bốn đuôi RAW).
 #[test]
 fn transfer_has_safe_defaults_and_no_destination_field() {
     let mut h = logged_in("tr_defaults", json!({"tools": 3}));
     let st = &h.app.tools.filter.transfer;
-    assert!(st.source.is_empty() && st.list.is_empty() && st.custom_exts.is_empty());
+    assert!(st.source.is_empty() && st.list.is_empty() && st.exts.custom.is_empty());
     assert_eq!(st.match_mode, MatchMode::Exact, "mặc định khớp 100% cả tên lẫn đuôi");
     assert_eq!((st.action, st.on_conflict), (Action::Copy, OnConflict::Skip), "mặc định an toàn: chép, bỏ qua");
-    assert!(!st.all_exts, "mặc định chưa bật \"Tất cả\": chỉ quét sáu đuôi RAW");
-    assert_eq!(st.ticks, [true; QUICK_EXTS.len()]);
+    assert!(!st.exts.all, "mặc định chưa bật \"Tất cả\": chỉ quét bốn đuôi RAW");
+    // Thứ tự ô: .arw .cr3 .dng .jpeg .mp4 .nef .png.
+    assert_eq!(st.exts.ticks, [true, true, true, false, false, true, false]);
     assert!(st.recursive);
-    assert_eq!(st.exts(), only(&[".ARW", ".CR2", ".CR3", ".NEF", ".RAF", ".DNG"]));
+    assert_eq!(st.exts.filter(), only(&[".ARW", ".CR3", ".DNG", ".NEF"]));
 
     h.app.page = Page::Filter;
     let shown = h.render(3);
@@ -187,17 +200,17 @@ fn transfer_has_safe_defaults_and_no_destination_field() {
     assert_eq!(folder_buttons, 2, "chỉ ô nguồn và ô danh sách có nút chọn thư mục:\n{shown}");
     assert_has(&shown, text("lbl_tr_dest_note"), "ghi chú nơi lưu");
     assert!(h.picks.lock().unwrap().folder_calls.is_empty() && h.picks.lock().unwrap().file_calls.is_empty());
-    // Hàng đuôi file: ô "Tất cả", sáu đuôi viết thường (không kèm tên hãng, không có `.rw2`: muốn quét thì gõ vào ô "Đuôi
-    // khác"), và chữ gợi ý của ô nhập tay.
-    assert_has(&shown, text("chk_tr_all_exts"), "ô Tất cả");
-    for ext in [".arw", ".cr2", ".cr3", ".nef", ".raf", ".dng"] {
+    // Hàng đuôi file: ô "Tất cả", bảy đuôi viết thường (không kèm tên hãng; không có `.cr2`, `.raf`, `.jpg`, `.rw2`: muốn quét
+    // thì gõ vào ô "Đuôi khác"), và chữ gợi ý của ô nhập tay.
+    assert_has(&shown, text("chk_all_exts"), "ô Tất cả");
+    for ext in [".arw", ".cr3", ".dng", ".jpeg", ".mp4", ".nef", ".png"] {
         assert_has(&shown, ext, "đuôi file");
     }
-    for gone in [".rw2", "Sony", "Canon", "Fujifilm", "Nikon", "Panasonic"] {
+    for gone in [".cr2", ".raf", ".jpg", ".rw2", "Sony", "Canon", "Fujifilm", "Nikon", "Panasonic"] {
         assert_lacks(&shown, gone, "đuôi/tên hãng đã bỏ khỏi hàng đuôi file");
     }
-    assert_has(&shown, text("lbl_tr_custom_exts"), "nhãn ô nhập đuôi khác");
-    assert_has(&shown, text("ph_tr_custom_exts"), "gợi ý của ô nhập đuôi khác");
+    assert_has(&shown, text("lbl_custom_exts"), "nhãn ô nhập đuôi khác");
+    assert_has(&shown, text("ph_custom_exts"), "gợi ý của ô nhập đuôi khác");
     // Ô danh sách lọc để trống thì kiểu khớp mờ đi nhưng vẫn hiện.
     assert_has(&shown, text("opt_tr_match_exact"), "kiểu khớp 100%");
     assert_has(&shown, text("opt_tr_match_name"), "kiểu khớp chỉ tên");
@@ -239,7 +252,7 @@ fn filter_page_has_a_single_flow_without_the_old_selects_mode() {
 #[test]
 fn transfer_start_button_and_browse_buttons_work_from_the_page() {
     let (mut h, card) = ready("tr_buttons");
-    pick_exts(&mut h, [false, false, false, false, true, false], ""); // chỉ .raf
+    pick_exts(&mut h, &[], "raf"); // chỉ .raf (gõ ở ô "Đuôi khác")
 
     // Nút 📁 đầu tiên là của ô thư mục nguồn: hộp chọn mở sẵn ở ô nguồn hiện có, kết quả điền vào ô nguồn.
     let other = tempfile::tempdir().unwrap();
@@ -297,16 +310,16 @@ fn transfer_start_validates_inputs_before_asking_where_to_save() {
         assert!(!h.app.tools.filter.busy);
     }
     h.app.tools.filter.transfer.source = format!("\"{}\"", dir_text(&card.src())); // dán từ "Copy as path": có dấu nháy
-    h.app.tools.filter.transfer.ticks = [false; 6];
+    h.app.tools.filter.transfer.exts = ExtPick::default();
 
     // Không đuôi nào được chọn (không tick, không nhập tay).
     h.app.tools.filter.log.clear();
     h.app.click_transfer_start();
     assert_eq!(log(&h), text("msg_no_ext"));
-    h.app.tools.filter.transfer.custom_exts = " , ; ".into();
+    h.app.tools.filter.transfer.exts.custom = " , ; ".into();
     h.app.click_transfer_start();
     assert_eq!(log(&h), text("msg_no_ext"), "chỉ có dấu phân cách thì vẫn là không có đuôi");
-    h.app.tools.filter.transfer.ticks = [true; 6];
+    h.app.tools.filter.transfer.exts.ticks = [true; QUICK_EXTS.len()];
 
     // Danh sách lọc không có thật.
     let missing_list = dir_text(&card.root.path().join("khong_co.txt"));
@@ -365,7 +378,7 @@ fn transfer_asks_for_the_destination_only_on_start_and_cancel_stops_silently() {
 
     // Chọn nơi lưu: chạy, và lần sau hộp chọn mở sẵn ở nơi vừa lưu.
     start(&mut h, &card.out());
-    assert_eq!(names(&card.out()), QUICK_EXT_FILES);
+    assert_eq!(names(&card.out()), SIX_RAW_FILES);
     assert_eq!(h.app.tools.filter.transfer.last_dest, dir_text(&card.out()));
     h.app.click_transfer_start(); // hộp chọn bị huỷ lần nữa
     assert_eq!(folder_calls(&h)[2], (text("title_tr_pick_dest").to_string(), dir_text(&card.out())));
@@ -375,12 +388,12 @@ fn transfer_asks_for_the_destination_only_on_start_and_cancel_stops_silently() {
 #[test]
 fn transfer_stale_validation_errors_are_cleared_once_the_inputs_are_valid() {
     let (mut h, card) = ready("tr_stale_error");
-    pick_exts(&mut h, [false; 6], "");
+    pick_exts(&mut h, &[], "");
     h.app.click_transfer_start();
     assert_eq!(log(&h), text("msg_no_ext"));
 
     // Đã sửa đầu vào: lần bấm tiếp theo gỡ lỗi cũ khỏi màn hình dù hộp chọn thư mục lưu bị huỷ.
-    pick_exts(&mut h, [true; 6], "");
+    six_raw(&mut h);
     h.app.click_transfer_start();
     assert!(h.app.tools.filter.log.is_empty(), "lỗi cũ không còn đúng thì không để lại: {}", log(&h));
     assert_eq!(folder_calls(&h).len(), 1);
@@ -502,7 +515,7 @@ fn transfer_accepts_a_folder_as_the_filter_list() {
         write(&path, "jpg");
     }
     h.app.tools.filter.transfer.list = dir_text(&picked);
-    pick_exts(&mut h, [true; 6], "rw2"); // sáu đuôi mặc định + .RW2 gõ tay: quét 9 file
+    pick_exts(&mut h, &RAW4, "cr2, raf, rw2"); // sáu đuôi RAW + .RW2 gõ tay: quét 9 file
 
     // Khớp 100% thì .JPG không khớp .ARW/.NEF/.RW2.
     start(&mut h, &card.out());
@@ -542,17 +555,17 @@ fn transfer_accepts_a_folder_as_the_filter_list() {
 fn transfer_without_a_list_takes_every_ticked_and_custom_extension_and_flattens_subfolders() {
     let (mut h, card) = ready("tr_no_list");
 
-    // Tick hết sáu đuôi (mặc định): mọi RAW, kể cả trong thư mục con, đều vào thẳng thư mục lưu (không giữ cấu trúc thư mục).
-    // `.RW2` không nằm trong sáu đuôi nên `DSC0006.RW2` ở lại.
+    // Sáu đuôi RAW (bốn ô tick và `cr2, raf` gõ tay): mọi RAW, kể cả trong thư mục con, đều vào thẳng thư mục lưu (không giữ
+    // cấu trúc thư mục). `.RW2` không nằm trong sáu đuôi nên `DSC0006.RW2` ở lại.
     start(&mut h, &card.out());
-    assert_eq!(names(&card.out()), QUICK_EXT_FILES);
+    assert_eq!(names(&card.out()), SIX_RAW_FILES);
     assert_eq!(h.app.tools.filter.log.lines()[0].text, head("msg_tr_done_copy", 8, 8, &card.out()));
     assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Total);
     assert_eq!(h.app.tools.filter.log.lines().len(), 1);
 
     // Chỉ ARW + đuôi nhập tay (có chấm hoặc không, hoa hay thường, cách nhau bởi dấu phẩy/chấm phẩy), bỏ thư mục con.
     let out2 = card.root.path().join("out2");
-    pick_exts(&mut h, [true, false, false, false, false, false], "dng, .Jpg;  ");
+    pick_exts(&mut h, &[".arw"], "dng, .Jpg;  ");
     h.app.tools.filter.transfer.recursive = false;
     start(&mut h, &out2);
     assert_eq!(
@@ -569,7 +582,7 @@ fn transfer_without_a_list_takes_every_ticked_and_custom_extension_and_flattens_
 
     // Đuôi hãng khác (Panasonic) gõ vào ô "Đuôi khác": không tick ô nào, chỉ `rw2`.
     let out4 = card.root.path().join("out4");
-    pick_exts(&mut h, [false; 6], "rw2");
+    pick_exts(&mut h, &[], "rw2");
     start(&mut h, &out4);
     assert_eq!(names(&out4), ["DSC0006.RW2"]);
     no_charges(&mut h);
@@ -578,7 +591,7 @@ fn transfer_without_a_list_takes_every_ticked_and_custom_extension_and_flattens_
 #[test]
 fn transfer_nothing_found_warns_and_creates_nothing() {
     let (mut h, card) = ready("tr_none_found");
-    pick_exts(&mut h, [false; 6], "orf");
+    pick_exts(&mut h, &[], "orf");
     start(&mut h, &card.out());
     assert_eq!(log(&h), text("msg_tr_none_scanned"));
     assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Warning);
@@ -592,7 +605,7 @@ fn transfer_nothing_found_warns_and_creates_nothing() {
 #[test]
 fn transfer_move_relocates_the_originals() {
     let (mut h, card) = ready("tr_move");
-    pick_exts(&mut h, [false, false, false, true, true, false], ""); // NEF + RAF
+    pick_exts(&mut h, &[".nef"], "raf"); // NEF + RAF
     h.app.tools.filter.transfer.action = Action::Move;
 
     start(&mut h, &card.out());
@@ -607,7 +620,7 @@ fn transfer_move_relocates_the_originals() {
 /// Hai file `DSC0001.ARW` (đã có `OLD` ở đích) và `DSC0002.ARW` (chưa có).
 fn conflict_case(name: &str, action: Action, on_conflict: OnConflict) -> (Harness, Card) {
     let (mut h, card) = ready(name);
-    pick_exts(&mut h, [true, false, false, false, false, false], "");
+    pick_exts(&mut h, &[".arw"], "");
     h.app.tools.filter.transfer.recursive = false;
     h.app.tools.filter.transfer.action = action;
     h.app.tools.filter.transfer.on_conflict = on_conflict;
@@ -676,7 +689,7 @@ fn transfer_move_with_skip_leaves_the_skipped_originals_in_place() {
 #[test]
 fn transfer_a_file_that_cannot_be_written_is_reported_and_the_rest_continue() {
     let (mut h, card) = ready("tr_failure");
-    pick_exts(&mut h, [true, false, false, false, false, false], "");
+    pick_exts(&mut h, &[".arw"], "");
     h.app.tools.filter.transfer.recursive = false;
     h.app.tools.filter.transfer.on_conflict = OnConflict::Overwrite;
     // Ở đích, tên `DSC0001.ARW` đang bị một THƯ MỤC chiếm: không ghi đè được.
@@ -700,14 +713,14 @@ fn transfer_destination_inside_the_source_is_not_scanned_again() {
     let (mut h, card) = ready("tr_dest_inside");
     let inside = card.src().join("out");
     start(&mut h, &inside);
-    assert_eq!(names(&inside), QUICK_EXT_FILES);
+    assert_eq!(names(&inside), SIX_RAW_FILES);
 
     // Chạy lần hai vào cùng thư mục (mặc định bỏ qua nếu trùng): chỉ quét lại file nguồn, không quét chính thư mục lưu.
     start(&mut h, &inside);
     let lines: Vec<String> = h.app.tools.filter.log.lines().iter().map(|l| l.text.clone()).collect();
     assert_eq!(lines[0], head("msg_tr_done_copy", 0, 8, &inside));
     assert_eq!(lines[1], fill(text("lbl_tr_cnt_skipped"), &[("n", "8")]));
-    assert_eq!(names(&inside), QUICK_EXT_FILES);
+    assert_eq!(names(&inside), SIX_RAW_FILES);
 }
 
 // ----- Tiến trình ------------------------------------------------------------------------------------------------
@@ -737,7 +750,7 @@ fn transfer_shows_progress_then_hides_it_and_ignores_a_second_start() {
     }
     h.pump_until("ẩn tiến trình", |a| a.tools.filter.progress.is_none());
     assert!(!card.root.path().join("out2").exists(), "lần bấm thứ hai không chạy");
-    assert_eq!(names(&card.out()), QUICK_EXT_FILES);
+    assert_eq!(names(&card.out()), SIX_RAW_FILES);
 }
 
 // ----- Kéo-thả ---------------------------------------------------------------------------------------------------
@@ -894,6 +907,7 @@ fn transfer_log_follows_the_ui_language() {
     assert_eq!(log(&h), tr(Lang::En, "msg_invalid_dir"));
 
     h.app.tools.filter.transfer.source = dir_text(&card.src());
+    six_raw(&mut h);
     h.picks.lock().unwrap().folders.push_back(Some(card.out()));
     h.app.click_transfer_start();
     h.pump_until("Lọc & Sao chép xong", |a| !a.tools.filter.busy);
@@ -932,7 +946,7 @@ fn transfer_status_line_under_the_button_shows_the_first_log_line() {
     assert!(note[0] > start_y(&texts), "lời nhắc nằm dưới nút BẮT ĐẦU");
 
     // Lỗi kiểm tra đầu vào hiện ngay dưới nút (và vẫn có trong log bên dưới).
-    pick_exts(&mut h, [false; 6], "");
+    pick_exts(&mut h, &[], "");
     h.app.click_transfer_start();
     let texts = visible_texts(&mut h);
     assert!(y_of(&texts, text("lbl_tr_dest_note")).is_empty(), "có kết quả thì không còn lời nhắc");
@@ -941,7 +955,7 @@ fn transfer_status_line_under_the_button_shows_the_first_log_line() {
     assert!(error[0] < 700.0, "dòng lỗi phải nhìn thấy mà không cần cuộn");
 
     // Kết quả của lần chạy xong: dòng đầu của log (có chữ "đã chép") nằm dưới nút, trước log.
-    pick_exts(&mut h, [true; 6], "");
+    six_raw(&mut h);
     start(&mut h, &card.out());
     h.pump_until("ẩn tiến trình", |a| a.tools.filter.progress.is_none());
     let done = head("msg_tr_done_copy", 8, 8, &card.out());
@@ -1005,11 +1019,11 @@ fn filter_page_fits_the_default_window_and_never_overlaps_or_overflows() {
         h.app.tools.filter.transfer.source = "D:/Khach/Dam_cuoi_Lan_va_Nam/RAW/Day_1".into();
         h.app.tools.filter.transfer.list = "D:/Khach/Dam_cuoi_Lan_va_Nam/Selects/danh_sach_khach_chon.txt".into();
 
-        // Hai trạng thái của hàng đuôi file: sáu đuôi + ô nhập trống (chữ gợi ý), và "Tất cả" (các ô còn lại mờ đi nhưng vẫn
+        // Hai trạng thái của hàng đuôi file: bảy đuôi + ô nhập trống (chữ gợi ý), và "Tất cả" (các ô còn lại mờ đi nhưng vẫn
         // hiện) cùng một chuỗi đuôi nhập tay dài.
         for (all, custom) in [(false, ""), (true, "jpg, png, mp4, xmp, cos, dng, nef, cr3, arw")] {
-            h.app.tools.filter.transfer.all_exts = all;
-            h.app.tools.filter.transfer.custom_exts = custom.into();
+            h.app.tools.filter.transfer.exts.all = all;
+            h.app.tools.filter.transfer.exts.custom = custom.into();
             for (width, height) in [(1120.0, 740.0), (900.0, 620.0), (1500.0, 900.0)] {
                 let out = render_at_size(&mut h, width, height);
                 let texts = page_texts(&out);
@@ -1058,8 +1072,8 @@ pub(super) fn find_text(out: &egui::FullOutput, label: &str) -> (egui::Pos2, Opt
         .unwrap_or_else(|| panic!("không thấy chữ {label:?}"))
 }
 
-/// Bố cục theo yêu cầu: hàng "Đuôi file cần quét" là ô "Tất cả" đứng ngay trước `.arw`, rồi `.arw .cr2 .cr3 .nef .raf .dng`,
-/// rồi nhãn và ô nhập "Đuôi khác" (gợi ý `jpg, png, mp4`), tất cả trên một dòng ở cửa sổ mặc định và lớn hơn, ở mọi ngôn ngữ;
+/// Bố cục theo yêu cầu: hàng "Đuôi file cần quét" là ô "Tất cả" đứng ngay trước `.arw`, rồi `.arw .cr3 .dng .jpeg .mp4 .nef
+/// .png`, rồi nhãn và ô nhập "Đuôi khác" (gợi ý `cr2, mov, .txt`), tất cả trên một dòng ở cửa sổ mặc định và lớn hơn, ở mọi ngôn ngữ;
 /// ô "Gồm cả thư mục con" nằm dưới ô thư mục nguồn (cột trái), không nằm trong hàng đuôi file.
 #[test]
 fn transfer_page_puts_all_first_in_the_extension_row_and_recursive_under_the_source() {
@@ -1072,21 +1086,22 @@ fn transfer_page_puts_all_first_in_the_extension_row_and_recursive_under_the_sou
             let out = render_at_size(&mut h, width, height);
             let what = format!("{}/{width}x{height}", lang.code());
             let row = [
-                tr(lang, "chk_tr_all_exts"),
+                tr(lang, "chk_all_exts"),
                 ".arw",
-                ".cr2",
                 ".cr3",
-                ".nef",
-                ".raf",
                 ".dng",
-                tr(lang, "lbl_tr_custom_exts"),
-                tr(lang, "ph_tr_custom_exts"),
+                ".jpeg",
+                ".mp4",
+                ".nef",
+                ".png",
+                tr(lang, "lbl_custom_exts"),
+                tr(lang, "ph_custom_exts"),
             ];
-            // Chỉ xét các nhãn có nét vẽ (xem `find_text`); ở tiếng Việt và tiếng Anh là cả chín.
+            // Chỉ xét các nhãn có nét vẽ (xem `find_text`); ở tiếng Việt và tiếng Anh là cả mười.
             let drawn: Vec<(&str, Rect)> =
                 row.iter().filter_map(|label| find_text(&out, label).1.map(|rect| (*label, rect))).collect();
             if lang == Lang::Cn {
-                assert!(drawn.len() >= 7, "{what}: ít nhất sáu đuôi và chữ gợi ý phải vẽ ra: {drawn:?}");
+                assert!(drawn.len() >= 8, "{what}: ít nhất bảy đuôi và chữ gợi ý phải vẽ ra: {drawn:?}");
             } else {
                 assert_eq!(drawn.len(), row.len(), "{what}: {drawn:?}");
             }
@@ -1122,28 +1137,56 @@ fn transfer_page_puts_all_first_in_the_extension_row_and_recursive_under_the_sou
 #[test]
 fn transfer_all_checkbox_turns_the_other_extension_boxes_off_and_keeps_their_choices() {
     let (mut h, _card) = ready("tr_all_checkbox");
-    let ticks = |h: &Harness| h.app.tools.filter.transfer.ticks;
+    let ticks = |h: &Harness| h.app.tools.filter.transfer.exts.ticks;
     h.render(3);
 
-    // Chưa bật "Tất cả": ô đuôi nhận bấm.
+    // Chưa bật "Tất cả": ô đuôi nhận bấm. Khởi đầu tick .arw .cr3 .dng .nef (ô thứ 1, 2, 3 và 6).
+    assert_eq!(ticks(&h), [true, true, true, false, false, true, false]);
     h.click_label(".arw");
-    assert_eq!(ticks(&h), [false, true, true, true, true, true]);
+    assert_eq!(ticks(&h), [false, true, true, false, false, true, false]);
 
     // Bật "Tất cả": các ô đuôi không nhận bấm nữa.
-    h.click_label(text("chk_tr_all_exts"));
-    assert!(h.app.tools.filter.transfer.all_exts);
+    h.click_label(text("chk_all_exts"));
+    assert!(h.app.tools.filter.transfer.exts.all);
     h.render(3);
-    h.click_label(".cr2");
-    h.click_label(".dng");
-    assert_eq!(ticks(&h), [false, true, true, true, true, true], "lúc chọn Tất cả, các ô đuôi không đổi");
+    h.click_label(".cr3");
+    h.click_label(".jpeg");
+    assert_eq!(ticks(&h), [false, true, true, false, false, true, false], "lúc chọn Tất cả, các ô đuôi không đổi");
 
     // Tắt lại: lựa chọn cũ còn nguyên và các ô dùng được trở lại.
-    h.click_label(text("chk_tr_all_exts"));
-    assert!(!h.app.tools.filter.transfer.all_exts);
+    h.click_label(text("chk_all_exts"));
+    assert!(!h.app.tools.filter.transfer.exts.all);
     h.render(3);
-    assert_eq!(ticks(&h), [false, true, true, true, true, true]);
-    h.click_label(".cr2");
-    assert_eq!(ticks(&h), [false, false, true, true, true, true]);
+    assert_eq!(ticks(&h), [false, true, true, false, false, true, false]);
+    h.click_label(".cr3");
+    assert_eq!(ticks(&h), [false, false, true, false, false, true, false]);
+    h.click_label(".jpeg");
+    assert_eq!(ticks(&h), [false, false, true, true, false, true, false], "ô .jpeg tick được như mọi ô khác");
+}
+
+/// Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg` (không gộp `.jpg`), như ở tab Tạo list: `.jpg` gõ ở ô "Đuôi khác"; `.png` và `.mp4` có ô tick riêng.
+#[test]
+fn transfer_jpeg_box_matches_only_jpeg_and_jpg_goes_in_the_other_extensions_box() {
+    let (mut h, card) = ready("tr_jpeg_vs_jpg");
+    let pics = card.root.path().join("pics");
+    fs::create_dir_all(&pics).unwrap();
+    for name in ["a.jpeg", "B.JPEG", "c.jpg", "D.JPG", "e.png", "f.mp4"] {
+        write(&pics.join(name), name);
+    }
+    h.app.tools.filter.transfer.source = dir_text(&pics);
+
+    let cases: [(&[&str], &str, &[&str]); 4] = [
+        (&[".jpeg"], "", &["B.JPEG", "a.jpeg"]),
+        (&[".jpeg"], "jpg", &["B.JPEG", "D.JPG", "a.jpeg", "c.jpg"]),
+        (&[], "jpg", &["D.JPG", "c.jpg"]),
+        (&[".png", ".mp4"], "", &["e.png", "f.mp4"]),
+    ];
+    for (i, (ticked, custom, expected)) in cases.into_iter().enumerate() {
+        pick_exts(&mut h, ticked, custom);
+        let dest = card.root.path().join(format!("luu_{i}"));
+        start(&mut h, &dest);
+        assert_eq!(names(&dest), expected, "ticks {ticked:?} + ô nhập {custom:?}");
+    }
 }
 
 /// "Tất cả" không cần chọn đuôi nào khác: không tick, không nhập tay vẫn hợp lệ (bình thường thì báo thiếu đuôi), và hỏi nơi
@@ -1151,12 +1194,12 @@ fn transfer_all_checkbox_turns_the_other_extension_boxes_off_and_keeps_their_cho
 #[test]
 fn transfer_all_needs_no_other_extension_choice() {
     let (mut h, card) = ready("tr_all_no_choice");
-    pick_exts(&mut h, [false; 6], "");
+    pick_exts(&mut h, &[], "");
     h.app.click_transfer_start();
     assert_eq!(log(&h), text("msg_no_ext"));
     assert!(folder_calls(&h).is_empty());
 
-    h.app.tools.filter.transfer.all_exts = true;
+    h.app.tools.filter.transfer.exts.all = true;
     h.app.click_transfer_start(); // hộp chọn nơi lưu bị huỷ
     assert!(h.app.tools.filter.log.is_empty(), "lỗi thiếu đuôi không còn: {}", log(&h));
     assert_eq!(folder_calls(&h).len(), 1, "đã hỏi nơi lưu");
@@ -1169,7 +1212,7 @@ fn transfer_all_needs_no_other_extension_choice() {
 fn transfer_all_without_a_list_takes_every_file_except_system_junk() {
     let (mut h, card) = ready("tr_all_no_list");
     add_junk(&card);
-    h.app.tools.filter.transfer.all_exts = true;
+    h.app.tools.filter.transfer.exts.all = true;
 
     start(&mut h, &card.out());
     assert_eq!(names(&card.out()), EVERY_CARD_FILE);
@@ -1182,8 +1225,8 @@ fn transfer_all_without_a_list_takes_every_file_except_system_junk() {
 
     // Các ô đuôi bị bỏ qua: bỏ hết tick và gõ một đuôi không có file nào vẫn ra đúng bộ file đó.
     let out2 = card.root.path().join("out2");
-    pick_exts(&mut h, [false; 6], "xyz");
-    h.app.tools.filter.transfer.all_exts = true;
+    pick_exts(&mut h, &[], "xyz");
+    h.app.tools.filter.transfer.exts.all = true;
     start(&mut h, &out2);
     assert_eq!(names(&out2), EVERY_CARD_FILE);
 
@@ -1213,7 +1256,7 @@ fn transfer_all_without_a_list_takes_every_file_except_system_junk() {
 fn transfer_all_still_obeys_the_filter_list() {
     let (mut h, card) = ready("tr_all_list");
     add_junk(&card);
-    h.app.tools.filter.transfer.all_exts = true;
+    h.app.tools.filter.transfer.exts.all = true;
 
     // Chỉ trùng tên: mọi file mang tên đó, bất kể đuôi (kể cả `.JPG` trong thư mục con và `notes.txt`).
     let list = card.list("khach.txt", "dsc0001\nnotes\nkhong_co\n");
@@ -1248,7 +1291,7 @@ fn transfer_all_still_obeys_the_filter_list() {
         ]
     );
 
-    // Danh sách là thư mục ảnh khách chọn: mọi file cùng tên, kể cả RW2 mà sáu đuôi mặc định không quét tới.
+    // Danh sách là thư mục ảnh khách chọn: mọi file cùng tên, kể cả RW2 mà sáu đuôi RAW của `six_raw` không quét tới.
     let picked = card.root.path().join("khach_chon");
     fs::create_dir_all(&picked).unwrap();
     write(&picked.join("DSC0006.JPG"), "jpg");
@@ -1264,7 +1307,7 @@ fn transfer_all_still_obeys_the_filter_list() {
 fn transfer_all_with_move_moves_every_real_file_and_leaves_the_junk() {
     let (mut h, card) = ready("tr_all_move");
     add_junk(&card);
-    h.app.tools.filter.transfer.all_exts = true;
+    h.app.tools.filter.transfer.exts.all = true;
     h.app.tools.filter.transfer.action = Action::Move;
 
     start(&mut h, &card.out());
@@ -1290,7 +1333,7 @@ fn transfer_all_on_a_folder_with_nothing_but_junk_says_the_folder_has_no_files()
     assert_eq!(log(&h), text("msg_tr_none_scanned"));
 
     // "Tất cả": thư mục không có file nào để quét.
-    h.app.tools.filter.transfer.all_exts = true;
+    h.app.tools.filter.transfer.exts.all = true;
     start(&mut h, &card.out());
     assert_eq!(log(&h), text("msg_tr_none_scanned_all"));
     assert_eq!(h.app.tools.filter.log.lines()[0].kind, LogKind::Warning);

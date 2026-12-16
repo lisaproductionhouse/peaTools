@@ -68,8 +68,9 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2h | Tab Tạo list và Lọc file: mỗi tab có thư mục riêng (trước đó dùng chung một ô); từ 2k tab Lọc file dùng "thư mục nguồn" của Lọc & Sao chép | xong |
 | 2i | NLE Convert (CapCut → FCP7): log từng clip video (timecode, fps, nguồn đọc được hoặc lý do phải dùng mặc định); đối chiếu bộ đọc metadata nhúng với một clip Sony A7C thật (có và không có sidecar) | xong |
 | 2j | Tab Lọc file có thêm chế độ **Lọc & Sao chép** (học theo màn "Quản lý & Sao chép File RAW" của RAW Preset Toolkit, `tools/transfer`): thư mục nguồn, danh sách lọc tuỳ chọn (file `.txt` hoặc thư mục), kiểu khớp (100% cả tên lẫn đuôi / chỉ trùng tên), chọn đuôi file cần quét cùng ô đuôi khác, Sao chép hoặc Di chuyển, xử lý trùng tên (Ghi đè / Bỏ qua / Đổi tên giữ cả hai), kéo-thả thư mục và `.txt` vào cửa sổ. Khác màn gốc: không có ô thư mục đích, hộp chọn thư mục lưu chỉ hiện khi bấm BẮT ĐẦU | xong (chờ thử tay trên Windows, xem Bước 2) |
-| 2k | Gỡ hẳn chế độ cũ **Lọc RAW → Selects** (ba nút THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT, thanh chọn chế độ, hộp xác nhận, báo cáo `Danh_sach_kiem_tra_lai.txt` và toàn bộ phần xử lý của chúng): nó chỉ là tập con của Lọc & Sao chép nên tab Lọc file chỉ còn **một luồng duy nhất**. Hàng "Đuôi file cần quét" đổi thành: ô **Tất cả** (không phân biệt đuôi, quét mọi file, chỉ điều kiện lọc quyết định) ngay trước `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, rồi ô **Đuôi khác** (gợi ý `jpg, png, mp4`; đuôi `.rw2` của Panasonic và các đuôi hãng khác gõ vào đây). Ô "Gồm cả thư mục con" chuyển xuống dưới ô thư mục nguồn | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2k | Gỡ hẳn chế độ cũ **Lọc RAW → Selects** (ba nút THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT, thanh chọn chế độ, hộp xác nhận, báo cáo `Danh_sach_kiem_tra_lai.txt` và toàn bộ phần xử lý của chúng): nó chỉ là tập con của Lọc & Sao chép nên tab Lọc file chỉ còn **một luồng duy nhất**. Hàng "Đuôi file cần quét" đổi thành: ô **Tất cả** (không phân biệt đuôi, quét mọi file, chỉ điều kiện lọc quyết định) ngay trước `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, rồi ô **Đuôi khác** (gợi ý `jpg, png, mp4`; đuôi `.rw2` của Panasonic và các đuôi hãng khác gõ vào đây). Ô "Gồm cả thư mục con" chuyển xuống dưới ô thư mục nguồn. Bộ đuôi và gợi ý này đã đổi ở 2m | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2l | Tab Tạo list: (1) gộp 4 kiểu định dạng danh sách cũ (mỗi file một hàng, dấu phẩy, dấu chấm phẩy, khoảng trắng) thành **2 kiểu**: **Dấu phân cách** (mặc định; ô nhập đi liền cho gõ ký tự hay chuỗi bất kỳ, mặc định dấu phẩy `,` không kèm khoảng trắng, ô trống bị từ chối trước khi trừ phí) và **Xuống dòng**; (2) thêm chế độ **Cây thư mục** bên cạnh **Danh sách file**: vẽ cây các file khớp đuôi (cả thư mục con, kiểu lệnh `tree`) ra `<tên thư mục>_tree.txt` hoặc chép vào clipboard, tính phí và ghi log y hệt danh sách file | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2m | Hai tab Tạo list và Lọc file dùng **chung một hàng "Đuôi file cần quét"** (cùng một hàm vẽ và một kiểu dữ liệu, nên không thể lệch nhau): ô **Tất cả** đứng đầu (không phân biệt đuôi, chỉ theo điều kiện lọc hay thư mục), rồi `.arw` `.cr3` `.dng` `.jpeg` `.mp4` `.nef` `.png`, rồi ô **Đuôi khác** (gợi ý `cr2, mov, .txt`). Bỏ ô `.cr2` và `.raf` (cần thì gõ vào Đuôi khác); `.jpeg` chỉ khớp đúng `.jpeg`, muốn lấy `.jpg` thì gõ `jpg` ở Đuôi khác. Tab Tạo list có thêm **Tất cả** (liệt kê mọi file thường, bỏ file rác và hai file do chính công cụ này xuất). Hàng **Kiểu xuất** (Danh sách file / Cây thư mục) chuyển sang bên trái, vào thẻ "Thư mục dự án" ngay dưới ô thư mục. Giữ nguyên định dạng danh sách của 2l (Dấu phân cách mặc định `,` hoặc Xuống dòng, làm mờ khi chọn Cây thư mục) | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
 | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
@@ -99,10 +100,16 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
 - **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
-- **Tạo list** (tab riêng, trên Lọc file): liệt kê các file trong thư mục dự án của tab Tạo list theo các đuôi file đã tick
-  ở tab đó, rồi **XUẤT .TXT** (ghi file `.txt` vào thư mục dự án, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép thẳng vào
-  clipboard, không ghi file). Hai nút dùng chung một **cách xuất**, chọn ở hai hàng ngay trên hai nút:
-  - Hàng **Kiểu xuất**: **Danh sách file** (mặc định) hoặc **Cây thư mục**.
+- **Tạo list** (tab riêng, trên Lọc file): liệt kê các file trong thư mục dự án của tab Tạo list theo các đuôi file đã chọn
+  ở tab đó (hoặc **Tất cả**), rồi **XUẤT .TXT** (ghi file `.txt` vào thư mục dự án, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép
+  thẳng vào clipboard, không ghi file). Trang đi từ đầu vào tới nút bấm: thẻ **Thư mục dự án** (ô thư mục và hàng **Kiểu
+  xuất** ngay dưới, cùng cột bên trái), rồi thẻ tạo danh sách (hàng đuôi file, hàng **Định dạng danh sách**, hai nút). Hai nút
+  dùng chung một **cách xuất**:
+  - Hàng **Kiểu xuất** (nằm trong thẻ Thư mục dự án, dưới ô thư mục, để chọn cách xuất ngay chỗ chọn thư mục đầu vào):
+    **Danh sách file** (mặc định) hoặc **Cây thư mục**.
+  - **Hàng đuôi file**: giống hệt hàng của tab Lọc file (xem mục Lọc file bên dưới): ô **Tất cả**, `.arw` `.cr3` `.dng`
+    `.jpeg` `.mp4` `.nef` `.png` và ô **Đuôi khác**. Lúc mở app không ô nào được tick và ô Đuôi khác có sẵn `jpg` (nên vẫn
+    liệt kê `.JPG` như các bản trước, vì `.jpeg` không gộp `.jpg`); chữ gợi ý `cr2, mov, .txt` hiện khi xoá ô đó.
   - Hàng **Định dạng danh sách** (chỉ dùng cho Danh sách file, nên ở chế độ Cây thư mục cả hàng bị làm mờ): **Dấu phân
     cách** (mặc định) hoặc **Xuống dòng**. Bốn kiểu cũ (mỗi file một hàng, dấu phẩy, dấu chấm phẩy, khoảng trắng) đã gộp
     thành hai kiểu này. "Dấu phân cách" có một ô nhập đi liền: gõ ký tự hay chuỗi bất kỳ để đặt giữa hai tên file (mặc
@@ -111,14 +118,22 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
     là mỗi file một hàng (như bản Python; `\r\n` trên Windows). Ô nhập **không được để trống** (các tên sẽ dính vào nhau):
     bấm nút khi ô trống thì log báo "Chưa nhập dấu phân cách!" và dừng trước khi trừ phí. Khi chọn "Xuống dòng" ô nhập mờ
     đi nhưng chữ đã gõ vẫn được giữ để quay lại.
-  - **Danh sách file** chỉ gồm các mục nằm thẳng trong thư mục dự án (như bản Python, không đi vào thư mục con) và được
-    ghi vào `<tên thư mục>.txt`.
+  - **Danh sách file** chỉ gồm các **file thường** nằm thẳng trong thư mục dự án (như bản Python, không đi vào thư mục con;
+    thư mục tên giống file ảnh như `Album.JPG` và file `._*` do macOS tạo không còn lọt vào danh sách) và được ghi vào
+    `<tên thư mục>.txt`.
   - **Cây thư mục** vẽ cấu trúc kiểu lệnh `tree` (`├── `, `└── `, `│   `), dòng đầu là tên thư mục, và **đi vào cả thư
     mục con**: chỉ có các file khớp đuôi đã chọn và những thư mục dẫn tới chúng (thư mục không có file khớp nào, kể cả thư
     mục rỗng, không xuất hiện); thư mục đứng trước file, mỗi nhóm xếp theo chữ cái không phân biệt hoa thường. Không đi
     vào symlink hay junction trỏ tới thư mục (tránh vòng lặp); thư mục con không đọc được thì bỏ qua. Ghi vào
     `<tên thư mục>_tree.txt` (không đè lên `<tên thư mục>.txt`), không dùng dấu phân cách. Số file ở dòng báo của SAO CHÉP
     là số file của cả cây (kể cả file ở thư mục con).
+  - **Tất cả** (không phân biệt đuôi): danh sách file gồm mọi file thường nằm thẳng trong thư mục, cây thư mục gồm mọi file
+    của mọi thư mục con. Chỉ cần bật ô Tất cả là chạy được (các ô tick và ô Đuôi khác mờ đi, giữ nguyên lựa chọn để tắt
+    Tất cả là dùng lại). Không có trong danh sách: file rác của hệ điều hành (`._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`,
+    file tạm `.peatmp`) và hai file do chính công cụ này xuất ở thư mục gốc (`<tên thư mục>.txt`, `<tên thư mục>_tree.txt`),
+    nên xuất đi xuất lại không làm danh sách phình ra; hai file đó cũng bị bỏ ở mọi bộ đuôi khác, kể cả khi chọn `.txt`. Log
+    sử dụng ghi `details` là `{"extensions": ["*"]}`. Thư mục không có file nào để liệt kê thì log báo "Thư mục không có
+    file nào để liệt kê." (vẫn bị tính phí như mọi lần Tạo list không ra gì).
 
   Nội dung chép vào clipboard giống hệt nội dung file xuất ra. Hai nút này là hai nút duy nhất của hai tab file tính phí
   (`tools`) và ghi log sử dụng ("Build List", `details` là đúng bộ đuôi của tab này), ở cả hai chế độ: **SAO CHÉP tính phí
@@ -145,11 +160,13 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
   nguồn bị từ chối; thư mục lưu nằm trong thư mục nguồn thì không bị quét lại. Miễn phí (không trừ phí, không ghi log sử
   dụng), không có nút huỷ giữa chừng. Cụ thể:
   - Mặc định an toàn: **Sao chép**, **Bỏ qua** khi trùng tên (màn gốc mặc định Ghi đè), khớp 100% cả tên lẫn đuôi, "Tất cả"
-    tắt và sáu đuôi `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng` đều được tick, gồm cả thư mục con. File luôn được lưu
+    tắt và bốn đuôi RAW phổ biến `.arw` `.cr3` `.dng` `.nef` được tick, gồm cả thư mục con. File luôn được lưu
     **phẳng** vào thư mục lưu (không giữ cấu trúc thư mục con).
-  - **Hàng "Đuôi file cần quét"**, từ trái sang phải: ô **Tất cả**, `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, nhãn "Đuôi
-    khác:" và ô nhập (gợi ý `jpg, png, mp4`; nhận `jpg, .xmp`, `jpg; xmp`, `*.jpg` hay cách nhau bởi khoảng trắng; `.rw2` của
-    Panasonic và các đuôi hãng khác gõ vào đây). Chọn **Tất cả** nghĩa là không phân biệt đuôi: quét mọi file trong thư mục
+  - **Hàng "Đuôi file cần quét"** (dùng chung với tab Tạo list), từ trái sang phải: ô **Tất cả**, `.arw` `.cr3` `.dng` `.jpeg`
+    `.mp4` `.nef` `.png`, nhãn "Đuôi khác:" và ô nhập (gợi ý `cr2, mov, .txt`; nhận `cr2, .txt`, `jpg; xmp`, `*.jpg` hay cách
+    nhau bởi khoảng trắng). Các đuôi không có ô như `.cr2`, `.raf`, `.rw2` của Panasonic, `.jpg`... gõ vào ô này. **Ô `.jpeg`
+    chỉ khớp đúng đuôi `.jpeg`** (không gộp `.jpg`); file `.jpg` thì gõ `jpg` vào Đuôi khác (tooltip của ô có nhắc). Chọn
+    **Tất cả** nghĩa là không phân biệt đuôi: quét mọi file trong thư mục
     nguồn, chỉ danh sách lọc (nếu có) quyết định file nào được lấy; các ô đuôi và ô nhập tay mờ đi nhưng giữ nguyên lựa chọn
     để tắt "Tất cả" là dùng lại. Chỉ file rác của hệ điều hành không được quét (`._*`, `.DS_Store`, `Thumbs.db`,
     `desktop.ini`, file tạm `.peatmp`). **Lưu ý:** "Tất cả" + **Di chuyển** + không có danh sách là di chuyển **mọi file** của
@@ -179,13 +196,20 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
     app dùng luật trên. Kéo-thả chỉ nhận khi đã đăng nhập, không đang chạy việc và không có hộp thoại; nếu app chạy với
     quyền Administrator thì Windows thường chặn kéo-thả từ Explorer (hạn chế UIPI của Windows, không phải lỗi của app).
 - **Hai tab Tạo list và Lọc file mỗi tab có thư mục riêng và bộ đuôi file riêng**: ô thư mục (thư mục dự án của Tạo list,
-  thư mục nguồn của Lọc file), nút 📁, các ô tick và ô nhập đuôi ở tab này không ảnh hưởng tab kia. Lúc mở app tab Tạo list
-  khởi đầu ở thư mục làm việc hiện tại và chỉ tick `.JPG`; tab Lọc file có ô nguồn trống, sáu đuôi RAW được tick và "Tất cả"
-  tắt. XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, BẮT ĐẦU chỉ đọc thư mục nguồn của tab Lọc file. Bản Python chỉ
+  thư mục nguồn của Lọc file), nút 📁, các ô tick và ô nhập đuôi ở tab này không ảnh hưởng tab kia. Hàng đuôi file của hai tab là
+  cùng một thành phần giao diện (cùng ô, cùng thứ tự, cùng ô Đuôi khác), chỉ có lựa chọn bên trong là của riêng từng tab. Lúc
+  mở app tab Tạo list khởi đầu ở thư mục làm việc hiện tại, không tick ô nào và ô Đuôi khác có sẵn `jpg`; tab Lọc file có ô
+  nguồn trống, bốn đuôi RAW `.arw` `.cr3` `.dng` `.nef` được tick và Đuôi khác để trống. Cả hai đều tắt "Tất cả". XUẤT .TXT / SAO CHÉP chỉ đọc thư mục của tab Tạo list, BẮT ĐẦU chỉ đọc thư mục nguồn của tab Lọc file. Bản Python chỉ
   có một ô thư mục và một bộ đuôi file chung vì hai việc nằm trong một tab; việc tách riêng là theo yêu cầu của chủ dự án
   (đuôi file 2026-12-03, thư mục 2026-12-06). Log cũng riêng từng tab, còn việc đang chạy ở tab này thì khoá nút của tab kia
   (chung cờ "đang chạy"). Thử tay: đổi thư mục hay đuôi file ở một tab rồi chuyển sang tab kia, thư mục và bộ đuôi của tab
   kia phải giữ nguyên.
+- **Hàng đuôi file và bố cục Tạo list (v7)**: mở lần lượt tab Tạo list và tab Lọc file: hai hàng đuôi phải giống hệt nhau (Tất
+  cả, `.arw` `.cr3` `.dng` `.jpeg` `.mp4` `.nef` `.png`, Đuôi khác) và nằm trên một dòng ở cửa sổ mặc định; bật Tất cả thì các
+  ô còn lại mờ đi và không bấm được; rê chuột lên Tất cả và Đuôi khác phải hiện gợi ý. Ở tab Tạo list, hàng Kiểu xuất nằm
+  ngay dưới ô thư mục dự án, cùng cột trái; thử Tất cả ở cả hai kiểu xuất trên một thư mục thật có thư mục con và file rác
+  (`Thumbs.db`...), xuất vài lần liên tiếp: `<tên thư mục>.txt` và `<tên thư mục>_tree.txt` không được lọt vào kết quả mới.
+  Gõ `jpg` vào Đuôi khác để lấy ảnh `.jpg`, tick `.jpeg` chỉ lấy ảnh `.jpeg`.
 - **Trừ phí**: đặt giá cho `opt`/`clean`/`tools` trên server rồi kiểm tra số Gold/Xu giảm đúng và `log_usage` được ghi
   (với `tools`: mỗi lần bấm XUẤT .TXT hay SAO CHÉP đều trừ một lần và ghi một dòng "Build List").
 - Cửa sổ nhỏ nhất (900×620): không tràn nội dung, thanh bên không đè lên mục Cài đặt; ở tab Tạo list, dòng kết quả ở đầu ô

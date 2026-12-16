@@ -284,7 +284,7 @@ impl PeaMarkApp {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_invalid_dir"), true);
             return;
         };
-        let exts = self.tools.filter.list_exts.selected();
+        let exts = self.tools.filter.list_exts.filter();
         if exts.is_empty() {
             self.tools.filter.list_log.write(LogKind::Error, tr(lang, "msg_no_ext"), true);
             return;
@@ -319,7 +319,7 @@ impl PeaMarkApp {
             fail(self, tr(lang, "msg_invalid_dir").to_string());
             return;
         };
-        let exts = st.exts();
+        let exts = st.exts.filter();
         if exts.is_empty() {
             fail(self, tr(lang, "msg_no_ext").to_string());
             return;

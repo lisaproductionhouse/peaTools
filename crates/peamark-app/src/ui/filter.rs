@@ -3,19 +3,20 @@
 //! thư mục đích: hộp chọn thư mục lưu chỉ mở khi bấm BẮT ĐẦU. Thư mục và file .txt kéo từ Explorer thả vào cửa sổ được xếp
 //! vào ô nguồn / danh sách (xem `TransferState::apply_drop`).
 //!
-//! Trang Tạo list (`build_list.rs`) là trang riêng, có ô thư mục, bộ đuôi file và log riêng.
+//! Hàng chọn đuôi file là hàng dùng chung với tab Tạo list (`tool_common::ext_row`, lựa chọn `ExtPick`), nên hai tab giống
+//! hệt nhau. Trang Tạo list (`build_list.rs`) là trang riêng, có ô thư mục, lựa chọn đuôi file và log riêng.
 
 use eframe::egui::{
     Align, Align2, Checkbox, Context, CornerRadius, Id, Label, LayerId, Layout, Order, RichText, Stroke, StrokeKind, Ui,
 };
 use peamark_core::{
-    i18n::{Lang, tooltip, tr},
-    tools::transfer::{Action, MatchMode, OnConflict, QUICK_EXTS},
+    i18n::{tooltip, tr},
+    tools::transfer::{Action, MatchMode, OnConflict},
 };
 
 use super::{
     tool_common::{
-        busy_indicator, caption, caption_tip, log_fill_height, log_view, path_row_hint, progress_block, small_edit,
+        busy_indicator, caption, caption_tip, ext_row, log_fill_height, log_view, path_row_hint, progress_block,
         with_tip,
     },
     widgets::{Tone, button, card, dim, icon_button},
@@ -23,7 +24,7 @@ use super::{
 use crate::{
     app::{BrowseTarget, PeaMarkApp},
     theme::{Palette, font, font_bold},
-    tools::{LogKind, LogLine, filter::TransferState},
+    tools::{LogKind, LogLine},
 };
 
 /// Dòng trạng thái của trang: chữ của dòng log, tô màu theo loại dòng.
@@ -40,29 +41,6 @@ fn status_text(line: &LogLine, pal: &Palette) -> RichText {
 
 /// Khoảng cách giữa các thẻ của trang này: hơi chặt hơn các trang khác để nút BẮT ĐẦU còn nằm trong cửa sổ mặc định.
 const CARD_GAP: f32 = 6.0;
-
-/// Hàng chọn đuôi file cần quét: "Tất cả" (không phân biệt đuôi), các ô tick `QUICK_EXTS`, rồi ô nhập đuôi khác. Bật "Tất
-/// cả" thì các ô đứng sau nó bị khoá vì không còn tác dụng (giữ nguyên lựa chọn để bật lại khi bỏ chọn "Tất cả"). Cả hàng
-/// bị khoá khi `enabled` là `false` (đang có việc chạy).
-fn transfer_ext_row(ui: &mut Ui, pal: &Palette, lang: Lang, state: &mut TransferState, enabled: bool) {
-    ui.horizontal_wrapped(|ui| {
-        if !enabled {
-            ui.disable();
-        }
-        let all = ui.add(Checkbox::new(&mut state.all_exts, tr(lang, "chk_tr_all_exts")));
-        with_tip(all, tooltip(lang, "tt_tr_all_exts"));
-        if state.all_exts {
-            ui.disable();
-        }
-        ui.add_space(8.0);
-        for (tick, ext) in state.ticks.iter_mut().zip(QUICK_EXTS) {
-            ui.add(Checkbox::new(tick, ext));
-        }
-        ui.add_space(8.0);
-        ui.add(Label::new(dim(tr(lang, "lbl_tr_custom_exts"), pal)));
-        small_edit(ui, "tr_custom_exts", &mut state.custom_exts, 180.0, tr(lang, "ph_tr_custom_exts"), true);
-    });
-}
 
 impl PeaMarkApp {
     /// Trang Lọc file: thẻ nguồn + danh sách lọc (cạnh nhau), thẻ đuôi file + hành động + BẮT ĐẦU, rồi log.
@@ -139,10 +117,10 @@ impl PeaMarkApp {
 
         ui.add_space(CARD_GAP);
         card(ui, &pal, |ui| {
-            // Đuôi file cần quét: "Tất cả", các đuôi RAW, rồi đuôi nhập tay.
+            // Đuôi file cần quét: "Tất cả", các đuôi tick, rồi ô "Đuôi khác" (hàng dùng chung với tab Tạo list).
             caption(ui, &pal, tr(lang, "lbl_tr_exts"));
             ui.add_space(4.0);
-            transfer_ext_row(ui, &pal, lang, &mut st.transfer, !busy);
+            ext_row(ui, &pal, lang, "tr_custom_exts", &mut st.transfer.exts, tooltip(lang, "tt_tr_all_exts"), !busy);
 
             // Hành động (kèm nút BẮT ĐẦU ở bên phải, như màn của RAW Preset Toolkit) và cách xử lý trùng tên.
             ui.add_space(10.0);

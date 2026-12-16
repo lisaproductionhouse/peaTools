@@ -1257,7 +1257,8 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
         Page::BuildList => (
             &[
                 "lbl_project_dir",
-                "lbl_custom",
+                "chk_all_exts",
+                "lbl_custom_exts",
                 "lbl_list_mode",
                 "opt_list_mode_files",
                 "opt_list_mode_tree",
@@ -1271,7 +1272,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
             &[],
         ),
         // Một luồng duy nhất (Lọc & Sao chép, không có thanh chọn chế độ): nguồn, danh sách lọc, kiểu khớp, đuôi file ("Tất
-        // cả", sáu đuôi RAW, ô nhập đuôi khác), hành động, trùng tên, nút BẮT ĐẦU.
+        // cả", bảy đuôi, ô nhập đuôi khác), hành động, trùng tên, nút BẮT ĐẦU.
         Page::Filter => (
             &[
                 "lbl_tr_source",
@@ -1280,8 +1281,8 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
                 "opt_tr_match_exact",
                 "opt_tr_match_name",
                 "lbl_tr_exts",
-                "chk_tr_all_exts",
-                "lbl_tr_custom_exts",
+                "chk_all_exts",
+                "lbl_custom_exts",
                 "chk_tr_recursive",
                 "lbl_tr_action",
                 "opt_tr_copy",
@@ -1379,8 +1380,8 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
         assert_has(text, "CapCut", what);
         assert_has(text, "FCP7/Premiere (XML)", what);
     }
-    // Sáu đuôi RAW của hàng "Đuôi file cần quét" hiện đúng chữ đuôi (viết thường), không kèm tên hãng.
-    if page == Page::Filter {
+    // Hàng chọn đuôi file dùng chung của hai tab Tạo list và Lọc file hiện đúng bảy chữ đuôi (viết thường), không kèm tên hãng.
+    if matches!(page, Page::Filter | Page::BuildList) {
         for ext in QUICK_EXTS {
             assert_has(text, ext, &format!("ô đuôi {ext} ({what})"));
         }

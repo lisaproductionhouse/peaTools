@@ -2,6 +2,11 @@
 //! một thư mục theo các đuôi đã chọn, rồi ghi ra file `.txt` hoặc đưa vào clipboard. Có hai cách liệt kê (`ListOutput`):
 //! danh sách tên file (các tên nối bằng một dấu phân cách tự điền hoặc xuống dòng, `ListFormat`) và cây thư mục.
 //!
+//! Đuôi file là bộ chọn dùng chung với tab Lọc file (`transfer::ExtFilter`): các đuôi đã chọn, hoặc "Tất cả" (mọi file, trừ
+//! file rác của hệ điều hành). Danh sách và cây chỉ gồm file (không có thư mục con trong danh sách tên) và không bao giờ
+//! gồm chính các file danh sách mà công cụ này xuất vào thư mục gốc (`<tên thư mục>.txt`, `<tên thư mục>_tree.txt`), để
+//! lần xuất sau không liệt kê lại kết quả của lần trước.
+//!
 //! Tab này tính phí (`tools`). Các hàm ở đây không hỏi người dùng gì. Danh sách tên file xuất ra nạp lại được ở tab Lọc
 //! file làm danh sách lọc (`transfer::FilterList`) khi dấu phân cách là xuống dòng, dấu phẩy, chấm phẩy hay khoảng trắng.
 
@@ -13,18 +18,15 @@ use std::{
 };
 
 use super::{
-    pathutil::{basename, entry_kind, listdir},
+    pathutil::{basename, entry_kind},
     text::parse_custom_exts,
+    transfer::ExtFilter,
 };
 
 /// Xuống dòng mà `open(path, "w")` của Python ghi ra: `\r\n` trên Windows, `\n` nơi khác.
 pub fn newline() -> &'static str {
     if cfg!(windows) { "\r\n" } else { "\n" }
 }
-
-/// Các ô tick đuôi file (`build_ext_vars`), theo thứ tự hiển thị; chỉ `.JPG` được tick sẵn.
-pub const BUILD_EXTS: [&str; 5] = [".ARW", ".CR2", ".JPG", ".PNG", ".MP4"];
-pub const DEFAULT_CHECKED_EXT: &str = ".JPG";
 
 /// Danh sách đuôi: các ô đã tick (viết hoa) rồi tới ô nhập tay.
 pub fn collect_exts(checked: &[&str], custom: &str) -> Vec<String> {
@@ -134,26 +136,43 @@ pub struct Listing {
     pub files: usize,
 }
 
-/// Các mục trong thư mục có đuôi khớp, theo thứ tự của `os.listdir`; thư mục con trùng đuôi cũng được liệt kê như Python.
-pub fn list_names(dir: &Path, exts: &[String]) -> io::Result<Vec<String>> {
-    Ok(listdir(dir)?.into_iter().filter(|f| matches_ext(f, exts)).collect())
+/// Có phải một trong hai file danh sách mà công cụ này ghi vào thư mục gốc `dir` (`<tên thư mục>.txt` và
+/// `<tên thư mục>_tree.txt`, xem [`ListOutput::file_name`]) không; không phân biệt hoa thường như hệ thống file của Windows.
+fn is_own_output(dir: &Path, name: &str) -> bool {
+    let name = name.to_lowercase();
+    [ListOutput::default(), ListOutput::Tree].iter().any(|output| output.file_name(dir).to_lowercase() == name)
+}
+
+/// Tên các file nằm thẳng trong thư mục `dir` mà `filter` nhận (đuôi khớp, hoặc mọi file khi chọn "Tất cả"), theo thứ tự của
+/// `os.listdir`. Thư mục con không được liệt kê (kể cả thư mục có tên trông như file khớp, như `Album.JPG`); file rác của hệ
+/// điều hành và các file danh sách do công cụ này xuất (xem [`is_own_output`]) cũng không.
+pub fn list_names(dir: &Path, filter: &ExtFilter) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry_kind(&entry).is_file && filter.accepts(&name) && !is_own_output(dir, &name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 /// Dựng nội dung theo `output`. Không có file nào khớp thì `None`.
-pub fn list_content(dir: &Path, exts: &[String], output: &ListOutput) -> io::Result<Option<Listing>> {
+pub fn list_content(dir: &Path, filter: &ExtFilter, output: &ListOutput) -> io::Result<Option<Listing>> {
     match output {
         ListOutput::Names(format) => {
-            let names = list_names(dir, exts)?;
+            let names = list_names(dir, filter)?;
             Ok((!names.is_empty()).then(|| Listing { files: names.len(), text: format.join(&names) }))
         }
-        ListOutput::Tree => tree_listing(dir, exts),
+        ListOutput::Tree => tree_listing(dir, filter),
     }
 }
 
 /// Ghi nội dung của `list_content` ra file trong `dir` (tên file theo [`ListOutput::file_name`]) và trả đường dẫn của nó.
 /// Không có file nào khớp thì không ghi gì và trả `None`.
-pub fn build_list(dir: &Path, exts: &[String], output: &ListOutput) -> io::Result<Option<PathBuf>> {
-    let Some(listing) = list_content(dir, exts, output)? else {
+pub fn build_list(dir: &Path, filter: &ExtFilter, output: &ListOutput) -> io::Result<Option<PathBuf>> {
+    let Some(listing) = list_content(dir, filter, output)? else {
         return Ok(None);
     };
     let out = dir.join(output.file_name(dir));
@@ -183,9 +202,11 @@ fn tree_root_name(dir: &Path) -> String {
     if name.is_empty() { dir.to_string_lossy().into_owned() } else { name }
 }
 
-/// Đọc một thư mục: (tên các file khớp đuôi, tên các thư mục con thật). Symlink hay junction trỏ tới thư mục không được đi
-/// vào (tránh vòng lặp, như `pathutil::walk`); mục không phải file thường hay thư mục (symlink hỏng, ổ cắm...) bị bỏ.
-fn read_tree_dir(path: &Path, exts: &[String]) -> io::Result<(Vec<String>, Vec<String>)> {
+/// Đọc một thư mục: (tên các file `filter` nhận, tên các thư mục con thật). Symlink hay junction trỏ tới thư mục không được
+/// đi vào (tránh vòng lặp, như `pathutil::walk`); mục không phải file thường hay thư mục (symlink hỏng, ổ cắm...) bị bỏ.
+/// `root` là thư mục gốc của cây khi `path` chính là nó (chỉ ở đó mới có file danh sách do công cụ này xuất, bị bỏ qua),
+/// `None` với thư mục con.
+fn read_tree_dir(path: &Path, filter: &ExtFilter, root: Option<&Path>) -> io::Result<(Vec<String>, Vec<String>)> {
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     for entry in fs::read_dir(path)? {
@@ -196,7 +217,7 @@ fn read_tree_dir(path: &Path, exts: &[String]) -> io::Result<(Vec<String>, Vec<S
             if !kind.is_link {
                 dirs.push(name);
             }
-        } else if kind.is_file && matches_ext(&name, exts) {
+        } else if kind.is_file && filter.accepts(&name) && !root.is_some_and(|dir| is_own_output(dir, &name)) {
             files.push(name);
         }
     }
@@ -206,7 +227,7 @@ fn read_tree_dir(path: &Path, exts: &[String]) -> io::Result<(Vec<String>, Vec<S
 /// Dựng cây của `root` cùng số file khớp; `None` nếu không có file nào khớp. Thư mục gốc không đọc được thì báo lỗi; thư
 /// mục con không đọc được thì bỏ qua im lặng (như `os.walk`). Duyệt bằng ngăn xếp tự quản nên thư mục lồng sâu cỡ nào
 /// cũng không tràn ngăn xếp của luồng.
-fn build_tree(root: &Path, exts: &[String]) -> io::Result<Option<(TreeDir, usize)>> {
+fn build_tree(root: &Path, filter: &ExtFilter) -> io::Result<Option<(TreeDir, usize)>> {
     struct Frame {
         path: PathBuf,
         node: TreeDir,
@@ -214,7 +235,7 @@ fn build_tree(root: &Path, exts: &[String]) -> io::Result<Option<(TreeDir, usize
         pending: Vec<String>,
     }
 
-    let (files, dirs) = read_tree_dir(root, exts)?;
+    let (files, dirs) = read_tree_dir(root, filter, Some(root))?;
     let top = TreeDir { name: tree_root_name(root), dirs: Vec::new(), files };
     let mut stack = vec![Frame { path: root.to_path_buf(), node: top, pending: dirs }];
     let mut total = 0;
@@ -222,7 +243,7 @@ fn build_tree(root: &Path, exts: &[String]) -> io::Result<Option<(TreeDir, usize
         let frame = stack.last_mut().expect("ngăn xếp chỉ rỗng khi đã trả kết quả");
         if let Some(name) = frame.pending.pop() {
             let path = frame.path.join(&name);
-            let (files, dirs) = read_tree_dir(&path, exts).unwrap_or_default();
+            let (files, dirs) = read_tree_dir(&path, filter, None).unwrap_or_default();
             stack.push(Frame { path, node: TreeDir { name, dirs: Vec::new(), files }, pending: dirs });
             continue;
         }
@@ -280,10 +301,11 @@ fn render_tree(root: TreeDir) -> Vec<String> {
     lines
 }
 
-/// Cây thư mục của `dir` chỉ gồm các file khớp `exts` (cả trong thư mục con) và các thư mục chứa chúng; thư mục trước, file
-/// sau, mỗi nhóm theo thứ tự chữ cái không phân biệt hoa thường. Không có file nào khớp thì `None`.
-pub fn tree_listing(dir: &Path, exts: &[String]) -> io::Result<Option<Listing>> {
-    let Some((root, files)) = build_tree(dir, exts)? else {
+/// Cây thư mục của `dir` chỉ gồm các file `filter` nhận (cả trong thư mục con; mọi file khi chọn "Tất cả") và các thư mục
+/// chứa chúng; thư mục trước, file sau, mỗi nhóm theo thứ tự chữ cái không phân biệt hoa thường. Không có file nào khớp
+/// thì `None`.
+pub fn tree_listing(dir: &Path, filter: &ExtFilter) -> io::Result<Option<Listing>> {
+    let Some((root, files)) = build_tree(dir, filter)? else {
         return Ok(None);
     };
     Ok(Some(Listing { text: render_tree(root).join(newline()), files }))
@@ -307,6 +329,10 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    fn only(list: &[&str]) -> ExtFilter {
+        ExtFilter::Only(exts(list))
+    }
+
     // ---- TẠO LIST ----
 
     #[test]
@@ -314,8 +340,6 @@ mod tests {
         assert_eq!(collect_exts(&[".jpg"], ""), [".JPG"]);
         assert_eq!(collect_exts(&[".JPG", ".ARW"], "png, .cr3"), [".JPG", ".ARW", ".PNG", ".CR3"]);
         assert!(collect_exts(&[], "  ").is_empty());
-        assert_eq!(BUILD_EXTS, [".ARW", ".CR2", ".JPG", ".PNG", ".MP4"]);
-        assert_eq!(DEFAULT_CHECKED_EXT, ".JPG");
     }
 
     #[test]
@@ -352,7 +376,7 @@ mod tests {
         write(&d, "b.jpg");
         write(&d, "a.JPG");
         write(&d, "c.png");
-        let out = build_list(&d, &exts(&[".JPG"]), &names_with(ListFormat::Newline)).unwrap().expect("có file");
+        let out = build_list(&d, &only(&[".JPG"]), &names_with(ListFormat::Newline)).unwrap().expect("có file");
         assert_eq!(out, d.join("Album.txt"));
         let text = fs::read_to_string(&out).unwrap();
         let mut lines: Vec<&str> = text.split(newline()).collect();
@@ -366,14 +390,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "a.png");
         for output in every_output() {
-            assert_eq!(build_list(dir.path(), &exts(&[".JPG"]), &output).unwrap(), None, "{output:?}");
-            assert!(build_list(&dir.path().join("missing"), &exts(&[".JPG"]), &output).is_err(), "{output:?}");
-            assert_eq!(list_content(dir.path(), &exts(&[".JPG"]), &output).unwrap(), None, "{output:?}");
-            assert!(list_content(&dir.path().join("missing"), &exts(&[".JPG"]), &output).is_err(), "{output:?}");
+            assert_eq!(build_list(dir.path(), &only(&[".JPG"]), &output).unwrap(), None, "{output:?}");
+            assert!(build_list(&dir.path().join("missing"), &only(&[".JPG"]), &output).is_err(), "{output:?}");
+            assert_eq!(list_content(dir.path(), &only(&[".JPG"]), &output).unwrap(), None, "{output:?}");
+            assert!(list_content(&dir.path().join("missing"), &only(&[".JPG"]), &output).is_err(), "{output:?}");
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "không tạo file nào");
-        assert!(list_names(&dir.path().join("missing"), &exts(&[".JPG"])).is_err());
-        assert!(list_names(dir.path(), &exts(&[".JPG"])).unwrap().is_empty());
+        assert!(list_names(&dir.path().join("missing"), &only(&[".JPG"])).is_err());
+        assert!(list_names(dir.path(), &only(&[".JPG"])).unwrap().is_empty());
     }
 
     #[test]
@@ -429,7 +453,7 @@ mod tests {
             write(&d, name);
         }
         for format in [ListFormat::default(), separator(", "), separator(" "), separator("|"), ListFormat::Newline] {
-            let out = build_list(&d, &exts(&[".JPG"]), &names_with(format.clone())).unwrap().expect("có file");
+            let out = build_list(&d, &only(&[".JPG"]), &names_with(format.clone())).unwrap().expect("có file");
             assert_eq!(out, d.join("Album.txt"), "{format:?}");
             let text = fs::read_to_string(&out).unwrap();
             // Đúng hai tên và một dấu phân cách ở giữa, không có gì thừa ở đầu hay cuối (thứ tự là của listdir).
@@ -445,9 +469,9 @@ mod tests {
         for name in ["a.JPG", "b.JPG", "sub/c.JPG", "sub/d.png"] {
             write(&d, name);
         }
-        let names = list_content(&d, &exts(&[".JPG"]), &ListOutput::default()).unwrap().expect("có file");
+        let names = list_content(&d, &only(&[".JPG"]), &ListOutput::default()).unwrap().expect("có file");
         assert_eq!(names.files, 2, "danh sách tên chỉ lấy file nằm thẳng trong thư mục");
-        let tree = list_content(&d, &exts(&[".JPG"]), &ListOutput::Tree).unwrap().expect("có file");
+        let tree = list_content(&d, &only(&[".JPG"]), &ListOutput::Tree).unwrap().expect("có file");
         assert_eq!(tree.files, 3, "cây lấy cả file trong thư mục con");
     }
 
@@ -487,7 +511,7 @@ mod tests {
             separator(" "),
             ListFormat::Newline,
         ] {
-            let out = build_list(&album, &exts(&[".JPG"]), &names_with(format.clone())).unwrap().expect("có file");
+            let out = build_list(&album, &only(&[".JPG"]), &names_with(format.clone())).unwrap().expect("có file");
             let list = FilterList::load(&out).unwrap();
 
             let exact = plan(&source, &dest, &ExtFilter::Any, false, Some((&list, MatchMode::Exact)));
@@ -529,20 +553,20 @@ mod tests {
     fn the_tree_shows_only_matching_files_and_the_folders_that_lead_to_them() {
         let dir = tempfile::tempdir().unwrap();
         let album = album(dir.path());
-        let listing = tree_listing(&album, &exts(&[".JPG"])).unwrap().expect("có file");
+        let listing = tree_listing(&album, &only(&[".JPG"])).unwrap().expect("có file");
         let want =
             ["Album", "├── 2024", "│   ├── Day_1", "│   │   └── a.JPG", "│   ├── b.JPG", "│   └── B2.jpg", "└── c.JPG"];
         assert_eq!(listing.text, want.join(newline()));
         assert_eq!(listing.files, 4);
 
         // Đổi đuôi thì cây đổi theo: chỉ `.ARW` còn lại nhánh `Raw`.
-        let listing = tree_listing(&album, &exts(&[".ARW"])).unwrap().expect("có file");
+        let listing = tree_listing(&album, &only(&[".ARW"])).unwrap().expect("có file");
         let want = ["Album", "└── Raw", "    ├── Deep", "    │   └── y.ARW", "    └── x.ARW"];
         assert_eq!(listing.text, want.join(newline()));
         assert_eq!(listing.files, 2);
 
         // Nhiều đuôi cùng lúc, và đuôi khớp không phân biệt hoa thường.
-        let listing = tree_listing(&album, &exts(&[".PNG", ".TXT"])).unwrap().expect("có file");
+        let listing = tree_listing(&album, &only(&[".PNG", ".TXT"])).unwrap().expect("có file");
         let want = ["Album", "├── 2024", "│   └── notes.txt", "└── zz.png"];
         assert_eq!(listing.text, want.join(newline()));
     }
@@ -556,7 +580,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, name).unwrap();
         }
-        let text = tree_listing(&root, &exts(&[".JPG"])).unwrap().expect("có file").text;
+        let text = tree_listing(&root, &only(&[".JPG"])).unwrap().expect("có file").text;
         let want = [
             "Shoot",
             "├── Alpha",
@@ -576,13 +600,13 @@ mod tests {
     fn the_tree_is_none_when_no_file_matches_even_if_folders_exist() {
         let dir = tempfile::tempdir().unwrap();
         let album = album(dir.path());
-        assert_eq!(tree_listing(&album, &exts(&[".MP4"])).unwrap(), None);
+        assert_eq!(tree_listing(&album, &only(&[".MP4"])).unwrap(), None);
         // Thư mục chỉ có thư mục rỗng.
         let hollow = dir.path().join("Hollow");
         fs::create_dir_all(hollow.join("a/b/c")).unwrap();
-        assert_eq!(tree_listing(&hollow, &exts(&[".JPG"])).unwrap(), None);
+        assert_eq!(tree_listing(&hollow, &only(&[".JPG"])).unwrap(), None);
         // Thư mục không có thật: lỗi, không phải "không có file".
-        assert!(tree_listing(&dir.path().join("missing"), &exts(&[".JPG"])).is_err());
+        assert!(tree_listing(&dir.path().join("missing"), &only(&[".JPG"])).is_err());
     }
 
     #[test]
@@ -593,7 +617,7 @@ mod tests {
         fs::create_dir_all(root.join("Empty.JPG")).unwrap();
         fs::create_dir_all(root.join("Album.JPG")).unwrap();
         fs::write(root.join("Album.JPG/x.JPG"), "x").unwrap();
-        let listing = tree_listing(&root, &exts(&[".JPG"])).unwrap().expect("có file");
+        let listing = tree_listing(&root, &only(&[".JPG"])).unwrap().expect("có file");
         assert_eq!(listing.text, ["Shoot", "└── Album.JPG", "    └── x.JPG"].join(newline()));
         assert_eq!(listing.files, 1);
     }
@@ -609,14 +633,14 @@ mod tests {
     fn the_tree_output_goes_to_a_separate_file_and_is_the_same_as_the_listing() {
         let dir = tempfile::tempdir().unwrap();
         let album = album(dir.path());
-        let out = build_list(&album, &exts(&[".JPG"]), &ListOutput::Tree).unwrap().expect("có file");
+        let out = build_list(&album, &only(&[".JPG"]), &ListOutput::Tree).unwrap().expect("có file");
         assert_eq!(out, album.join("Album_tree.txt"));
-        let listing = tree_listing(&album, &exts(&[".JPG"])).unwrap().expect("có file");
+        let listing = tree_listing(&album, &only(&[".JPG"])).unwrap().expect("có file");
         assert_eq!(fs::read_to_string(&out).unwrap(), listing.text);
         assert!(!album.join("Album.txt").exists(), "cây không ghi đè file danh sách");
 
         // Hai kiểu cùng thư mục: mỗi kiểu một file.
-        let list = build_list(&album, &exts(&[".JPG"]), &ListOutput::default()).unwrap().expect("có file");
+        let list = build_list(&album, &only(&[".JPG"]), &ListOutput::default()).unwrap().expect("có file");
         assert_eq!(list, album.join("Album.txt"));
         assert_eq!(fs::read_to_string(&list).unwrap(), "c.JPG");
         assert_eq!(fs::read_to_string(&out).unwrap(), listing.text, "file cây vẫn nguyên");
@@ -634,7 +658,7 @@ mod tests {
         }
         fs::create_dir_all(&path).unwrap();
         fs::write(path.join("end.JPG"), "x").unwrap();
-        let listing = tree_listing(&root, &exts(&[".JPG"])).unwrap().expect("có file");
+        let listing = tree_listing(&root, &only(&[".JPG"])).unwrap().expect("có file");
         let lines: Vec<&str> = listing.text.split(newline()).collect();
         assert_eq!(lines.len(), 152, "gốc + 150 thư mục + 1 file");
         assert_eq!(lines[0], "Deep");
@@ -653,8 +677,181 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join("Outside"), root.join("link")).unwrap();
         // Vòng lặp: liên kết trỏ ngược lên chính thư mục gốc.
         std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
-        let listing = tree_listing(&root, &exts(&[".JPG"])).unwrap().expect("có file");
+        let listing = tree_listing(&root, &only(&[".JPG"])).unwrap().expect("có file");
         assert_eq!(listing.text, ["Shoot", "└── a.JPG"].join(newline()));
         assert_eq!(listing.files, 1);
+    }
+
+    // ---- "Tất cả" (mọi file, không phân biệt đuôi) ----
+
+    /// `Shoot` có ảnh, RAW, video và file lạ ở nhiều tầng, file rác của hệ điều hành và một thư mục tên như file.
+    fn shoot(dir: &Path) -> PathBuf {
+        let shoot = dir.join("Shoot");
+        for name in [
+            "b.JPG",
+            "a.ARW",
+            "c.mp4",
+            "notes.txt",
+            "noext",
+            ".hidden",
+            "Day1/x.CR3",
+            "Day1/Deep/y.png",
+            "Thumbs.db",
+            ".DS_Store",
+            "desktop.ini",
+            "._b.JPG",
+            "a.ARW.peatmp",
+            "Day1/._x.CR3",
+            "Day1/Thumbs.db",
+            "Folder.JPG/inside.JPG",
+        ] {
+            write(&shoot, name);
+        }
+        fs::create_dir_all(shoot.join("Empty/Inner")).unwrap();
+        shoot
+    }
+
+    fn sorted(mut names: Vec<String>) -> Vec<String> {
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn all_extensions_lists_every_file_of_the_folder_but_no_folders_and_no_junk() {
+        let dir = tempfile::tempdir().unwrap();
+        let shoot = shoot(dir.path());
+        let names = sorted(list_names(&shoot, &ExtFilter::Any).unwrap());
+        assert_eq!(names, [".hidden", "a.ARW", "b.JPG", "c.mp4", "noext", "notes.txt"]);
+        // Danh sách chỉ lấy file nằm thẳng trong thư mục: không có `Day1`, `Empty`, `Folder.JPG`.
+        let listing = list_content(&shoot, &ExtFilter::Any, &ListOutput::Names(ListFormat::Newline)).unwrap().unwrap();
+        assert_eq!(listing.files, 6);
+        assert_eq!(listing.text.split(newline()).count(), 6);
+    }
+
+    #[test]
+    fn all_extensions_draws_every_file_of_every_folder_and_prunes_folders_without_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let shoot = shoot(dir.path());
+        let listing = tree_listing(&shoot, &ExtFilter::Any).unwrap().expect("có file");
+        let want = [
+            "Shoot",
+            "├── Day1",
+            "│   ├── Deep",
+            "│   │   └── y.png",
+            "│   └── x.CR3",
+            "├── Folder.JPG",
+            "│   └── inside.JPG",
+            "├── .hidden",
+            "├── a.ARW",
+            "├── b.JPG",
+            "├── c.mp4",
+            "├── noext",
+            "└── notes.txt",
+        ];
+        assert_eq!(listing.text, want.join(newline()));
+        assert_eq!(listing.files, 9, "9 file: 6 ở gốc, x.CR3, y.png và inside.JPG");
+        // Không có thư mục `Empty` (rỗng) và không có file rác ở tầng nào.
+        assert!(!listing.text.contains("Empty") && !listing.text.contains("Thumbs") && !listing.text.contains("._"));
+    }
+
+    #[test]
+    fn all_extensions_is_none_for_a_folder_without_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let hollow = dir.path().join("Hollow");
+        fs::create_dir_all(hollow.join("a/b")).unwrap();
+        // Chỉ có file rác: cũng không có gì để liệt kê.
+        write(&hollow, "Thumbs.db");
+        write(&hollow, "a/.DS_Store");
+        for output in every_output() {
+            assert_eq!(list_content(&hollow, &ExtFilter::Any, &output).unwrap(), None, "{output:?}");
+            assert_eq!(build_list(&hollow, &ExtFilter::Any, &output).unwrap(), None, "{output:?}");
+        }
+        assert!(list_content(&dir.path().join("missing"), &ExtFilter::Any, &ListOutput::default()).is_err());
+        assert!(tree_listing(&dir.path().join("missing"), &ExtFilter::Any).is_err());
+    }
+
+    #[test]
+    fn a_selection_without_extensions_lists_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let shoot = shoot(dir.path());
+        let none = ExtFilter::Only(Vec::new());
+        assert!(list_names(&shoot, &none).unwrap().is_empty());
+        assert_eq!(tree_listing(&shoot, &none).unwrap(), None);
+    }
+
+    // ---- Chỉ liệt kê file, bỏ file rác và file danh sách của chính công cụ ----
+
+    #[test]
+    fn the_name_list_never_contains_folders_even_when_their_name_looks_like_a_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Shoot");
+        write(&root, "a.JPG");
+        write(&root, "Album.JPG/x.JPG");
+        fs::create_dir_all(root.join("Empty.JPG")).unwrap();
+        assert_eq!(list_names(&root, &only(&[".JPG"])).unwrap(), ["a.JPG"]);
+    }
+
+    #[test]
+    fn macos_appledouble_files_are_never_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Shoot");
+        for name in ["a.JPG", "._a.JPG", "sub/b.JPG", "sub/._b.JPG"] {
+            write(&root, name);
+        }
+        assert_eq!(list_names(&root, &only(&[".JPG"])).unwrap(), ["a.JPG"]);
+        let tree = tree_listing(&root, &only(&[".JPG"])).unwrap().unwrap();
+        assert_eq!(tree.text, ["Shoot", "├── sub", "│   └── b.JPG", "└── a.JPG"].join(newline()));
+        assert_eq!(tree.files, 2);
+    }
+
+    #[test]
+    fn the_lists_this_tool_wrote_are_not_listed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Shoot");
+        for name in ["a.JPG", "b.JPG", "sub/Shoot.txt", "sub/Shoot_tree.txt", "sub/c.JPG", "Other.txt"] {
+            write(&root, name);
+        }
+        // Hai lần xuất liên tiếp ra hai file ở thư mục gốc, rồi liệt kê "Tất cả".
+        build_list(&root, &only(&[".JPG"]), &ListOutput::default()).unwrap().unwrap();
+        build_list(&root, &only(&[".JPG"]), &ListOutput::Tree).unwrap().unwrap();
+        assert!(root.join("Shoot.txt").is_file() && root.join("Shoot_tree.txt").is_file());
+        assert_eq!(sorted(list_names(&root, &ExtFilter::Any).unwrap()), ["Other.txt", "a.JPG", "b.JPG"]);
+        assert_eq!(sorted(list_names(&root, &only(&[".TXT"])).unwrap()), ["Other.txt"]);
+        // Cây: hai file ở gốc bị bỏ, còn file trùng tên nằm trong thư mục con thì vẫn là file của người dùng.
+        let tree = tree_listing(&root, &ExtFilter::Any).unwrap().unwrap();
+        let want = [
+            "Shoot",
+            "├── sub",
+            "│   ├── c.JPG",
+            "│   ├── Shoot.txt",
+            "│   └── Shoot_tree.txt",
+            "├── a.JPG",
+            "├── b.JPG",
+            "└── Other.txt",
+        ];
+        assert_eq!(tree.text, want.join(newline()));
+        // Không phân biệt hoa thường (tên thư mục gõ khác hoa thường với file đã xuất).
+        assert!(is_own_output(&root, "SHOOT.TXT") && is_own_output(&root, "shoot_TREE.txt"));
+        assert!(!is_own_output(&root, "Shoot2.txt") && !is_own_output(&root, "Shoot.txt.bak"));
+    }
+
+    #[test]
+    fn an_export_of_all_files_round_trips_as_a_filter_list_without_its_own_name() {
+        use crate::tools::transfer::{FilterList, MatchMode, plan};
+
+        let dir = tempfile::tempdir().unwrap();
+        let album = dir.path().join("Album");
+        for name in ["DSC1.JPG", "DSC1.ARW", "DSC2.ARW", "DSC3.mp4"] {
+            write(&album, name);
+        }
+        // Xuất hai lần: lần hai không được kéo theo file `Album.txt` của lần một.
+        let first = build_list(&album, &ExtFilter::Any, &ListOutput::default()).unwrap().unwrap();
+        let second = build_list(&album, &ExtFilter::Any, &ListOutput::default()).unwrap().unwrap();
+        assert_eq!(first, second);
+        let list = FilterList::load(&second).unwrap();
+        let out = dir.path().join("Out");
+        let picked = plan(&album, &out, &ExtFilter::Any, false, Some((&list, MatchMode::Exact)));
+        assert_eq!(picked.files.len(), 4, "{:?}", picked.files);
+        assert!(picked.missing.is_empty(), "không có mục thừa như Album.txt: {:?}", picked.missing);
     }
 }

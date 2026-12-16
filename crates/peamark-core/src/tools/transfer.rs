@@ -39,9 +39,11 @@ use super::{
     pathutil::{self, abspath, basename, compare_logical, copy2, splitext, walk},
 };
 
-/// Các ô tick đuôi file, đúng thứ tự hiển thị (ngay sau ô "Tất cả"): Sony, Canon (hai đuôi), Nikon, Fujifilm và Adobe DNG.
-/// Đuôi khác (`.rw2` của Panasonic, `.jpg`, `.xmp`...) gõ vào ô nhập đuôi tay.
-pub const QUICK_EXTS: [&str; 6] = [".arw", ".cr2", ".cr3", ".nef", ".raf", ".dng"];
+/// Các ô tick đuôi file, đúng thứ tự hiển thị (ngay sau ô "Tất cả"), dùng chung cho hai tab Lọc file và Tạo list: RAW của
+/// Sony (`.arw`), Canon (`.cr3`), Adobe (`.dng`) và Nikon (`.nef`), cộng `.jpeg`, `.mp4` và `.png`. Đuôi cũ hay ít dùng
+/// (`.cr2`, `.raf`, `.jpg`, `.mov`, `.txt`...) gõ vào ô "Đuôi khác". Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg`: file `.jpg` phải
+/// gõ vào ô "Đuôi khác" (so khớp theo đuôi thật của tên file, không gộp hai đuôi này).
+pub const QUICK_EXTS: [&str; 7] = [".arw", ".cr3", ".dng", ".jpeg", ".mp4", ".nef", ".png"];
 
 /// File danh sách lớn hơn mức này không được coi là danh sách (một danh sách tên file chỉ vài trăm KB; lớn hơn nhiều khả
 /// năng là ảnh hay RAW kéo nhầm vào ô danh sách).
@@ -139,7 +141,7 @@ impl OnConflict {
     }
 }
 
-/// Đuôi file cần quét.
+/// Đuôi file cần quét: bộ chọn đuôi dùng chung của hai tab Lọc file (quét thư mục nguồn) và Tạo list (liệt kê thư mục dự án).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtFilter {
     /// "Tất cả": không phân biệt đuôi, mọi file đều được quét (trừ file rác của hệ điều hành); chỉ danh sách lọc, nếu có,
@@ -156,16 +158,25 @@ impl ExtFilter {
         matches!(self, ExtFilter::Only(exts) if exts.is_empty())
     }
 
-    /// File có tên này được quét không. File rác của macOS (`._DSC0001.ARW` do AppleDouble sinh ra) mang đúng đuôi RAW nhưng
-    /// không phải ảnh nên không bao giờ được quét; với [`ExtFilter::Any`] thì các file rác khác (`.DS_Store`, `Thumbs.db`,
-    /// `desktop.ini`, `.peatmp`) cũng bị bỏ.
-    fn accepts(&self, name: &str) -> bool {
+    /// File có tên này được quét (hay liệt kê) không. File rác của macOS (`._DSC0001.ARW` do AppleDouble sinh ra) mang đúng
+    /// đuôi RAW nhưng không phải ảnh nên không bao giờ được nhận; với [`ExtFilter::Any`] thì các file rác khác (`.DS_Store`,
+    /// `Thumbs.db`, `desktop.ini`, `.peatmp`) cũng bị bỏ.
+    pub fn accepts(&self, name: &str) -> bool {
         if is_appledouble(name) {
             return false;
         }
         match self {
             ExtFilter::Any => !is_junk_name(name),
             ExtFilter::Only(exts) => matches_ext(name, exts),
+        }
+    }
+
+    /// Đuôi file như ghi vào log sử dụng của tab Tạo list: danh sách đuôi (viết hoa kèm dấu chấm) hoặc `["*"]` khi chọn "Tất
+    /// cả".
+    pub fn labels(&self) -> Vec<String> {
+        match self {
+            ExtFilter::Any => vec!["*".to_string()],
+            ExtFilter::Only(exts) => exts.clone(),
         }
     }
 }
@@ -743,8 +754,36 @@ mod tests {
     }
 
     #[test]
-    fn quick_extensions_are_the_six_raw_formats_in_display_order() {
-        assert_eq!(QUICK_EXTS, [".arw", ".cr2", ".cr3", ".nef", ".raf", ".dng"]);
+    fn quick_extensions_are_the_seven_common_formats_in_display_order() {
+        assert_eq!(QUICK_EXTS, [".arw", ".cr3", ".dng", ".jpeg", ".mp4", ".nef", ".png"]);
+        // Đuôi cũ hay ít dùng không có ô tick riêng nữa: gõ vào ô "Đuôi khác".
+        for typed in [".cr2", ".raf", ".jpg", ".mov", ".txt"] {
+            assert!(!QUICK_EXTS.contains(&typed), "{typed}");
+        }
+        // Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg`, không khớp `.jpg`.
+        let jpeg = only(&[".JPEG"]);
+        assert!(jpeg.accepts("a.jpeg") && jpeg.accepts("A.JPEG") && !jpeg.accepts("a.jpg") && !jpeg.accepts("a.JPG"));
+    }
+
+    #[test]
+    fn the_usage_log_lists_the_extensions_or_a_star_for_all() {
+        assert_eq!(only(&[".ARW", ".JPG"]).labels(), [".ARW", ".JPG"]);
+        assert_eq!(ExtFilter::Any.labels(), ["*"]);
+        assert!(ExtFilter::Only(Vec::new()).labels().is_empty());
+    }
+
+    #[test]
+    fn the_filter_accepts_names_by_extension_and_never_the_junk() {
+        let any = ExtFilter::Any;
+        for name in ["a.ARW", "b.jpg", "c", ".hidden", "notes.txt", "x.y.z"] {
+            assert!(any.accepts(name), "{name}");
+        }
+        for junk in ["._a.ARW", ".DS_Store", "Thumbs.db", "desktop.ini", "a.ARW.peatmp"] {
+            assert!(!any.accepts(junk), "{junk}");
+        }
+        let arw = only(&[".ARW"]);
+        assert!(arw.accepts("a.arw") && !arw.accepts("a.cr3") && !arw.accepts("._a.ARW"));
+        assert!(!ExtFilter::Only(Vec::new()).accepts("a.ARW"));
     }
 
     // ---- Danh sách: đọc file văn bản ----
