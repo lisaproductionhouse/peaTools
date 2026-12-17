@@ -26,7 +26,7 @@ pub struct SpaceState {
     pub include_video: bool,
     pub include_raw: bool,
     pub include_image: bool,
-    /// `true`: Lần lượt; `false`: Tổ hợp (mặc định như bản Python).
+    /// `true`: Lần lượt (mặc định, đứng trước trên thanh chọn); `false`: Tổ hợp.
     pub sequential: bool,
     pub start_file: String,
     pub minus: String,
@@ -45,7 +45,7 @@ impl SpaceState {
             include_video: false,
             include_raw: false,
             include_image: false,
-            sequential: false,
+            sequential: true,
             start_file: String::new(),
             minus: DEFAULT_MINUS.to_string(),
             limit: DEFAULT_LIMIT.to_string(),

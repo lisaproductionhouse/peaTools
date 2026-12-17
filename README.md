@@ -71,6 +71,7 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 | 2k | Gỡ hẳn chế độ cũ **Lọc RAW → Selects** (ba nút THEO THƯ MỤC / THEO TXT / TỰ ĐỘNG QUÉT, thanh chọn chế độ, hộp xác nhận, báo cáo `Danh_sach_kiem_tra_lai.txt` và toàn bộ phần xử lý của chúng): nó chỉ là tập con của Lọc & Sao chép nên tab Lọc file chỉ còn **một luồng duy nhất**. Hàng "Đuôi file cần quét" đổi thành: ô **Tất cả** (không phân biệt đuôi, quét mọi file, chỉ điều kiện lọc quyết định) ngay trước `.arw` `.cr2` `.cr3` `.nef` `.raf` `.dng`, rồi ô **Đuôi khác** (gợi ý `jpg, png, mp4`; đuôi `.rw2` của Panasonic và các đuôi hãng khác gõ vào đây). Ô "Gồm cả thư mục con" chuyển xuống dưới ô thư mục nguồn. Bộ đuôi và gợi ý này đã đổi ở 2m | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2l | Tab Tạo list: (1) gộp 4 kiểu định dạng danh sách cũ (mỗi file một hàng, dấu phẩy, dấu chấm phẩy, khoảng trắng) thành **2 kiểu**: **Dấu phân cách** (mặc định; ô nhập đi liền cho gõ ký tự hay chuỗi bất kỳ, mặc định dấu phẩy `,` không kèm khoảng trắng, ô trống bị từ chối trước khi trừ phí) và **Xuống dòng**; (2) thêm chế độ **Cây thư mục** bên cạnh **Danh sách file**: vẽ cây các file khớp đuôi (cả thư mục con, kiểu lệnh `tree`) ra `<tên thư mục>_tree.txt` hoặc chép vào clipboard, tính phí và ghi log y hệt danh sách file | xong (chờ thử tay trên Windows, xem Bước 2) |
 | 2m | Hai tab Tạo list và Lọc file dùng **chung một hàng "Đuôi file cần quét"** (cùng một hàm vẽ và một kiểu dữ liệu, nên không thể lệch nhau): ô **Tất cả** đứng đầu (không phân biệt đuôi, chỉ theo điều kiện lọc hay thư mục), rồi `.arw` `.cr3` `.dng` `.jpeg` `.mp4` `.nef` `.png`, rồi ô **Đuôi khác** (gợi ý `cr2, mov, .txt`). Bỏ ô `.cr2` và `.raf` (cần thì gõ vào Đuôi khác); `.jpeg` chỉ khớp đúng `.jpeg`, muốn lấy `.jpg` thì gõ `jpg` ở Đuôi khác. Tab Tạo list có thêm **Tất cả** (liệt kê mọi file thường, bỏ file rác và hai file do chính công cụ này xuất). Hàng **Kiểu xuất** (Danh sách file / Cây thư mục) chuyển sang bên trái, vào thẻ "Thư mục dự án" ngay dưới ô thư mục. Giữ nguyên định dạng danh sách của 2l (Dấu phân cách mặc định `,` hoặc Xuống dòng, làm mờ khi chọn Cây thư mục) | xong (chờ thử tay trên Windows, xem Bước 2) |
+| 2n | Ba chỉnh sửa: (1) **Dọn dẹp**: nút dời file rác đổi tên thành **DỜI VÀO TRASH** và thư mục đích đổi từ `To_Delete` thành `Trash` cho đồng bộ (cả nhãn nút, gợi ý, ghi chú trong mã và test; thư mục `To_Delete` đã có sẵn trên đĩa không bị đụng tới); (2) **Dung lượng**: thanh chọn cách tính đảo thứ tự thành **Lần lượt** (đứng trước, được chọn sẵn mỗi lần mở app) rồi **Tổ hợp**; (3) **Cài đặt**: gom bố cục gọn thành một cột, hai thẻ cùng bề rộng, cột nhãn thẳng hàng, dòng phiên bản gộp vào cuối thẻ tuỳ chọn, và **Thu nhỏ xuống Traybar khi bấm tắt** mặc định TẮT (chỉ áp dụng khi chưa có lựa chọn đã lưu) | xong (chờ thử tay trên Windows, xem Bước 1 và Bước 2) |
 | 2b | Tên **PeaTools**, biểu tượng `PeaTools.ico` (cửa sổ, khay, thanh bên, `.exe`), `ACCOUNT_URL` = `https://peamark.com/settings` | xong |
 | 3 | LR → C1 (`lr_xmp_to_c1.php`), C1 → XMP (`c1_to_xmp.php`, ba chế độ, sao lưu `backup_…`) | xong (cấu trúc tab đã đổi ở 3c) |
 | 3b | C1 → XMP tính ngay trên máy theo logic của peaSuite (`tools/preset`, `tools/c1sync`): sửa đúng từng thuộc tính trong `.cos`/`.xmp` (giữ nguyên mọi byte khác), `AL` ưu tiên hơn `DL`, đặt tên `.xmp` theo đuôi RAW, thêm ô Rotation, sao lưu cả file `.xmp` có sẵn ở chế độ C1 → LR, kẹp giá trị trong khoảng hợp lệ, không ra `+-0` hay số lẻ thừa. White Balance của C1 → LR vẫn do server tính | xong (chờ thử trên server thật, xem Bước 3) |
@@ -81,7 +82,21 @@ chạy song song được khi đối chiếu. Các tên này đổi được b�
 ## Việc cần kiểm tra bằng tay trên Windows (Bước 1)
 
 - Đăng nhập thật, tắt/mở lại ứng dụng với "Ghi nhớ" (tự đăng nhập), đăng xuất.
-- Thu nhỏ xuống khay: biểu tượng khay, bấm trái để mở lại, menu chuột phải (Mở / Thoát).
+- Thu nhỏ xuống khay (từ v8 mặc định TẮT, nên phải tick ô "Thu nhỏ xuống Traybar khi bấm tắt" ở Cài đặt trước): biểu tượng
+  khay, bấm trái để mở lại, menu chuột phải (Mở / Thoát).
+- **Traybar mặc định TẮT (v8)**: máy chưa có file cấu hình (cài mới) hoặc file không có khoá `min_to_tray` thì ô "Thu nhỏ
+  xuống Traybar khi bấm tắt" không được tick và bấm X là thoát hẳn. Máy đã lưu lựa chọn từ trước thì giữ nguyên lựa chọn đó:
+  bản trước mặc định bật và luôn ghi giá trị này ra file, nên máy từng đăng nhập hay đổi ngôn ngữ/giao diện ở bản trước vẫn
+  thấy ô được tick. Muốn thử mặc định mới trên máy đó, bỏ tick ô này một lần, hoặc xoá
+  `%APPDATA%\PeaMark\peamark_config.json` (sẽ phải đăng nhập lại).
+- **Trang Cài đặt (gom gọn ở v8)**: một cột duy nhất, hai thẻ cùng bề rộng (tối đa 640 điểm khi đã đăng nhập, 460 khi chưa)
+  và cùng cột nhãn. Thẻ **Tài khoản**: tiêu đề và nút ĐĂNG XUẤT ở góc phải, bên dưới là bảng Email / Gold / Xu / Xu hết hạn
+  vào (email quá dài thì bị cắt bằng dấu … ở mép thẻ, rê chuột để xem đủ). Thẻ tuỳ chọn: **Ngôn ngữ** và **Giao diện** (hai
+  thanh chọn cùng bề rộng), **Hệ thống** (hai ô tick xếp dưới một nhãn: Khởi động cùng Windows, Thu nhỏ xuống Traybar khi
+  bấm tắt), rồi một đường kẻ và dòng "Phiên bản … · Đồng bộ lần cuối: …" nằm ngay cuối thẻ này (không còn là dòng riêng
+  bên ngoài). Đã đăng nhập thì cả trang vừa khung cửa sổ nhỏ nhất 900×620, không phải cuộn; chưa đăng nhập thì thẻ đăng nhập
+  đứng trên cùng cột đó và trang có thể cuộn. Thử tay: đổi ngôn ngữ và giao diện, kéo cửa sổ từ 1120×740 xuống 900×620 ở cả
+  ba ngôn ngữ, và đăng nhập bằng một tài khoản có email dài.
 - "Khởi động cùng Windows" (ghi/xoá khoá `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 - Mở bản thứ hai: phải hiện thông báo "đã chạy" và thoát.
 - Chuyển sang ngôn ngữ 中文: chữ Hán phải hiện (dùng font hệ thống, ví dụ Microsoft YaHei).
@@ -99,7 +114,13 @@ Logic và luồng gọi server của ba công cụ đã có test tự động (m
 - **Dung lượng → "MỞ EXPLORER & CHỌN"**: cửa sổ thu nhỏ, Explorer mở đúng thư mục và chọn đúng các file đã tính; với nhiều
   thư mục thì mở lần lượt; ở thư mục cuối hiện hộp Properties (Alt+Enter) để xem tổng dung lượng. Bản Python giả lập
   phím; bản Rust dùng API của Explorer (`SHOpenFolderAndSelectItems`) nên cần xem có khác biệt nào không.
-- **Dọn dẹp**: QUÉT → DỜI VÀO TO_DELETE (file sang `To_Delete`) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không).
+- **Dung lượng → cách tính (v8)**: mở app thì thanh chọn có **Lần lượt** bên trái và được chọn sẵn (chữ đậm, nền màu),
+  **Tổ hợp** bên phải; lựa chọn không được nhớ giữa các lần mở app (lần nào mở cũng là Lần lượt). Lần lượt chọn từ trên xuống
+  dưới cho tới khi hết hạn mức; Tổ hợp là thuật toán nhét đầy nhất như trước. `details` của log sử dụng ghi
+  `"sequential_mode": true` khi đang ở Lần lượt (mặc định) và `false` khi đã bấm sang Tổ hợp.
+- **Dọn dẹp**: QUÉT → DỜI VÀO TRASH (file sang thư mục con `Trash` nằm cạnh file; bản trước gọi là `To_Delete`, nay đổi
+  cho đồng bộ với tên nút) và XÓA VĨNH VIỄN (hỏi xác nhận, Esc = Không). Thư mục `To_Delete` đã có sẵn trên đĩa từ các
+  lần dời trước không bị đụng tới và vẫn được quét như thư mục thường; muốn dọn thì tự đổi tên hay xoá nó.
 - **Tạo list** (tab riêng, trên Lọc file): liệt kê các file trong thư mục dự án của tab Tạo list theo các đuôi file đã chọn
   ở tab đó (hoặc **Tất cả**), rồi **XUẤT .TXT** (ghi file `.txt` vào thư mục dự án, nút TẠO LIST cũ) hoặc **SAO CHÉP** (chép
   thẳng vào clipboard, không ghi file). Trang đi từ đầu vào tới nút bấm: thẻ **Thư mục dự án** (ô thư mục và hàng **Kiểu
@@ -385,7 +406,7 @@ Các phần này (cỡ cửa sổ theo màn hình, khay, Registry, mutex, nhật
   hình chính. Đổi mức thu phóng của Windows rồi mở lại: cỡ cửa sổ vẫn hợp lý.
 - **Khay hệ thống**: bật "Thu nhỏ xuống Traybar khi bấm tắt", bấm X → cửa sổ ẩn, biểu tượng hiện ở khay; ở lúc đang ẩn, số dư
   và banner vẫn cập nhật (mở lại thấy số mới); bấm trái hoặc "Mở PeaTools" mở lại cửa sổ ở phía trước; "Thoát" làm biểu
-  tượng biến mất khỏi khay (không còn biểu tượng "ma"). Tắt tuỳ chọn đó thì bấm X là thoát hẳn.
+  tượng biến mất khỏi khay (không còn biểu tượng "ma"). Tắt tuỳ chọn đó (mặc định là tắt) thì bấm X là thoát hẳn.
 - **Khởi động cùng Windows**: bật → `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` có giá trị `PeaMark` là đường dẫn
   `PeaTools.exe` đặt trong ngoặc kép; đăng xuất/khởi động lại máy → app tự mở (như bản Python: mở cửa sổ bình thường, không
   ẩn sẵn). Tắt → giá trị bị xoá. Nếu ghi Registry lỗi thì có thông báo đỏ và `peatools.log` có dòng "Lỗi khởi động cùng

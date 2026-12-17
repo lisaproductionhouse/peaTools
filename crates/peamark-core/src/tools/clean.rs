@@ -1,4 +1,5 @@
-//! Tab Dọn dẹp (`run_clean`, `move_to_predel`, `delete_clean_files`): tìm file rác và dọn.
+//! Tab Dọn dẹp (`run_clean`, `move_to_predel` của bản Python nay là `move_to_trash`, `delete_clean_files`): tìm file rác
+//! và dọn.
 //!
 //! Chỉ `scan` đọc hệ thống file; việc tính phí (`clean`) và ghi log do nơi gọi làm, và (theo quyết định "chỉ sửa (1)")
 //! chỉ ở lần quét do người dùng bấm, KHÔNG ở lần làm mới danh sách sau khi dời/xoá.
@@ -10,7 +11,7 @@ use std::{
 };
 
 use super::{
-    JPG_EXTS, PNG_EXTS, RAW_EXTS, SIDECAR_EXTS, TO_DELETE_DIR, VIDEO_EXTS, has_ext,
+    JPG_EXTS, PNG_EXTS, RAW_EXTS, SIDECAR_EXTS, TRASH_DIR, VIDEO_EXTS, has_ext,
     pathutil::{self, ext_lower, py_len, splitext, walk},
     text::{has_dup_suffix, strip_camera_suffix, strip_dup_suffix},
 };
@@ -231,12 +232,12 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
     out
 }
 
-/// "Dời vào To_Delete": chuyển từng file vào thư mục con `To_Delete` cạnh nó (tạo nếu chưa có), rồi đổi tên các bản giữ
+/// "Dời vào Trash": chuyển từng file vào thư mục con `Trash` cạnh nó (tạo nếu chưa có), rồi đổi tên các bản giữ
 /// lại. Lỗi từng file bị bỏ qua như Python. Trả về số file đã dời.
-pub fn move_to_predel(scan: &CleanScan) -> usize {
+pub fn move_to_trash(scan: &CleanScan) -> usize {
     let mut moved = 0;
     for f in &scan.files {
-        let target_dir = f.dir.join(TO_DELETE_DIR);
+        let target_dir = f.dir.join(TRASH_DIR);
         let name = f.path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| f.name.clone().into());
         if fs::create_dir_all(&target_dir).is_ok() && pathutil::move_file(&f.path, &target_dir.join(name)).is_ok() {
             moved += 1;
@@ -438,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn move_to_predel_moves_next_to_the_file_then_renames() {
+    fn move_to_trash_moves_next_to_the_file_then_renames() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         fs::create_dir_all(d.join("sub")).unwrap();
@@ -451,10 +452,10 @@ mod tests {
 
         let scan = scan(&params(d, CleanMode::Duplicate));
         assert_eq!(scan.files.len(), 2);
-        let moved = move_to_predel(&scan);
+        let moved = move_to_trash(&scan);
         assert_eq!(moved, 2);
-        assert!(d.join("To_Delete/IMG_001.jpg").exists());
-        assert!(d.join("sub/To_Delete/IMG_001_2.jpg").exists());
+        assert!(d.join("Trash/IMG_001.jpg").exists());
+        assert!(d.join("sub/Trash/IMG_001_2.jpg").exists());
         assert!(!trash_a.exists() && !trash_b.exists());
         // bản giữ lại được đổi tên (bỏ "(1)" nhưng còn dấu cách đứng trước, như bản gốc)
         assert!(!kept.exists());
@@ -498,15 +499,15 @@ mod tests {
     }
 
     #[test]
-    fn a_rescan_after_predel_is_what_the_ui_refreshes() {
+    fn a_rescan_after_moving_to_trash_is_what_the_ui_refreshes() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         write(d, "A.ARW", 10);
         write(d, "A.jpg", 3);
         let first = scan(&params(d, CleanMode::NonRaw));
         assert_eq!(first.files.len(), 1);
-        move_to_predel(&first);
-        // file đã sang To_Delete (không còn RAW cùng thư mục) nên lần quét lại trống
+        move_to_trash(&first);
+        // file đã sang Trash (không còn RAW cùng thư mục) nên lần quét lại trống
         assert!(scan(&params(d, CleanMode::NonRaw)).files.is_empty());
     }
 

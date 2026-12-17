@@ -224,12 +224,12 @@ impl PeaMarkApp {
         self.tasks.run_tool(ToolId::Clean, move |svc, out| clean_tool::run(svc, out, job));
     }
 
-    /// Nút DỜI VÀO TO_DELETE (`move_to_predel`).
-    pub(crate) fn click_clean_predel(&mut self) {
+    /// Nút DỜI VÀO TRASH (`move_to_predel` của bản Python).
+    pub(crate) fn click_clean_trash(&mut self) {
         if !self.tools.clean.can_act() || !self.guard_tool_run() {
             return;
         }
-        self.start_clean_action(clean_tool::Action::MoveToPredel);
+        self.start_clean_action(clean_tool::Action::MoveToTrash);
     }
 
     /// Nút XÓA VĨNH VIỄN: hỏi xác nhận trước (`delete_clean_files`).

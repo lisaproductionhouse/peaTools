@@ -905,11 +905,14 @@ mod tests {
     #[test]
     fn language_theme_and_tray_are_persisted() {
         let (mut s, path) = fresh("prefs");
+        assert!(!s.min_to_tray(), "chưa có config: Traybar mặc định tắt");
         assert!(!s.set_lang(Lang::En), "chưa đăng nhập thì không báo server");
         assert_eq!(s.toggle_theme(), Theme::Light);
-        s.set_min_to_tray(false);
+        s.set_min_to_tray(true);
         let disk = LocalConfig::load(&path);
-        assert_eq!((disk.lang, disk.theme, disk.min_to_tray), (Lang::En, Theme::Light, false));
+        assert_eq!((disk.lang, disk.theme, disk.min_to_tray), (Lang::En, Theme::Light, true));
+        s.set_min_to_tray(false);
+        assert!(!LocalConfig::load(&path).min_to_tray);
 
         let req = s.password_login_request("a@b.c", "x").unwrap();
         s.finish_login(&req, true, &ok_login());

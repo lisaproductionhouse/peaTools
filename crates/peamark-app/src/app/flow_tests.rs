@@ -216,13 +216,19 @@ struct Setup {
     saved: Option<(&'static str, &'static str)>,
     lang: Lang,
     theme: Theme,
+    /// "Thu nhỏ xuống Traybar khi bấm tắt": mặc định của app là tắt, test nào cần khay thì bật (`tray_on`).
     min_to_tray: bool,
 }
 
 impl Default for Setup {
     fn default() -> Setup {
-        Setup { saved: None, lang: Lang::Vi, theme: Theme::Dark, min_to_tray: true }
+        Setup { saved: None, lang: Lang::Vi, theme: Theme::Dark, min_to_tray: false }
     }
+}
+
+/// Như `Setup::default()` nhưng người dùng đã bật "Thu nhỏ xuống Traybar khi bấm tắt".
+fn tray_on() -> Setup {
+    Setup { min_to_tray: true, ..Setup::default() }
 }
 
 /// Các dòng "loại file" của một hộp mở/lưu: (tên, các đuôi).
@@ -883,9 +889,35 @@ fn theme_toggle_persists_and_switches_egui_theme() {
 #[test]
 fn min_to_tray_setting_persists() {
     let mut h = Harness::new("min_to_tray", Setup::default(), Script::default());
-    assert!(h.app.session.min_to_tray());
+    assert!(!h.app.session.min_to_tray(), "mặc định tắt");
+    h.app.set_min_to_tray(true);
+    assert!(LocalConfig::load(&h.config_path).min_to_tray);
     h.app.set_min_to_tray(false);
     assert!(!LocalConfig::load(&h.config_path).min_to_tray);
+}
+
+/// Ô "Thu nhỏ xuống Traybar khi bấm tắt" ở trang Cài đặt mở ra là bỏ tick: bấm lần đầu mới bật (và lưu ra file), bấm lần nữa
+/// thì tắt; ô đã bật từ trước (lưu trong config) thì mở ra vẫn có tick nên bấm lần đầu là tắt.
+#[test]
+fn the_tray_checkbox_starts_unchecked_and_toggles_the_saved_setting() {
+    let label = tr(Lang::Vi, "chk_tray");
+    let mut h = logged_in_with("tray_checkbox", Setup::default(), "me@example.com", 12, 3);
+    h.app.page = Page::Settings;
+    h.frame().drop_without_applying_deltas();
+    assert!(!h.app.session.min_to_tray());
+    h.click_label(label);
+    assert!(h.app.session.min_to_tray(), "bấm lần đầu phải bật");
+    assert!(LocalConfig::load(&h.config_path).min_to_tray);
+    h.click_label(label);
+    assert!(!h.app.session.min_to_tray(), "bấm lần nữa phải tắt");
+    assert!(!LocalConfig::load(&h.config_path).min_to_tray);
+
+    let mut h = logged_in_with("tray_checkbox_saved_on", tray_on(), "me@example.com", 12, 3);
+    h.app.page = Page::Settings;
+    h.frame().drop_without_applying_deltas();
+    assert!(h.app.session.min_to_tray(), "lựa chọn đã lưu là bật thì giữ nguyên");
+    h.click_label(label);
+    assert!(!h.app.session.min_to_tray());
 }
 
 // ----- Cửa sổ và khay hệ thống -----------------------------------------------------------------------------------
@@ -893,7 +925,7 @@ fn min_to_tray_setting_persists() {
 #[cfg(not(windows))]
 #[test]
 fn close_goes_to_tray_and_tray_actions_restore_or_quit() {
-    let mut h = Harness::new("tray", Setup::default(), Script::default());
+    let mut h = Harness::new("tray", tray_on(), Script::default());
     h.frame().drop_without_applying_deltas();
 
     // Bấm nút đóng khi bật "thu nhỏ xuống khay": huỷ đóng, ẩn cửa sổ, hiện biểu tượng khay.
@@ -922,7 +954,7 @@ fn close_goes_to_tray_and_tray_actions_restore_or_quit() {
 #[cfg(not(windows))]
 #[test]
 fn background_sync_keeps_running_while_hidden() {
-    let mut h = Harness::new("hidden_sync", saved_setup(), Script::default());
+    let mut h = Harness::new("hidden_sync", Setup { min_to_tray: true, ..saved_setup() }, Script::default());
     h.pump_until("đồng bộ lần đầu", |a| a.session.is_logged_in() && a.last_sync.is_some() && !a.sync_busy);
     let out = h.frame_with(raw_with_close_request());
     out.drop_without_applying_deltas();
@@ -938,7 +970,9 @@ fn background_sync_keeps_running_while_hidden() {
 
 #[test]
 fn close_exits_normally_when_tray_is_off() {
-    let mut h = Harness::new("close_plain", Setup { min_to_tray: false, ..Setup::default() }, Script::default());
+    // Mặc định của app là tắt Traybar: bấm X (không đổi cài đặt nào) là đóng cửa sổ như bình thường.
+    let mut h = Harness::new("close_plain", Setup::default(), Script::default());
+    assert!(!h.app.session.min_to_tray());
     h.frame().drop_without_applying_deltas();
     let out = h.frame_with(raw_with_close_request());
     let cmds = commands_of(&out);
@@ -951,7 +985,7 @@ fn close_exits_normally_when_tray_is_off() {
 
 #[test]
 fn missing_tray_falls_back_to_minimizing() {
-    let mut h = Harness::new("tray_fail", Setup::default(), Script::default());
+    let mut h = Harness::new("tray_fail", tray_on(), Script::default());
     h.tray_fails.set(true);
     h.frame().drop_without_applying_deltas();
     let out = h.frame_with(raw_with_close_request());
@@ -1297,7 +1331,7 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
             &[],
         ),
         Page::Clean => (
-            &["lbl_project_dir", "rad_sidecar", "rad_nonraw", "rad_dup", "btn_scan_clean", "btn_predel", "btn_delete"],
+            &["lbl_project_dir", "rad_sidecar", "rad_nonraw", "rad_dup", "btn_scan_clean", "btn_trash", "btn_delete"],
             &["tt_rad_sidecar"],
         ),
         Page::Space => (
@@ -1374,6 +1408,12 @@ fn check_tool_controls(text: &str, lang: Lang, page: Page, what: &str) {
     };
     for key in foreign {
         assert_lacks(text, tr(lang, key), &format!("{key} (phần của trang kia, {what})"));
+    }
+    // Nút dời file rác ở trang Dọn dẹp gọi thư mục đích là Trash; tên cũ To_Delete không còn xuất hiện ở đâu.
+    if page == Page::Clean {
+        for old in ["To_Delete", "TO_DELETE", "to_delete"] {
+            assert_lacks(text, old, &format!("tên cũ của thư mục Trash ({what})"));
+        }
     }
     // Hai hộp chọn phần mềm của chiều mặc định.
     if page == Page::Nle {

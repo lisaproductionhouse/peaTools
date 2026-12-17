@@ -21,7 +21,7 @@ use peamark_core::{
 };
 
 use super::{
-    transfer_flows::{find_text, render_at_size},
+    transfer_flows::{find_text, page_texts, render_at_size},
     *,
 };
 use crate::tools::{
@@ -29,6 +29,7 @@ use crate::tools::{
     filter::{ExtPick, FilterState, ListJoin, ListMode},
     nle::Unsaved as NleUnsaved,
 };
+use crate::ui::{SETTINGS_COLUMN_WIDTH, SETTINGS_GUEST_COLUMN_WIDTH};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -69,7 +70,8 @@ fn info_dialog(h: &Harness) -> (&'static str, String) {
 
 // ----- Dung lượng ------------------------------------------------------------------------------------------------
 
-/// Bốn file RAW 4+5+3+4 MiB, hạn mức 9 MiB, chế độ Lần lượt (chọn A rồi B vì 4+5 = 9 vừa đủ).
+/// Bốn file RAW 4+5+3+4 MiB, hạn mức 9 MiB, chế độ Lần lượt (mặc định của tab, không đặt lại ở đây; chọn A rồi B vì 4+5 = 9
+/// vừa đủ).
 fn space_fixture(h: &mut Harness) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for (name, mib) in [("A.ARW", 4), ("B.ARW", 5), ("C.ARW", 3), ("D.ARW", 4)] {
@@ -79,9 +81,89 @@ fn space_fixture(h: &mut Harness) -> tempfile::TempDir {
     st.dirs = vec![dir_text(dir.path())];
     st.include_dirs = false;
     st.include_raw = true;
-    st.sequential = true;
     st.limit = "0.0087890625".into(); // đúng 9 MiB
     dir
+}
+
+/// `true` nếu dòng chữ `label` được vẽ bằng font đậm: trên thanh chọn chế độ, đó là ô đang được chọn.
+fn text_is_bold(out: &egui::FullOutput, label: &str) -> bool {
+    fn find(shape: &egui::epaint::Shape, label: &str) -> Option<bool> {
+        match shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(
+                t.galley.job.sections.first().is_some_and(|s| s.format.font_id.family == crate::theme::bold_family()),
+            ),
+            egui::epaint::Shape::Vec(list) => list.iter().find_map(|s| find(s, label)),
+            _ => None,
+        }
+    }
+    out.shapes
+        .iter()
+        .find_map(|clipped| find(&clipped.shape, label))
+        .unwrap_or_else(|| panic!("không thấy chữ {label:?}"))
+}
+
+/// Thanh chọn cách tính của tab Dung lượng: "Lần lượt" đứng trước và được chọn sẵn, "Tổ hợp" đứng sau, cùng một hàng, ở mọi
+/// ngôn ngữ và cỡ cửa sổ. Bấm "Tổ hợp" thì chuyển sang chế độ đó (và bấm "Lần lượt" thì quay lại).
+#[test]
+fn the_space_tab_lists_sequential_first_and_starts_in_it() {
+    for lang in Lang::ALL {
+        let code = lang.code();
+        let mut h = Harness::new(&format!("space_modes_{code}"), Setup { lang, ..Setup::default() }, Script::default());
+        h.enter(Scenario::LoggedIn);
+        h.app.page = Page::Space;
+        assert!(h.app.tools.space.sequential, "{code}: vừa mở app là chế độ Lần lượt");
+        let (seq, knap) = (tr(lang, "btn_toggle_seq"), tr(lang, "btn_toggle_knap"));
+
+        for (width, height) in [(1120.0, 740.0), (900.0, 620.0)] {
+            let out = render_at_size(&mut h, width, height);
+            let what = format!("{code}/{width}x{height}");
+            let (seq_at, seq_rect) = find_text(&out, seq);
+            let (knap_at, knap_rect) = find_text(&out, knap);
+            assert!(seq_at.x < knap_at.x, "{what}: {seq:?} phải đứng trước {knap:?}: {seq_at:?} / {knap_at:?}");
+            assert!((seq_at.y - knap_at.y).abs() < 2.0, "{what}: hai ô phải cùng một hàng: {seq_at:?} / {knap_at:?}");
+            // Chữ Hán không có nét vẽ trong bộ font của test (xem `find_text`): khung chỉ kiểm tra được ở tiếng Việt và Anh.
+            if let (Some(a), Some(b)) = (seq_rect, knap_rect) {
+                assert!(a.max.x <= b.min.x, "{what}: hai nhãn không được chồng lên nhau: {a:?} / {b:?}");
+            }
+            assert!(text_is_bold(&out, seq), "{what}: Lần lượt phải là ô đang chọn");
+            assert!(!text_is_bold(&out, knap), "{what}: Tổ hợp không được chọn sẵn");
+            out.drop_without_applying_deltas();
+        }
+
+        // Bấm "Tổ hợp" -> chế độ Tổ hợp, ô đậm đổi theo; bấm "Lần lượt" -> quay lại. Bản Trung không bấm được theo chữ: bộ font
+        // của test không có chữ Hán nên nhãn không có nét vẽ để nhắm tới (xem `find_text`).
+        if lang == Lang::Cn {
+            continue;
+        }
+        h.click_label(knap);
+        assert!(!h.app.tools.space.sequential, "{code}: bấm Tổ hợp phải đổi chế độ");
+        let out = render_at_size(&mut h, 1120.0, 740.0);
+        assert!(text_is_bold(&out, knap) && !text_is_bold(&out, seq), "{code}: ô đậm phải chuyển sang Tổ hợp");
+        out.drop_without_applying_deltas();
+        h.click_label(seq);
+        assert!(h.app.tools.space.sequential, "{code}: bấm Lần lượt phải quay lại chế độ Lần lượt");
+    }
+}
+
+/// Chế độ chọn ở thanh chọn là chế độ mà lần quét kế tiếp dùng và ghi vào log sử dụng (`sequential_mode`): mặc định là Lần
+/// lượt, bấm "Tổ hợp" thì lần quét sau ghi `false`.
+#[test]
+fn the_space_scan_uses_the_mode_picked_on_the_bar() {
+    let mut h = logged_in("space_mode_bar", json!({}));
+    let _dir = space_fixture(&mut h);
+    h.app.page = Page::Space;
+    h.app.click_space_scan();
+    h.pump_until("Dung lượng xong", |a| !a.tools.space.busy);
+    h.pump_until_requests("log_usage", |r| r.iter().any(|x| x.path == "/log_usage.php"));
+    let first = h.server.requests_to("/log_usage.php").pop().unwrap();
+    assert_has(&field(&first, "details"), "\"sequential_mode\": true", "mặc định là Lần lượt");
+
+    h.click_label(text("btn_toggle_knap"));
+    h.app.click_space_scan();
+    h.pump_until("Dung lượng xong lần hai", |a| !a.tools.space.busy);
+    h.pump_until_requests("log_usage lần hai", |r| r.iter().filter(|x| x.path == "/log_usage.php").count() == 2);
+    let second = h.server.requests_to("/log_usage.php").pop().unwrap();
+    assert_has(&field(&second, "details"), "\"sequential_mode\": false", "đã chọn Tổ hợp");
 }
 
 #[test]
@@ -420,7 +502,7 @@ fn clean_invalid_directory_is_reported_without_charging() {
 }
 
 #[test]
-fn clean_move_to_predel_rescans_without_charging_or_logging_again() {
+fn clean_move_to_trash_rescans_without_charging_or_logging_again() {
     let mut h = logged_in("clean_move", json!({"clean": 1}));
     let dir = clean_fixture(&mut h);
     h.set_script(|s| s.deduct = ok_deduct(11, 3, 1, 0));
@@ -430,22 +512,45 @@ fn clean_move_to_predel_rescans_without_charging_or_logging_again() {
     h.pump_until("quét xong", |a| !a.tools.clean.busy);
     assert_eq!(h.app.session.account().gold, 11);
 
-    h.app.click_clean_predel();
+    h.app.click_clean_trash();
     assert!(h.app.tools.clean.busy);
     h.pump_until("dời xong", |a| !a.tools.clean.busy);
 
-    // File đã sang To_Delete; sidecar có RAW đi kèm còn nguyên.
+    // File đã sang Trash; sidecar có RAW đi kèm còn nguyên.
     assert!(!dir.path().join("LOST_1.XMP").exists());
-    assert!(dir.path().join("To_Delete").join("LOST_1.XMP").exists());
+    assert!(dir.path().join("Trash").join("LOST_1.XMP").exists());
     assert!(dir.path().join("IMG_1.XMP").exists(), "sidecar có RAW đi kèm phải còn nguyên");
-    // Giống Python: `os.walk` đi cả vào To_Delete, ở đó hai sidecar không còn RAW nào nên lại bị coi là rác. Danh sách
-    // quét lại vì vậy vẫn có hai file, giờ nằm trong To_Delete (bấm tiếp sẽ lồng thêm một tầng To_Delete).
+    // Giống Python: `os.walk` đi cả vào Trash, ở đó hai sidecar không còn RAW nào nên lại bị coi là rác. Danh sách
+    // quét lại vì vậy vẫn có hai file, giờ nằm trong Trash (bấm tiếp sẽ lồng thêm một tầng Trash).
     assert_eq!(h.app.tools.clean.log.lines()[0].text, clean_header(2));
-    assert!(h.app.tools.clean.scan.files.iter().all(|f| f.dir.ends_with("To_Delete")));
+    assert!(h.app.tools.clean.scan.files.iter().all(|f| f.dir.ends_with("Trash")));
     assert!(h.app.tools.clean.can_act());
     h.settle(150);
     assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1, "chỉ nút QUÉT tính phí");
     assert_eq!(h.server.requests_to("/log_usage.php").len(), 1, "quét lại sau khi dời không ghi log");
+}
+
+/// Thư mục tạm của nút dời tên là `Trash` (không còn `To_Delete`), và nhãn lẫn gợi ý của nút nói đúng như vậy ở cả ba
+/// ngôn ngữ, không còn khoá i18n của tên cũ.
+#[test]
+fn the_clean_move_button_and_its_folder_are_called_trash_in_every_language() {
+    assert_eq!(peamark_core::tools::TRASH_DIR, "Trash");
+    for (lang, code) in [(Lang::Vi, "vi"), (Lang::En, "en"), (Lang::Cn, "zh")] {
+        let label = tr(lang, "btn_trash");
+        let tip = tooltip(lang, "tt_btn_trash");
+        assert!(label.to_lowercase().contains("trash"), "{code}: nhãn nút phải gọi là Trash, đang là {label:?}");
+        assert!(tip.contains("Trash"), "{code}: gợi ý phải nhắc thư mục Trash, đang là {tip:?}");
+        for shown in [label, tip] {
+            let lower = shown.to_lowercase();
+            assert!(
+                !lower.contains("to_delete") && !lower.contains("to delete"),
+                "{code}: còn nhắc tên cũ To_Delete trong {shown:?}"
+            );
+        }
+    }
+    // Khoá của tên cũ đã bị bỏ: tra ra chính khoá (không có bản dịch) thay vì một câu cũ còn sót.
+    assert_eq!(tr(Lang::Vi, "btn_predel"), "btn_predel");
+    assert!(tooltip(Lang::Vi, "tt_btn_predel").is_empty());
 }
 
 #[test]
@@ -467,9 +572,9 @@ fn clean_non_raw_mode_moves_copies_next_to_their_raw_and_the_rescan_comes_back_e
     let usage = &h.server.requests_to("/log_usage.php")[0];
     assert_eq!(field(usage, "details"), r#"{"mode": "NON_RAW", "files_found": 1}"#);
 
-    h.app.click_clean_predel();
+    h.app.click_clean_trash();
     h.pump_until("dời xong", |a| !a.tools.clean.busy);
-    assert!(dir.path().join("To_Delete").join("IMG_1.JPG").exists());
+    assert!(dir.path().join("Trash").join("IMG_1.JPG").exists());
     assert!(dir.path().join("IMG_1.ARW").exists() && dir.path().join("IMG_3.JPG").exists());
     assert_eq!(h.app.tools.clean.log.lines()[0].text, clean_header(0));
     assert!(!h.app.tools.clean.can_act(), "danh sách trống thì hai nút dời/xoá bị khoá");
@@ -503,7 +608,7 @@ fn clean_delete_needs_confirmation_and_rescans_for_free() {
     h.app.answer_confirm(ConfirmAction::CleanDelete, true);
     h.pump_until("xoá xong", |a| !a.tools.clean.busy);
     assert!(!dir.path().join("LOST_1.XMP").exists() && !dir.path().join("LOST_2.XMP").exists());
-    assert!(!dir.path().join("To_Delete").exists());
+    assert!(!dir.path().join("Trash").exists());
     assert_eq!(h.app.tools.clean.log.lines()[0].text, clean_header(0));
     h.settle(150);
     assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
@@ -4626,4 +4731,218 @@ fn c1x_mix_page_has_a_single_flow_and_shows_progress_while_busy() {
     h.app.tools.preset.busy = true;
     let shown = h.render(2);
     assert_lacks(&shown, text("lbl_working"), "chữ đang xử lý của tab Preset trên tab Mix");
+}
+
+// ----- Cài đặt ---------------------------------------------------------------------------------------------------
+
+/// Các khối màu `fill` bo góc `radius` ở vùng nội dung (bên phải thanh bên), từ trên xuống.
+fn content_blocks(out: &egui::FullOutput, fill: egui::Color32, radius: u8) -> Vec<Rect> {
+    fn walk(shape: &egui::epaint::Shape, fill: egui::Color32, radius: u8, acc: &mut Vec<Rect>) {
+        match shape {
+            egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| walk(s, fill, radius, acc)),
+            egui::epaint::Shape::Rect(r) if r.fill == fill && r.corner_radius == egui::CornerRadius::same(radius) => {
+                acc.push(r.rect);
+            }
+            _ => {}
+        }
+    }
+    let mut blocks = Vec::new();
+    for clipped in &out.shapes {
+        walk(&clipped.shape, fill, radius, &mut blocks);
+    }
+    blocks.retain(|rect| rect.min.x > SIDEBAR_WIDTH);
+    blocks.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+    blocks
+}
+
+/// Như `find_text` nhưng chỉ xét vùng nội dung: email, Gold và Xu cũng hiện ở thanh bên.
+fn find_content_text(out: &egui::FullOutput, label: &str) -> (egui::Pos2, Option<Rect>) {
+    fn collect(shape: &egui::epaint::Shape, label: &str, acc: &mut Vec<(egui::Pos2, Option<Rect>)>) {
+        match shape {
+            egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| collect(s, label, acc)),
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => {
+                acc.push((t.pos, Some(shape.visual_bounding_rect()).filter(|rect| rect.is_finite())));
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &out.shapes {
+        collect(&clipped.shape, label, &mut found);
+    }
+    found
+        .into_iter()
+        .find(|(pos, _)| pos.x > SIDEBAR_WIDTH)
+        .unwrap_or_else(|| panic!("không thấy chữ {label:?} ở vùng nội dung"))
+}
+
+/// Tâm dọc của một dòng chữ; chữ Hán không có nét vẽ trong bộ font của test (xem `find_text`) nên lấy gần đúng từ gốc chữ.
+fn center_y((pos, rect): (egui::Pos2, Option<Rect>)) -> f32 {
+    rect.map_or(pos.y + 8.0, |rect| rect.center().y)
+}
+
+/// Trang Cài đặt gom thành một cột gọn ở mọi ngôn ngữ và cỡ cửa sổ, cả khi chưa đăng nhập: đúng hai thẻ chồng lên nhau, cùng
+/// mép trái và mép phải, không rộng hơn cột tối đa, và mọi chữ nằm trong thẻ. Khi đã đăng nhập: cột nhãn thẳng hàng giữa hai
+/// thẻ (Email, Gold, Xu, hạn của Xu, Ngôn ngữ, Giao diện, Hệ thống), giá trị và điều khiển thẳng một mép, hai thanh chọn cùng
+/// bề rộng, mỗi nhãn cùng hàng với điều khiển của nó, hai ô tick của "Hệ thống" xếp dưới một nhãn, dòng phiên bản nằm cuối thẻ
+/// tuỳ chọn, và cả trang vừa khung cửa sổ nhỏ nhất (900x620) mà không phải cuộn.
+#[test]
+fn the_settings_page_is_one_tidy_column_in_every_language_and_window() {
+    for lang in Lang::ALL {
+        for guest in [false, true] {
+            let state = if guest { "khách" } else { "đã đăng nhập" };
+            let name = format!("settings_column_{}_{guest}", lang.code());
+            let setup = Setup { lang, ..Setup::default() };
+            let mut h = if guest {
+                Harness::new(&name, setup, Script::default())
+            } else {
+                logged_in_with(&name, setup, "me@example.com", 12, 3)
+            };
+            h.app.page = Page::Settings;
+            let pal = h.app.pal;
+            for (width, height) in [(1120.0, 740.0), (900.0, 620.0)] {
+                let what = format!("{}/{state}/{width}x{height}", lang.code());
+                let out = render_at_size(&mut h, width, height);
+
+                // Một cột, hai thẻ.
+                let cards = content_blocks(&out, pal.surface, 14);
+                assert_eq!(cards.len(), 2, "{what}: trang có đúng hai thẻ: {cards:?}");
+                let (top, bottom) = (cards[0], cards[1]);
+                assert!(
+                    (top.min.x - bottom.min.x).abs() < 0.5 && (top.max.x - bottom.max.x).abs() < 0.5,
+                    "{what}: hai thẻ phải cùng mép trái và mép phải: {top:?} / {bottom:?}"
+                );
+                assert!(bottom.min.y > top.max.y, "{what}: thẻ tuỳ chọn nằm dưới thẻ đầu: {top:?} / {bottom:?}");
+                let cap = if guest { SETTINGS_GUEST_COLUMN_WIDTH } else { SETTINGS_COLUMN_WIDTH };
+                assert!(top.width() <= cap + 0.5, "{what}: thẻ không được rộng hơn cột tối đa {cap}: {top:?}");
+                if width > 1000.0 {
+                    assert!(
+                        (top.width() - cap).abs() < 0.5,
+                        "{what}: cửa sổ rộng thì thẻ đúng bằng cột {cap}: {top:?}"
+                    );
+                }
+                for (text, rect) in page_texts(&out) {
+                    if rect.min.y < top.min.y {
+                        continue; // tiêu đề và dòng mô tả của trang, nằm trên các thẻ
+                    }
+                    assert!(
+                        rect.min.x >= top.min.x - 0.5 && rect.max.x <= top.max.x + 0.5,
+                        "{what}: chữ {text:?} tràn ra ngoài thẻ: {rect:?} / {top:?}"
+                    );
+                }
+                if guest {
+                    out.drop_without_applying_deltas();
+                    continue;
+                }
+
+                // Đã đăng nhập: vừa khung, không phải cuộn.
+                assert!(bottom.max.y <= height - 4.0, "{what}: trang phải vừa khung, thẻ cuối: {bottom:?}");
+
+                // Cột nhãn thẳng hàng giữa hai thẻ.
+                let at = |label: &str| find_content_text(&out, label);
+                let theme_label =
+                    tr(lang, "lbl_theme").trim_start_matches("🎨").trim().trim_end_matches([':', '：']).trim();
+                let expire_label = tr(lang, "lbl_expire").trim().trim_end_matches([':', '：']).trim();
+                let labels = [
+                    "Email",
+                    "Gold",
+                    tr(lang, "lbl_coin_unit"),
+                    expire_label,
+                    tr(lang, "lbl_language"),
+                    theme_label,
+                    tr(lang, "lbl_system"),
+                ];
+                let label_x = at(labels[0]).0.x;
+                for label in labels {
+                    assert!((at(label).0.x - label_x).abs() < 0.6, "{what}: nhãn {label:?} lệch cột nhãn {label_x}");
+                }
+                // Giá trị của thẻ Tài khoản và hai thanh chọn của thẻ tuỳ chọn thẳng một mép.
+                let value_x = at("me@example.com").0.x;
+                assert!(value_x > label_x + 60.0, "{what}: cột giá trị nằm bên phải cột nhãn: {value_x} / {label_x}");
+                for value in ["12", "2099-12-01 00:00:00"] {
+                    assert!((at(value).0.x - value_x).abs() < 0.6, "{what}: giá trị {value:?} lệch cột giá trị");
+                }
+                let bars: Vec<Rect> = content_blocks(&out, pal.input_bg, 10)
+                    .into_iter()
+                    .filter(|bar| (bar.height() - 34.0).abs() < 0.5)
+                    .collect();
+                assert_eq!(bars.len(), 2, "{what}: hai thanh chọn Ngôn ngữ và Giao diện: {bars:?}");
+                for bar in &bars {
+                    assert!(
+                        (bar.min.x - value_x).abs() < 1.5,
+                        "{what}: thanh chọn lệch cột giá trị: {bar:?} / {value_x}"
+                    );
+                }
+                assert!(
+                    (bars[0].width() - bars[1].width()).abs() < 0.5 && (bars[0].max.x - bars[1].max.x).abs() < 0.5,
+                    "{what}: hai thanh chọn cùng bề rộng: {bars:?}"
+                );
+                // Mỗi nhãn cùng hàng với điều khiển của nó.
+                for (label, bar) in [(tr(lang, "lbl_language"), bars[0]), (theme_label, bars[1])] {
+                    let gap = (center_y(at(label)) - bar.center().y).abs();
+                    assert!(gap < 4.0, "{what}: nhãn {label:?} phải cùng hàng với thanh chọn (lệch {gap}): {bar:?}");
+                }
+
+                // "Hệ thống": hai ô tick xếp dưới một nhãn, nhãn cùng hàng với ô đầu.
+                let (system, autostart, tray) =
+                    (at(tr(lang, "lbl_system")), at(tr(lang, "chk_autostart")), at(tr(lang, "chk_tray")));
+                assert!(
+                    (center_y(system) - center_y(autostart)).abs() < 4.0,
+                    "{what}: nhãn Hệ thống cùng hàng với ô tick đầu: {system:?} / {autostart:?}"
+                );
+                assert!(
+                    tray.0.y > autostart.0.y + 14.0 && (tray.0.x - autostart.0.x).abs() < 0.6,
+                    "{what}: ô tick thứ hai nằm ngay dưới ô thứ nhất, cùng cột: {autostart:?} / {tray:?}"
+                );
+                assert!(autostart.0.x > value_x, "{what}: ô tick nằm ở cột giá trị: {autostart:?} / {value_x}");
+
+                // Dòng phiên bản nằm cuối chính thẻ tuỳ chọn, thẳng cột nhãn.
+                let version = at(&format!("{} {}", tr(lang, "lbl_version"), peamark_core::consts::APP_VERSION));
+                assert!(
+                    version.0.y > tray.0.y + 14.0,
+                    "{what}: dòng phiên bản nằm dưới ô tick cuối: {version:?} / {tray:?}"
+                );
+                assert!(
+                    version.0.y > bottom.min.y && center_y(version) < bottom.max.y,
+                    "{what}: dòng phiên bản nằm trong thẻ tuỳ chọn: {version:?} / {bottom:?}"
+                );
+                assert!((version.0.x - label_x).abs() < 0.6, "{what}: dòng phiên bản thẳng cột nhãn: {version:?}");
+                out.drop_without_applying_deltas();
+            }
+        }
+    }
+}
+
+/// Email rất dài bị cắt ở mép thẻ Tài khoản (rê chuột để xem đủ), vẫn trên một dòng: không tràn ra ngoài thẻ hay cửa sổ và
+/// không bị gãy xuống dòng làm thẻ cao thêm (trang đã đăng nhập phải còn vừa khung 900x620).
+#[test]
+fn a_very_long_email_is_cut_at_the_card_edge_instead_of_overflowing() {
+    let email = "mot.dia.chi.email.rat.dai.de.thu.cat.bot.o.mep.the@ten-mien-phu.example-company.com";
+    for lang in Lang::ALL {
+        let name = format!("settings_long_email_{}", lang.code());
+        let mut h = logged_in_with(&name, Setup { lang, ..Setup::default() }, email, 12345, 3);
+        h.app.page = Page::Settings;
+        let surface = h.app.pal.surface;
+        let out = render_at_size(&mut h, 900.0, 620.0);
+        let cards = content_blocks(&out, surface, 14);
+        assert_eq!(cards.len(), 2, "{}: đúng hai thẻ", lang.code());
+        let (pos, rect) = find_content_text(&out, email);
+        let rect = rect.expect("email phải được vẽ ra");
+        let card = cards[0];
+        // Thẻ không được nở ra theo email (nếu không cắt thì thẻ rộng bằng cả dòng email và tràn ra ngoài cửa sổ).
+        assert!(
+            card.max.x <= 900.0 && card.width() <= SETTINGS_COLUMN_WIDTH + 0.5,
+            "{}: thẻ Tài khoản không được nở ra theo email: {card:?}",
+            lang.code()
+        );
+        // Email nằm trong ruột thẻ (cách mép thẻ ít nhất phần đệm 20 điểm).
+        assert!(
+            pos.x > card.min.x && rect.max.x <= card.max.x - 19.0,
+            "{}: email phải nằm trong ruột thẻ Tài khoản: {rect:?} / {card:?}",
+            lang.code()
+        );
+        assert!(rect.height() < 24.0, "{}: email phải nằm trên một dòng, không gãy dòng: {rect:?}", lang.code());
+        assert!(cards[1].max.y <= 620.0 - 4.0, "{}: trang vẫn vừa khung: {:?}", lang.code(), cards[1]);
+        out.drop_without_applying_deltas();
+    }
 }

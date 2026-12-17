@@ -53,9 +53,9 @@ impl PeaMarkApp {
 
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                // false = Tổ hợp (mặc định), true = Lần lượt.
+                // Lần lượt (true, mặc định) đứng trước, rồi tới Tổ hợp (false).
                 let modes =
-                    [(false, tr(lang, "btn_toggle_knap").to_string()), (true, tr(lang, "btn_toggle_seq").to_string())];
+                    [(true, tr(lang, "btn_toggle_seq").to_string()), (false, tr(lang, "btn_toggle_knap").to_string())];
                 let picked = ui
                     .scope(|ui| {
                         ui.add_enabled_ui(!busy, |ui| segmented(ui, &pal, "space_mode", &modes, st.sequential, 190.0))

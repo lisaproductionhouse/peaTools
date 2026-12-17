@@ -1,6 +1,6 @@
-//! Tab Dọn dẹp (`run_clean`, `move_to_predel`, `delete_clean_files` của bản Python).
+//! Tab Dọn dẹp (`run_clean`, `move_to_predel` nay là `move_to_trash`, `delete_clean_files` của bản Python).
 //!
-//! Chỉ nút QUÉT tính phí và ghi log. Sau khi dời file vào To_Delete hoặc xoá vĩnh viễn, danh sách được quét lại MIỄN
+//! Chỉ nút QUÉT tính phí và ghi log. Sau khi dời file vào Trash hoặc xoá vĩnh viễn, danh sách được quét lại MIỄN
 //! PHÍ và không ghi log (bản Python gọi lại `run_clean()` nên trừ phí lần nữa; người dùng đã chọn sửa điểm này).
 
 use peamark_core::{
@@ -57,8 +57,8 @@ pub enum Event {
 pub enum Action {
     /// QUÉT: trừ phí, quét, ghi log sử dụng.
     Scan,
-    /// Dời vào To_Delete rồi quét lại (miễn phí).
-    MoveToPredel,
+    /// Dời vào Trash rồi quét lại (miễn phí).
+    MoveToTrash,
     /// Xoá vĩnh viễn rồi quét lại (miễn phí).
     Delete,
 }
@@ -89,9 +89,9 @@ pub fn run(svc: &Service, out: &ToolOut, job: Job) {
             let details = json!({"mode": params.mode.code(), "files_found": files_found});
             bill.log_usage(svc, "clean", &details, amounts);
         }
-        Action::MoveToPredel | Action::Delete => {
-            if action == Action::MoveToPredel {
-                core::move_to_predel(&scan);
+        Action::MoveToTrash | Action::Delete => {
+            if action == Action::MoveToTrash {
+                core::move_to_trash(&scan);
             } else {
                 core::delete_files(&scan);
             }

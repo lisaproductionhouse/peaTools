@@ -17,6 +17,8 @@ mod tool_common;
 pub mod widgets;
 
 pub(crate) use sidebar::load_logo;
-// Chỉ bài kiểm thử "thanh bên không tràn" (`app::flow_tests`) cần hai hằng này.
+// Chỉ các bài kiểm thử bố cục (`app::flow_tests`) cần các hằng này.
+#[cfg(test)]
+pub(crate) use settings::{COLUMN_WIDTH as SETTINGS_COLUMN_WIDTH, GUEST_COLUMN_WIDTH as SETTINGS_GUEST_COLUMN_WIDTH};
 #[cfg(test)]
 pub(crate) use sidebar::{SIDEBAR_PAD_X, SIDEBAR_WIDTH};

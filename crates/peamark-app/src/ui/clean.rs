@@ -1,4 +1,4 @@
-//! Trang Dọn dẹp: tìm sidecar mồ côi, ảnh NON-RAW đã có file gốc, ảnh trùng; dời vào To_Delete hoặc xoá hẳn.
+//! Trang Dọn dẹp: tìm sidecar mồ côi, ảnh NON-RAW đã có file gốc, ảnh trùng; dời vào Trash hoặc xoá hẳn.
 
 use eframe::egui::{Checkbox, Label, Ui};
 use peamark_core::{
@@ -89,12 +89,12 @@ impl PeaMarkApp {
 
         ui.add_space(12.0);
         let can_act = st.can_act();
-        let (mut scan, mut predel, mut delete) = (false, false, false);
+        let (mut scan, mut trash, mut delete) = (false, false, false);
         ui.horizontal(|ui| {
             let width = ((ui.available_width() - ui.spacing().item_spacing.x * 2.0) / 3.0).max(110.0);
             scan = button(ui, &pal, Tone::Primary, tr(lang, "btn_scan_clean"), !busy, width).clicked();
-            let response = button(ui, &pal, Tone::Secondary, tr(lang, "btn_predel"), can_act, width);
-            predel = with_tip(response, tooltip(lang, "tt_btn_predel")).clicked();
+            let response = button(ui, &pal, Tone::Secondary, tr(lang, "btn_trash"), can_act, width);
+            trash = with_tip(response, tooltip(lang, "tt_btn_trash")).clicked();
             let response = button(ui, &pal, Tone::Danger, tr(lang, "btn_delete"), can_act, width);
             delete = with_tip(response, tooltip(lang, "tt_btn_delete")).clicked();
         });
@@ -113,8 +113,8 @@ impl PeaMarkApp {
         if scan {
             self.click_clean_scan();
         }
-        if predel {
-            self.click_clean_predel();
+        if trash {
+            self.click_clean_trash();
         }
         if delete {
             self.click_clean_delete();

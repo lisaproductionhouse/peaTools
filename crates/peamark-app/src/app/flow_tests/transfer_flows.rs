@@ -988,7 +988,7 @@ pub(super) fn render_at_size(h: &mut Harness, width: f32, height: f32) -> egui::
 
 /// Các chữ nhìn thấy được trong vùng nội dung (bên phải thanh bên) cùng khung của chúng. Khung đã cắt theo vùng hiển thị
 /// của lớp vẽ: ô nhập có đường dẫn dài vẽ cả dòng chữ nhưng chỉ phần trong ô là thấy.
-fn page_texts(out: &egui::FullOutput) -> Vec<(String, Rect)> {
+pub(super) fn page_texts(out: &egui::FullOutput) -> Vec<(String, Rect)> {
     fn walk(shape: &egui::epaint::Shape, clip: Rect, acc: &mut Vec<(String, Rect)>) {
         match shape {
             egui::epaint::Shape::Vec(list) => list.iter().for_each(|s| walk(s, clip, acc)),

@@ -92,7 +92,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     t!("chk_dup_rename", "Xóa đuôi thừa", "Remove suffixes", "删除后缀"),
     t!("lbl_keep", "Giữ lại:", "Keep:", "保留:"),
     t!("btn_scan_clean", "QUÉT", "SCAN", "扫描"),
-    t!("btn_predel", "DỜI VÀO TO_DELETE", "MOVE TO To_Delete", "移至 To_Delete"),
+    t!("btn_trash", "DỜI VÀO TRASH", "MOVE TO TRASH", "移至 Trash"),
     t!("btn_delete", "XÓA VĨNH VIỄN", "DELETE PERM", "永久删除"),
     // ---- Tab Tạo list và tab Lọc file (bản Python gộp hai tab này làm một; bản này mỗi tab riêng thư mục và lựa chọn đuôi file) ----
     t!("f1_title", "Tạo danh sách file", "Create file list", "创建文件列表"),
@@ -434,6 +434,7 @@ static TEXTS: &[(&str, [&str; 3])] = &[
     // ---- Cài đặt ----
     t!("lbl_theme", "🎨 Giao diện:", "🎨 Theme:", "🎨 主题:"),
     t!("btn_theme", "🌙 Đổi Sáng / Tối ☀️", "🌙 Light / Dark ☀️", "🌙 亮 / 暗 ☀️"),
+    t!("lbl_system", "Hệ thống", "System", "系统"),
     t!("chk_autostart", "Khởi động cùng Windows", "Start with Windows", "开机启动"),
     t!("chk_tray", "Thu nhỏ xuống Traybar khi bấm tắt", "Minimize to Tray on close", "关闭时最小化到托盘"),
     // ---- Bổ sung bản Rust: giao diện chung ----
@@ -801,10 +802,10 @@ static TOOLTIPS: &[(&str, [&str; 3])] = &[
         "交换转换方向（XML 到 CapCut 或相反）"
     ),
     t!(
-        "tt_btn_predel",
-        "Dời tạm file rác vào thư mục con To_Delete để an toàn",
-        "Temporarily move trash to To_Delete subfolder for safety",
-        "暂时将垃圾移至 To_Delete 子文件夹以保安全"
+        "tt_btn_trash",
+        "Dời tạm file rác vào thư mục con Trash để an toàn",
+        "Temporarily move junk files into a Trash subfolder for safety",
+        "暂时将垃圾文件移至 Trash 子文件夹以保安全"
     ),
     t!(
         "tt_btn_delete",

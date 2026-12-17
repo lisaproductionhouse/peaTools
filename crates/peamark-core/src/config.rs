@@ -4,6 +4,9 @@
 //! Khác biệt có chủ ý: bản Python ghi file này theo thư mục làm việc hiện tại (khi chạy từ Registry Run thì đó là
 //! thư mục lạ, thường không ghi được), còn bản Rust lưu ở `%APPDATA%\PeaMark\`, và nếu chưa có thì đọc thử file cũ nằm
 //! cạnh file .exe để người dùng không phải đăng nhập lại.
+//!
+//! `min_to_tray` ("Thu nhỏ xuống Traybar khi bấm tắt") mặc định TẮT: bấm X là thoát hẳn. Mặc định chỉ áp dụng khi chưa có
+//! file hay file không có khoá này; file đã lưu thì giữ nguyên lựa chọn đã ghi, dù bật hay tắt.
 
 use std::{
     fs, io,
@@ -49,12 +52,19 @@ pub struct LocalConfig {
     pub token: String,
     pub lang: Lang,
     pub theme: Theme,
+    /// Bấm X thì ẩn xuống khay thay vì thoát. Mặc định tắt.
     pub min_to_tray: bool,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        LocalConfig { user: String::new(), token: String::new(), lang: Lang::Vi, theme: Theme::Dark, min_to_tray: true }
+        LocalConfig {
+            user: String::new(),
+            token: String::new(),
+            lang: Lang::Vi,
+            theme: Theme::Dark,
+            min_to_tray: false,
+        }
     }
 }
 
@@ -159,7 +169,7 @@ mod tests {
     fn missing_file_gives_defaults() {
         let cfg = LocalConfig::load(&temp_path("missing"));
         assert_eq!(cfg, LocalConfig::default());
-        assert!(cfg.min_to_tray);
+        assert!(!cfg.min_to_tray, "Traybar mặc định tắt");
         assert_eq!(cfg.theme, Theme::Dark);
         assert_eq!(cfg.lang, Lang::Vi);
     }
@@ -175,7 +185,7 @@ mod tests {
             token: "tok.en-123".into(),
             lang: Lang::Cn,
             theme: Theme::Light,
-            min_to_tray: false,
+            min_to_tray: true,
         };
         cfg.save(&path).unwrap();
         assert_eq!(LocalConfig::load(&path), cfg);
@@ -186,7 +196,35 @@ mod tests {
         assert_eq!(raw["user"], "ORoWExMRDQUEHzM2SwAdCA==");
         assert_eq!(raw["lang"], "CN");
         assert_eq!(raw["theme"], "light");
-        assert_eq!(raw["min_to_tray"], false);
+        assert_eq!(raw["min_to_tray"], true);
+    }
+
+    /// "Thu nhỏ xuống Traybar khi bấm tắt" mặc định TẮT: chưa có file, file hỏng, file không có khoá hay khoá sai kiểu đều ra
+    /// tắt. Lựa chọn đã lưu thì giữ nguyên (cả bật lẫn tắt), nên người đã bật từ các bản trước không bị đổi.
+    #[test]
+    fn the_tray_option_starts_off_but_a_saved_choice_is_kept() {
+        assert!(!LocalConfig::default().min_to_tray);
+        assert!(!LocalConfig::load(&temp_path("tray-none")).min_to_tray, "chưa có file");
+
+        let path = temp_path("tray-keys");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for (content, want, what) in [
+            (r#"{"lang": "EN"}"#, false, "file không có khoá min_to_tray"),
+            ("không phải JSON", false, "file hỏng"),
+            (r#"{"min_to_tray": "true"}"#, false, "khoá sai kiểu"),
+            (r#"{"min_to_tray": true}"#, true, "đã lưu bật"),
+            (r#"{"min_to_tray": false}"#, false, "đã lưu tắt"),
+        ] {
+            fs::write(&path, content).unwrap();
+            assert_eq!(LocalConfig::load(&path).min_to_tray, want, "{what}");
+        }
+        // File cũ của bản Python cạnh file .exe cũng theo đúng quy tắc đó.
+        let legacy = temp_path("tray-legacy");
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::write(&legacy, r#"{"min_to_tray": true}"#).unwrap();
+        let missing = temp_path("tray-legacy-new");
+        assert!(LocalConfig::load_with_legacy(&missing, Some(&legacy)).min_to_tray);
+        assert!(!LocalConfig::load_with_legacy(&missing, None).min_to_tray);
     }
 
     #[test]
