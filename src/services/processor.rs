@@ -380,7 +380,7 @@ mod tests {
             dest_dir: PathBuf::from("d"),
             filter: None,
             exact_ext: false,
-            extensions: vec!["arw".into()],
+            extensions: ExtensionFilter::Only(vec!["arw".into()]),
             on_conflict: ConflictPolicy::Skip,
             mode: TransferMode::Copy,
         });

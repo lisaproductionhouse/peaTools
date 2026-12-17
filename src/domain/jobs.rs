@@ -63,7 +63,8 @@ pub struct TransferRequest {
     pub filter: Option<FilterSource>,
     /// Bật = so khớp cả đuôi file; tắt = chỉ so tên gốc.
     pub exact_ext: bool,
-    pub extensions: Vec<String>,
+    /// Lọc theo đuôi hoặc lấy mọi file.
+    pub extensions: ExtensionFilter,
     pub on_conflict: ConflictPolicy,
     pub mode: TransferMode,
 }

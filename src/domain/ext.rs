@@ -1,9 +1,8 @@
 //! Đuôi file: danh sách RAW có sẵn và cách đọc ô "Đuôi khác".
 
-/// Các đuôi RAW phổ biến (chữ thường, không có dấu chấm).
-pub const RAW_EXTENSIONS: [&str; 10] = [
-    "arw", "cr2", "cr3", "nef", "raf", "dng", "orf", "rw2", "pef", "srw",
-];
+/// Các đuôi RAW phổ biến hiện thành nút chọn nhanh (chữ thường, không có dấu chấm); đuôi
+/// khác nhập ở ô "đuôi khác".
+pub const RAW_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
 
 /// `"jpg, .PNG; *.mp4  mov"` → `["jpg", "png", "mp4", "mov"]`.
 /// Chấp nhận dấu phẩy / chấm phẩy / khoảng trắng, bỏ dấu chấm và `*` đầu, bỏ trùng, bỏ ký tự lạ.

@@ -188,14 +188,16 @@ pub fn capacity_items(kind: CapacityKind, sources: &[PathBuf]) -> Vec<SizedItem>
 
 /// Nhật ký mẫu của một lần sao chép / di chuyển, phản ánh đúng tuỳ chọn người dùng chọn.
 pub fn transfer_log(request: &TransferRequest) -> Vec<LogEntry> {
-    let ext = request
-        .extensions
-        .first()
-        .map_or_else(|| "ARW".to_owned(), |ext| ext.to_ascii_uppercase());
+    let mut extensions = filtered_extensions(&request.extensions);
+    if extensions.is_empty() {
+        extensions.push("arw".to_owned());
+    }
     let mut rng = Lcg(7);
 
     (1..=24u32)
         .map(|n| {
+            // Nhiều đuôi (hoặc "tất cả file") thì xoay vòng qua từng đuôi.
+            let ext = extensions[n as usize % extensions.len()].to_ascii_uppercase();
             let stem = format!("DSC_{:04}", 100 + n * 3);
             let name = format!("{stem}.{ext}");
             let size = rng.between(22 * MB, 52 * MB);
@@ -225,82 +227,6 @@ pub fn transfer_log(request: &TransferRequest) -> Vec<LogEntry> {
         .collect()
 }
 
-/// Nhật ký mẫu hiển thị sẵn ở màn hình Files trước khi chạy lần nào.
-pub fn sample_file_log() -> Vec<LogEntry> {
-    let rows: [(LogStatus, &str, &str, u64); 12] = [
-        (
-            LogStatus::Copied,
-            "DSC_0412.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0412.ARW",
-            31 * MB,
-        ),
-        (
-            LogStatus::Copied,
-            "DSC_0415.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0415.ARW",
-            32 * MB,
-        ),
-        (
-            LogStatus::Copied,
-            "DSC_0421.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0421.ARW",
-            30 * MB,
-        ),
-        (
-            LogStatus::Renamed,
-            "DSC_0433.ARW",
-            "DSC_0433 (1).ARW",
-            33 * MB,
-        ),
-        (
-            LogStatus::Copied,
-            "DSC_0440.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0440.ARW",
-            31 * MB,
-        ),
-        (LogStatus::Skipped, "DSC_0447.ARW", "", 29 * MB),
-        (
-            LogStatus::Copied,
-            "DSC_0452.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0452.ARW",
-            34 * MB,
-        ),
-        (
-            LogStatus::Overwritten,
-            "DSC_0460.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0460.ARW",
-            32 * MB,
-        ),
-        (
-            LogStatus::Failed,
-            "DSC_0468.ARW",
-            "Access is denied. (os error 5)",
-            31 * MB,
-        ),
-        (
-            LogStatus::Copied,
-            "DSC_0475.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0475.ARW",
-            30 * MB,
-        ),
-        (LogStatus::Skipped, "DSC_0481.ARW", "", 33 * MB),
-        (
-            LogStatus::Copied,
-            "DSC_0490.ARW",
-            r"D:\Delivery\Selects_RAW\DSC_0490.ARW",
-            32 * MB,
-        ),
-    ];
-    rows.into_iter()
-        .map(|(status, name, detail, size)| LogEntry {
-            status,
-            name: name.to_owned(),
-            detail: detail.to_owned(),
-            size,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,10 +238,19 @@ mod tests {
             dest_dir: PathBuf::from("dest"),
             filter: None::<FilterSource>,
             exact_ext: false,
-            extensions: vec!["arw".into()],
+            extensions: ExtensionFilter::Only(vec!["arw".into()]),
             on_conflict,
             mode,
         }
+    }
+
+    #[test]
+    fn transfer_log_without_extension_filter_mixes_extensions() {
+        let mut all = request(ConflictPolicy::Skip, TransferMode::Copy);
+        all.extensions = ExtensionFilter::All;
+        let log = transfer_log(&all);
+        assert!(log.iter().any(|entry| entry.name.ends_with(".ARW")));
+        assert!(log.iter().any(|entry| entry.name.ends_with(".JPG")));
     }
 
     #[test]
@@ -401,19 +336,5 @@ mod tests {
                 .any(|e| e.status == LogStatus::Renamed && e.detail.ends_with("(1).ARW"))
         );
         assert!(rename.iter().any(|e| e.status == LogStatus::Copied));
-    }
-
-    #[test]
-    fn sample_log_shows_every_status() {
-        let log = sample_file_log();
-        for status in [
-            LogStatus::Copied,
-            LogStatus::Renamed,
-            LogStatus::Skipped,
-            LogStatus::Overwritten,
-            LogStatus::Failed,
-        ] {
-            assert!(log.iter().any(|entry| entry.status == status), "{status:?}");
-        }
     }
 }

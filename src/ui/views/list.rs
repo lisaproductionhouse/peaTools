@@ -28,9 +28,6 @@ use crate::ui::widgets::{
     pick_new_path, pick_path,
 };
 
-/// Các đuôi RAW phổ biến hiện thành nút chọn nhanh; đuôi khác nhập ở ô cùng hàng.
-const COMMON_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
-
 /// Chiều cao tối đa của khung xem trước, tính cho khung 960×640: sau khi liệt kê xong, ba thẻ,
 /// thanh hành động, dòng thông báo và khoảng cách chiếm ≈ 343px trên ≈ 518px của thân màn hình,
 /// nên 144px vẫn dư ≈ 30px kể cả khi dòng thông báo xuống hàng (dài hơn thì khung tự cuộn).
@@ -81,11 +78,8 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let extensions = cx.new(|cx| {
-            ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx)
-                .compact(&COMMON_EXTENSIONS)
-                .allow_all()
-        });
+        let extensions =
+            cx.new(|cx| ExtensionPicker::new(state.clone(), |t| t.ext_title, window, cx));
         let separator =
             cx.new(|cx| InputState::new(window, cx).default_value(ListFormat::DEFAULT_SEPARATOR));
 

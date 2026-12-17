@@ -15,7 +15,6 @@ use crate::domain::{Account, Notice, Pricing};
 
 pub use export::write_text;
 pub use mock::MockBackend;
-pub use mock_data::sample_file_log;
 pub use processor::{MockProcessor, Processor};
 pub use progress::ProgressHandle;
 

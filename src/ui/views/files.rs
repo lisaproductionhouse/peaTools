@@ -1,4 +1,9 @@
 //! Màn hình Files — lọc, sao chép / di chuyển file RAW theo danh sách khách chọn.
+//!
+//! Bố cục dàn ngang như màn hình List để vừa khung 960×640 mà không phải cuộn: mỗi thẻ một hàng —
+//! hàng đầu gồm icon thư mục, công tắc "Sao chép / Di chuyển" (bên trái) và ô chọn thư mục nguồn;
+//! đuôi file (kèm "Tất cả file"); danh sách lọc cùng ô "Khớp cả đuôi"; chính sách khi trùng tên.
+//! Bảng kết quả chỉ hiện sau khi chạy xong và bị xoá khi đổi chế độ hoặc thư mục nguồn.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,24 +12,30 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
-    ConflictPolicy, FilterSource, JobPayload, JobReport, JobRequest, LogEntry, LogStatus,
-    TransferMode, TransferRequest,
+    ConflictPolicy, ExtensionFilter, FilterSource, JobPayload, JobReport, JobRequest, LogEntry,
+    LogStatus, TransferMode, TransferRequest,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
-use crate::services::{Processor, sample_file_log};
+use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    Card, ExtensionPicker, PathPicker, RunPanel, Tone, dropped_dirs, empty_state, field, hint,
-    list_frame, list_header, list_row, note, pick_path,
+    Card, ExtensionPicker, PathPicker, RunPanel, Tone, dropped_dirs, list_frame, list_header,
+    list_row, note, pick_path,
 };
 
 /// Số dòng nhật ký tối đa vẽ ra một lần (phần còn lại ghi "…và N dòng nữa").
 const MAX_LOG_ROWS: usize = 300;
+
+/// Chiều cao vùng cuộn của bảng kết quả (≈ 3 dòng). Cộng thanh tiêu đề cột và viền, cả bảng cao
+/// ≈ 141px: sau khi chạy xong, bốn thẻ + thanh hành động + bảng chiếm ≈ 500px trên ≈ 518px của thân
+/// màn hình ở khung 960×640 (dài hơn thì bảng tự cuộn bên trong).
+const RESULTS_MAX_HEIGHT: Pixels = px(108.);
 
 pub struct FilesView {
     state: Entity<AppState>,
@@ -36,9 +47,8 @@ pub struct FilesView {
     exact_ext: bool,
     on_conflict: ConflictPolicy,
     mode: TransferMode,
-    log: Vec<LogEntry>,
-    /// `true` khi `log` vẫn là dữ liệu mẫu (chưa chạy lần nào).
-    log_is_sample: bool,
+    /// Kết quả lần chạy gần nhất; `None` khi chưa chạy hoặc đã bị xoá (đổi chế độ / thư mục nguồn).
+    results: Option<Vec<LogEntry>>,
     consumed: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -84,8 +94,7 @@ impl FilesView {
             exact_ext: false,
             on_conflict: ConflictPolicy::default(),
             mode: TransferMode::default(),
-            log: sample_file_log(),
-            log_is_sample: true,
+            results: None,
             consumed: true,
             _subscriptions: subscriptions,
         }
@@ -96,9 +105,34 @@ impl FilesView {
     fn pick_source(&mut self, cx: &mut Context<Self>) {
         let prompt = i18n::strings(self.state.read(cx).lang()).pick_folder_prompt;
         pick_path(true, prompt, cx, |this: &mut Self, path, cx| {
-            this.source_dir = Some(path);
-            cx.notify();
+            this.set_source(Some(path), cx);
         });
+    }
+
+    /// Đổi thư mục nguồn: kết quả của lần chạy trước không còn đúng nên xoá ngay.
+    fn set_source(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.source_dir = dir;
+        self.clear_results(cx);
+        cx.notify();
+    }
+
+    /// Đổi chế độ sao chép / di chuyển (không đổi được khi đang chạy); kết quả cũ bị xoá ngay.
+    fn set_mode(&mut self, mode: TransferMode, cx: &mut Context<Self>) {
+        if self.mode == mode || self.job.read(cx).is_running() {
+            return;
+        }
+        self.mode = mode;
+        self.clear_results(cx);
+        cx.notify();
+    }
+
+    /// Xoá kết quả của lần chạy trước: bảng kết quả và trạng thái "xong" ở thanh hành động.
+    fn clear_results(&mut self, cx: &mut Context<Self>) {
+        if self.job.read(cx).is_running() {
+            return;
+        }
+        self.results = None;
+        self.job.update(cx, |job, cx| job.reset(cx));
     }
 
     fn pick_filter(&mut self, directories: bool, cx: &mut Context<Self>) {
@@ -130,7 +164,7 @@ impl FilesView {
         let Some(source_dir) = self.source_dir.clone() else {
             return;
         };
-        let extensions = self.extensions.read(cx).extensions(cx);
+        let extensions = self.extensions.read(cx).filter(cx);
         if extensions.is_empty() {
             return;
         }
@@ -145,7 +179,7 @@ impl FilesView {
         &mut self,
         source_dir: PathBuf,
         dest_dir: PathBuf,
-        extensions: Vec<String>,
+        extensions: ExtensionFilter,
         cx: &mut Context<Self>,
     ) {
         let request = JobRequest::Transfer(TransferRequest {
@@ -157,21 +191,23 @@ impl FilesView {
             on_conflict: self.on_conflict,
             mode: self.mode,
         });
+        self.results = None;
         self.consumed = false;
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
     fn finish(&mut self, report: &JobReport) {
         if let JobPayload::Log(entries) = &*report.payload {
-            self.log = entries.clone();
-            self.log_is_sample = false;
+            self.results = Some(entries.clone());
         }
     }
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
+    /// Hàng đầu: icon thư mục, công tắc sao chép / di chuyển ở bên trái và ô chọn thư mục nguồn
+    /// chiếm phần còn lại. Không có tiêu đề chữ — placeholder của ô đã nói rõ đây là thư mục nguồn.
     fn source_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        Card::new(t.files_card_source)
+        Card::with_lead(self.mode_switch(t, running, cx))
             .icon(Lucide::FolderOpen)
             .inline(
                 PathPicker::new("files-source", Lucide::Folder, self.source_dir.clone())
@@ -180,72 +216,95 @@ impl FilesView {
                     .clear_tooltip(t.path_clear)
                     .disabled(running)
                     .on_pick(cx.listener(|this, _, _, cx| this.pick_source(cx)))
-                    .on_clear(cx.listener(|this, _, _, cx| {
-                        this.source_dir = None;
-                        cx.notify();
-                    }))
+                    .on_clear(cx.listener(|this, _, _, cx| this.set_source(None, cx)))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                         if let Some(dir) = dropped_dirs(paths).into_iter().next() {
-                            this.source_dir = Some(dir);
-                            cx.notify();
+                            this.set_source(Some(dir), cx);
                         }
                     })),
             )
-            .child(hint(t.files_dest_hint, cx))
             .into_any_element()
     }
 
+    /// Công tắc "Sao chép / Di chuyển"; mờ đi khi đang chạy.
+    fn mode_switch(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+        let labels = [t.files_mode_copy, t.files_mode_move];
+
+        h_flex()
+            .when(running, |this| this.opacity(0.5))
+            .child(
+                TabBar::new("files-mode")
+                    .segmented()
+                    .small()
+                    .selected_index(self.mode.index())
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        if let Some(&mode) = TransferMode::ALL.get(*index) {
+                            this.set_mode(mode, cx);
+                        }
+                    }))
+                    .children(labels.map(|label| Tab::new().label(label))),
+            )
+            .into_any_element()
+    }
+
+    /// Danh sách lọc: nhãn, ô chọn (kèm hai nút chọn .txt / thư mục) và ô "Khớp cả đuôi" chung một
+    /// hàng; chọn sai loại thì báo lỗi bằng một dòng chữ đỏ ngay dưới. Hẹp thì ô "Khớp cả đuôi"
+    /// xuống dòng.
     fn filter_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         let tag = self.filter.as_ref().map(|source| match source {
             FilterSource::TextFile(_) => t.files_tag_txt,
             FilterSource::Folder(_) => t.files_tag_folder,
         });
         let invalid = self.filter_invalid.then(|| {
-            note(
-                Lucide::TriangleAlert,
-                t.files_filter_invalid,
-                Tone::Danger,
-                cx,
-            )
+            div()
+                .text_xs()
+                .text_color(cx.theme().danger)
+                .child(t.files_filter_invalid)
         });
 
         Card::new(t.files_card_filter)
             .icon(Lucide::ListFilter)
-            .description(t.files_filter_desc)
-            .child(
-                PathPicker::new(
-                    "files-filter",
-                    Lucide::FileText,
-                    self.filter
-                        .as_ref()
-                        .map(|source| source.path().to_path_buf()),
-                )
-                .placeholder(t.files_filter_placeholder)
-                .browse_label(t.files_pick_txt)
-                .clear_tooltip(t.path_clear)
-                .tag(tag)
-                .disabled(running)
-                .on_pick(cx.listener(|this, _, _, cx| this.pick_filter(false, cx)))
-                .secondary(
-                    t.files_pick_folder,
-                    cx.listener(|this, _, _, cx| this.pick_filter(true, cx)),
-                )
-                .on_clear(cx.listener(|this, _, _, cx| {
-                    this.filter = None;
-                    this.filter_invalid = false;
-                    cx.notify();
-                }))
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                    if let Some(path) = paths.paths().first() {
-                        this.set_filter(path, path.is_dir());
-                        cx.notify();
-                    }
-                })),
-            )
-            .children(invalid)
-            .child(
-                v_flex()
-                    .gap_1()
+            .inline(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .gap_y_2()
+                    .child(
+                        div().flex_1().min_w(px(360.)).child(
+                            PathPicker::new(
+                                "files-filter",
+                                Lucide::FileText,
+                                self.filter
+                                    .as_ref()
+                                    .map(|source| source.path().to_path_buf()),
+                            )
+                            .placeholder(t.files_filter_placeholder)
+                            .browse_label(t.files_pick_txt)
+                            .clear_tooltip(t.path_clear)
+                            .tag(tag)
+                            .disabled(running)
+                            .on_pick(cx.listener(|this, _, _, cx| this.pick_filter(false, cx)))
+                            .secondary(
+                                t.files_pick_folder,
+                                cx.listener(|this, _, _, cx| this.pick_filter(true, cx)),
+                            )
+                            .on_clear(cx.listener(|this, _, _, cx| {
+                                this.filter = None;
+                                this.filter_invalid = false;
+                                cx.notify();
+                            }))
+                            .on_drop(cx.listener(
+                                |this, paths: &ExternalPaths, _, cx| {
+                                    if let Some(path) = paths.paths().first() {
+                                        this.set_filter(path, path.is_dir());
+                                        cx.notify();
+                                    }
+                                },
+                            )),
+                        ),
+                    )
                     .child(
                         Checkbox::new("files-exact-ext")
                             .label(t.files_exact_ext)
@@ -255,79 +314,77 @@ impl FilesView {
                                 this.exact_ext = *checked;
                                 cx.notify();
                             })),
-                    )
-                    .child(hint(t.files_exact_hint, cx)),
+                    ),
+            )
+            .children(invalid)
+            .into_any_element()
+    }
+
+    /// Chính sách khi trùng tên ở đích: tiêu đề thẻ và ba lựa chọn chung một hàng.
+    fn conflict_card(&self, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
+        Card::new(t.files_on_conflict)
+            .icon(Lucide::Replace)
+            .inline(
+                h_flex().child(
+                    TabBar::new("files-conflict")
+                        .segmented()
+                        .small()
+                        .selected_index(self.on_conflict.index())
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            if let Some(&policy) = ConflictPolicy::ALL.get(*index) {
+                                this.on_conflict = policy;
+                                cx.notify();
+                            }
+                        }))
+                        .child(Tab::new().label(t.files_conflict_overwrite))
+                        .child(Tab::new().label(t.files_conflict_skip))
+                        .child(Tab::new().label(t.files_conflict_rename)),
+                ),
             )
             .into_any_element()
     }
 
-    fn options_card(&self, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
-        let on_conflict = TabBar::new("files-conflict")
-            .segmented()
-            .small()
-            .selected_index(self.on_conflict.index())
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                if let Some(&policy) = ConflictPolicy::ALL.get(*index) {
-                    this.on_conflict = policy;
-                    cx.notify();
-                }
-            }))
-            .child(Tab::new().label(t.files_conflict_overwrite))
-            .child(Tab::new().label(t.files_conflict_skip))
-            .child(Tab::new().label(t.files_conflict_rename));
-
-        let mode = TabBar::new("files-mode")
-            .segmented()
-            .small()
-            .selected_index(self.mode.index())
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                if let Some(&mode) = TransferMode::ALL.get(*index) {
-                    this.mode = mode;
-                    cx.notify();
-                }
-            }))
-            .child(Tab::new().label(t.files_mode_copy))
-            .child(Tab::new().label(t.files_mode_move));
-
-        // Di chuyển sẽ xóa file gốc → cảnh báo ngay tại chỗ.
-        let move_warning = (self.mode == TransferMode::Move).then(|| {
+    /// Di chuyển sẽ xóa file gốc → cảnh báo ngay dưới thanh hành động, chỉ khi chưa có kết quả
+    /// (bảng kết quả sẽ thế chỗ sau khi chạy xong).
+    fn move_warning(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+        (self.mode == TransferMode::Move && self.results.is_none()).then(|| {
             note(
                 Lucide::TriangleAlert,
                 t.files_move_warning,
                 Tone::Warning,
                 cx,
             )
-        });
-
-        Card::new(t.files_card_run)
-            .icon(Lucide::SlidersHorizontal)
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_x_8()
-                    .gap_y_4()
-                    .child(field(t.files_on_conflict, h_flex().child(on_conflict)))
-                    .child(field(t.files_mode, h_flex().child(mode))),
-            )
-            .children(move_warning)
-            .into_any_element()
+        })
     }
 
-    /// Khung "Nhật ký / Danh sách file kết quả".
-    fn log_card(&self, t: &'static Strings, cx: &App) -> AnyElement {
+    /// Bảng kết quả — chỉ hiện sau khi chạy xong, không bọc thẻ có tiêu đề để dành chỗ; dài hơn
+    /// `RESULTS_MAX_HEIGHT` thì cuộn bên trong.
+    fn results_table(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+        let entries = self
+            .results
+            .as_ref()
+            .filter(|entries| !entries.is_empty())?;
         let theme = cx.theme();
 
-        let rows: Vec<AnyElement> = self
-            .log
+        let mut rows: Vec<AnyElement> = entries
             .iter()
             .take(MAX_LOG_ROWS)
             .map(|entry| log_row(entry, t, cx))
             .collect();
-        let hidden = self.log.len().saturating_sub(MAX_LOG_ROWS);
+        let hidden = entries.len().saturating_sub(MAX_LOG_ROWS);
+        if hidden > 0 {
+            rows.push(
+                list_row(cx)
+                    .py_1p5()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(fill(t.rows_more, &[("n", hidden.to_string())]))
+                    .into_any_element(),
+            );
+        }
 
         let header = list_header(cx)
+            .py_1p5()
             .child(div().w(px(170.)).flex_none().child(t.files_log_status))
             .child(div().w(px(180.)).flex_none().child(t.files_log_name))
             .child(div().flex_1().min_w_0().child(t.files_log_detail))
@@ -340,36 +397,13 @@ impl FilesView {
             )
             .into_any_element();
 
-        let body = if rows.is_empty() {
-            empty_state(Lucide::Inbox, t.files_log_empty, cx)
-        } else {
-            let mut rows = rows;
-            if hidden > 0 {
-                rows.push(
-                    list_row(cx)
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(fill(t.rows_more, &[("n", hidden.to_string())]))
-                        .into_any_element(),
-                );
-            }
-            list_frame("files-log", layout::LIST_MAX_HEIGHT, Some(header), rows, cx)
-        };
-
-        let mut card = Card::new(t.files_card_log).icon(Lucide::ListChecks);
-        if self.log_is_sample {
-            card = card.aside(
-                div()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(theme.warning.opacity(0.15))
-                    .text_xs()
-                    .text_color(theme.warning)
-                    .child(t.files_log_sample),
-            );
-        }
-        card.child(body).into_any_element()
+        Some(list_frame(
+            "files-log",
+            RESULTS_MAX_HEIGHT,
+            Some(header),
+            rows,
+            cx,
+        ))
     }
 }
 
@@ -391,6 +425,7 @@ fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
     };
 
     list_row(cx)
+        .py_1p5()
         .text_sm()
         .child(
             h_flex()
@@ -440,7 +475,7 @@ impl Render for FilesView {
             (job.is_running(), job.status().clone())
         };
 
-        let has_extensions = !self.extensions.read(cx).extensions(cx).is_empty();
+        let has_extensions = !self.extensions.read(cx).filter(cx).is_empty();
         let blocker = if self.source_dir.is_none() {
             Some(t.hint_pick_source)
         } else if !has_extensions {
@@ -453,12 +488,13 @@ impl Render for FilesView {
             .w_full()
             .gap(layout::SECTION_GAP)
             .child(self.source_card(t, running, cx))
-            .child(self.filter_card(t, running, cx))
             .child(self.extensions.clone())
-            .child(self.options_card(t, cx))
+            .child(self.filter_card(t, running, cx))
+            .child(self.conflict_card(t, cx))
             .child(
                 RunPanel::new(t.files_start, lang, status)
                     .primary_icon(Lucide::Play)
+                    .compact(true)
                     .blocker(blocker)
                     .on_run(cx.listener(|this, _, _, cx| this.start(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {
@@ -468,6 +504,7 @@ impl Render for FilesView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
-            .child(self.log_card(t, cx))
+            .children(self.move_warning(t, cx))
+            .children(self.results_table(t, cx))
     }
 }
