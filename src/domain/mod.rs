@@ -24,7 +24,7 @@ pub use capacity::{
     CapacityKind, CapacityMode, CapacityPlan, SizedItem, parse_gb, plan as plan_capacity,
 };
 pub use cleanup::{CleanAction, JunkItem, JunkKind};
-pub use ext::{RAW_EXTENSIONS, merge_extensions, parse_extensions};
+pub use ext::{ALL_RAW_EXTENSIONS, RAW_EXTENSIONS, merge_extensions, parse_extensions};
 pub use files::{ConflictPolicy, FilterSource, LogEntry, LogStatus, TransferMode};
 pub use jobs::{
     CapacityScanRequest, CleanRequest, JobError, JobKind, JobPayload, JobProgress, JobReport,

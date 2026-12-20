@@ -2,7 +2,6 @@
 //! bộ tăng giảm, bảng thông số, khung danh sách và khối chạy tác vụ.
 
 mod card;
-mod choice_list;
 mod extension_picker;
 mod field;
 mod list_box;
@@ -14,7 +13,6 @@ mod stepper;
 use gpui_kit::{App, ClickEvent, Window};
 
 pub use card::Card;
-pub use choice_list::{Choice, ChoiceList};
 pub use extension_picker::ExtensionPicker;
 pub use field::{Tone, field, hint, note};
 pub use list_box::{empty_state, list_frame, list_header, list_row};

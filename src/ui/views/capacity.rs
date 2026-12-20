@@ -1,5 +1,9 @@
 //! Màn hình Dung lượng — tìm tổ hợp file/folder gần hạn mức nhất để copy sang USB/Drive.
 //! Bước quét ra danh sách + dung lượng là mock; thuật toán chọn (`domain::capacity`) là logic thật.
+//!
+//! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thư mục nguồn (ô thả + danh sách ≤ 2
+//! dòng hiện sẵn), loại quét + đuôi file một hàng, thuật toán + giới hạn hai hàng; bảng kết quả
+//! chỉ hiện sau khi quét và tự co theo số dòng thư mục nguồn. Thanh hành động ở chế độ gọn.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +17,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt, h_flex, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
@@ -25,14 +30,22 @@ use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    ActionStyle, Card, Choice, ChoiceList, RunAction, RunPanel, dropped_dirs, empty_state, field,
-    hint, list_frame, list_header, list_row, pick_path,
+    ActionStyle, Card, RunAction, RunPanel, Tone, dropped_dirs, list_frame, list_row, note,
+    pick_path,
 };
 
 /// Hạn mức hay dùng (GB) để chọn nhanh.
 const QUICK_LIMITS: [&str; 6] = ["8", "16", "32", "64", "128", "256"];
 /// Số dòng kết quả tối đa vẽ ra một lần.
 const MAX_ROWS: usize = 300;
+/// Số dòng thư mục nguồn hiện ra trước khi danh sách tự cuộn bên trong.
+const SOURCES_VISIBLE_ROWS: usize = 2;
+/// Chiều cao vùng cuộn của danh sách thư mục nguồn (`SOURCES_VISIBLE_ROWS` dòng).
+const SOURCES_MAX_HEIGHT: Pixels = px(66.);
+/// Mỗi dòng thư mục nguồn hiện thêm làm bảng kết quả thấp đi chừng này (px).
+const SOURCE_ROW_STEP: f32 = 35.;
+/// Chiều cao vùng cuộn của bảng kết quả khi chỉ có một dòng thư mục nguồn (px).
+const RESULTS_BASE_HEIGHT: f32 = 128.;
 
 struct CachedPlan {
     /// (chế độ, hạn mức byte, điều kiện "Từ", phiên bản danh sách quét)
@@ -164,8 +177,23 @@ impl CapacityView {
         }
     }
 
-    fn set_kind(&mut self, kind: CapacityKind, cx: &mut Context<Self>) {
+    /// Đổi loại quét. Ô đuôi đang trống hoặc đang là mặc định của loại cũ thì đổi sang mặc định của
+    /// loại mới (thấy ngay các đuôi sẽ quét, không cần dòng gợi ý); đuôi tự nhập được giữ nguyên.
+    fn set_kind(&mut self, kind: CapacityKind, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = self.kind;
         self.kind = kind;
+
+        let defaults = kind.default_extensions();
+        if !defaults.is_empty() {
+            let current = self.types.read(cx).value();
+            let untouched = current.trim().is_empty()
+                || &*current == previous.default_extensions().join(", ").as_str();
+            if untouched {
+                let text = defaults.join(", ");
+                self.types
+                    .update(cx, |input, cx| input.set_value(text, window, cx));
+            }
+        }
         self.invalidate(cx);
     }
 
@@ -234,28 +262,54 @@ impl CapacityView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
+    /// Thư mục nguồn: tiêu đề, ô thả thư mục (nét đứt) và nút thêm chung một hàng; các thư mục đã
+    /// thêm hiện thành danh sách ngay dưới (tối đa vài dòng, nhiều hơn thì cuộn bên trong).
     fn sources_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let primary = theme.primary;
+        let muted = theme.muted_foreground;
 
-        let rows: Vec<AnyElement> = self
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(index, dir)| {
+        let drop_field = h_flex()
+            .w_full()
+            .h(px(34.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .rounded(theme.radius)
+            .border_1()
+            .border_dashed()
+            .border_color(theme.border)
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                for dir in dropped_dirs(paths) {
+                    this.add_source(dir, cx);
+                }
+            }))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.border_color(primary).bg(primary.opacity(0.08))
+            })
+            .child(Icon::new(Lucide::Folder).small().text_color(muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(t.cap_sources_empty),
+            );
+
+        let list = (!self.sources.is_empty()).then(|| {
+            let rows = self.sources.iter().enumerate().map(|(index, dir)| {
                 h_flex()
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .px_3()
-                    .py_1p5()
+                    .pl_3()
+                    .pr_1()
+                    .py_0p5()
                     .rounded(theme.radius)
                     .bg(theme.muted.opacity(0.4))
-                    .child(
-                        Icon::new(Lucide::Folder)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
+                    .child(Icon::new(Lucide::Folder).small().text_color(muted))
                     .child(
                         div()
                             .flex_1()
@@ -275,45 +329,18 @@ impl CapacityView {
                                 cx.listener(move |this, _, _, cx| this.remove_source(index, cx)),
                             ),
                     )
-                    .into_any_element()
-            })
-            .collect();
-
-        let zone = v_flex()
-            .w_full()
-            .gap_2()
-            .p_3()
-            .rounded(theme.radius)
-            .border_1()
-            .border_dashed()
-            .border_color(theme.border)
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                for dir in dropped_dirs(paths) {
-                    this.add_source(dir, cx);
-                }
-            }))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| {
-                style.border_color(primary).bg(primary.opacity(0.08))
-            })
-            .child(if rows.is_empty() {
-                div()
-                    .py_3()
-                    .text_sm()
-                    .text_center()
-                    .text_color(theme.muted_foreground)
-                    .child(t.cap_sources_empty)
-                    .into_any_element()
-            } else {
-                v_flex()
-                    .w_full()
-                    .gap_1p5()
-                    .children(rows)
-                    .into_any_element()
             });
+            div()
+                .id("cap-sources")
+                .w_full()
+                .max_h(SOURCES_MAX_HEIGHT)
+                .overflow_y_scroll()
+                .child(v_flex().w_full().gap_1().children(rows))
+        });
 
         Card::new(t.cap_card_sources)
             .icon(Lucide::HardDrive)
-            .description(t.cap_sources_desc)
+            .inline(drop_field)
             .aside(
                 Button::new("cap-add")
                     .outline()
@@ -322,53 +349,43 @@ impl CapacityView {
                     .disabled(running)
                     .on_click(cx.listener(|this, _, _, cx| this.pick_source(cx))),
             )
-            .child(zone)
+            .children(list)
             .into_any_element()
     }
 
+    /// Loại quét: icon, công tắc Thư mục / Video / Ảnh và ô đuôi file chung một hàng (ô đuôi mờ đi
+    /// và khoá khi quét thư mục vì không dùng đuôi).
     fn scan_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
         let uses_types = self.kind != CapacityKind::Folder;
-        let types_hint = if uses_types {
-            format!(
-                "{} ({})",
-                t.cap_types_hint,
-                self.kind.default_extensions().join(", ")
-            )
-        } else {
-            t.cap_types_off.to_owned()
-        };
 
-        Card::new(t.cap_card_scan)
-            .icon(Lucide::ScanSearch)
-            .child(
-                h_flex().child(
-                    TabBar::new("cap-kind")
-                        .segmented()
-                        .selected_index(self.kind.index())
-                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            if let Some(&kind) = CapacityKind::ALL.get(*index) {
-                                this.set_kind(kind, cx);
-                            }
-                        }))
-                        .child(Tab::new().icon(Lucide::Folder).label(t.cap_kind_folder))
-                        .child(Tab::new().icon(Lucide::Film).label(t.cap_kind_video))
-                        .child(Tab::new().icon(Lucide::Image).label(t.cap_kind_photo)),
-                ),
-            )
-            .child(field(
-                t.cap_types,
-                v_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .max_w(px(420.))
-                            .child(Input::new(&self.types).disabled(running || !uses_types)),
-                    )
-                    .child(hint(types_hint, cx)),
-            ))
-            .into_any_element()
+        Card::with_lead(
+            h_flex().child(
+                TabBar::new("cap-kind")
+                    .segmented()
+                    .small()
+                    .selected_index(self.kind.index())
+                    .on_click(cx.listener(|this, index: &usize, window, cx| {
+                        if let Some(&kind) = CapacityKind::ALL.get(*index) {
+                            this.set_kind(kind, window, cx);
+                        }
+                    }))
+                    .child(Tab::new().icon(Lucide::Folder).label(t.cap_kind_folder))
+                    .child(Tab::new().icon(Lucide::Film).label(t.cap_kind_video))
+                    .child(Tab::new().icon(Lucide::Image).label(t.cap_kind_photo)),
+            ),
+        )
+        .icon(Lucide::ScanSearch)
+        .inline(
+            div()
+                .w_full()
+                .when(!uses_types, |this| this.opacity(0.5))
+                .child(Input::new(&self.types).disabled(running || !uses_types)),
+        )
+        .into_any_element()
     }
 
+    /// Thuật toán: hàng 1 là công tắc Tổ hợp / Lần lượt kèm ô "Bắt đầu từ" (chỉ Lần lượt dùng; Tổ
+    /// hợp thì thay bằng một dòng mô tả), hàng 2 là giới hạn GB cùng các mức chọn nhanh.
     fn algo_card(
         &self,
         t: &'static Strings,
@@ -380,10 +397,49 @@ impl CapacityView {
         let current = parse_gb(&self.limit.read(cx).value());
         let sequential = self.mode == CapacityMode::Sequential;
 
-        let modes = vec![
-            Choice::new(t.cap_mode_combo).detail(t.cap_mode_combo_desc),
-            Choice::new(t.cap_mode_seq).detail(t.cap_mode_seq_desc),
-        ];
+        let mode_switch = h_flex().when(running, |this| this.opacity(0.5)).child(
+            TabBar::new("cap-mode")
+                .segmented()
+                .small()
+                .selected_index(self.mode.index())
+                .on_click(cx.listener(|this, index: &usize, _, cx| {
+                    if let Some(&mode) = CapacityMode::ALL.get(*index)
+                        && !this.job.read(cx).is_running()
+                    {
+                        this.mode = mode;
+                        cx.notify();
+                    }
+                }))
+                .child(Tab::new().label(t.cap_mode_combo))
+                .child(Tab::new().label(t.cap_mode_seq)),
+        );
+
+        let mode_detail = if sequential {
+            h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t.cap_from),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .child(Input::new(&self.from).disabled(running)),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .truncate()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(t.cap_mode_combo_desc)
+                .into_any_element()
+        };
 
         let chips = h_flex()
             .flex_wrap()
@@ -400,219 +456,189 @@ impl CapacityView {
                         cx.listener(move |this, _, window, cx| this.set_limit(text, window, cx)),
                     )
             }));
-        let limit_note = if limit_valid {
-            hint(t.cap_limit_hint, cx)
-        } else {
-            div()
-                .text_xs()
-                .text_color(theme.danger)
-                .child(t.cap_limit_invalid)
-        };
-
-        let limit_block = field(
-            t.cap_limit,
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .w(px(200.))
-                        .child(NumberInput::new(&self.limit).disabled(running)),
-                )
-                .child(chips)
-                .child(limit_note),
-        )
-        .w(px(340.));
-
-        let from_block = field(
-            t.cap_from,
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .max_w(px(320.))
-                        .child(Input::new(&self.from).disabled(running || !sequential)),
-                )
-                .child(hint(
-                    if sequential {
-                        t.cap_from_hint
-                    } else {
-                        t.cap_from_off
-                    },
-                    cx,
-                )),
-        )
-        .flex_1()
-        .min_w(px(260.));
-
-        Card::new(t.cap_card_algo)
-            .icon(Lucide::SlidersHorizontal)
-            .child(field(
-                t.cap_mode,
-                ChoiceList::new("cap-mode", modes, self.mode.index())
-                    .disabled(running)
-                    .on_select(cx.listener(|this, index: &usize, _, cx| {
-                        if let Some(&mode) = CapacityMode::ALL.get(*index) {
-                            this.mode = mode;
-                            cx.notify();
-                        }
-                    })),
-            ))
+        let limit_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .gap_y_2()
             .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_x_8()
-                    .gap_y_5()
-                    .child(limit_block)
-                    .child(from_block),
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t.cap_limit),
             )
+            .child(
+                div()
+                    .w(px(128.))
+                    .child(NumberInput::new(&self.limit).disabled(running)),
+            )
+            .child(chips)
+            .children((!limit_valid).then(|| {
+                div()
+                    .text_xs()
+                    .text_color(theme.danger)
+                    .child(t.cap_limit_invalid)
+            }));
+
+        Card::with_lead(mode_switch)
+            .icon(Lucide::SlidersHorizontal)
+            .inline(mode_detail)
+            .child(limit_row)
             .into_any_element()
     }
 
-    fn results_card(
+    /// Chiều cao vùng cuộn của bảng kết quả. Tính cho khung 960×640: phần còn lại của thân màn hình
+    /// (≈ 518px) sau thẻ thư mục nguồn, hai thẻ tuỳ chọn, thanh hành động và dòng tóm tắt; mỗi dòng
+    /// thư mục nguồn hiện ra thêm (tối đa `SOURCES_VISIBLE_ROWS`) lấy bớt `SOURCE_ROW_STEP`px.
+    fn results_max_height(&self) -> Pixels {
+        let source_rows = self.sources.len().clamp(1, SOURCES_VISIBLE_ROWS);
+        px(RESULTS_BASE_HEIGHT - SOURCE_ROW_STEP * (source_rows - 1) as f32)
+    }
+
+    /// Kết quả quét — ẩn cho tới khi đã quét (và giới hạn hợp lệ; giới hạn sai đã báo ngay ở ô
+    /// giới hạn). Gồm một dòng tóm tắt (đã dùng / giới hạn / còn trống, thanh lấp đầy, số mục đã
+    /// chọn) và bảng các mục được chọn, dài hơn thì cuộn bên trong; hoặc một dòng thông báo khi
+    /// không có gì.
+    fn results_block(
         &self,
         t: &'static Strings,
         plan: Option<&CapacityPlan>,
         limit: Option<u64>,
         cx: &App,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
+        self.items.as_ref()?;
+        let (plan, limit) = (plan?, limit?);
         let theme = cx.theme();
         let items = self.items();
 
-        let body = match (self.items.is_some(), plan, limit) {
-            (false, _, _) => empty_state(Lucide::ScanSearch, t.cap_results_initial, cx),
-            (true, _, None) => empty_state(Lucide::TriangleAlert, t.cap_limit_invalid, cx),
-            (true, Some(plan), Some(_)) if !plan.start_found => {
-                let from = self.from.read(cx).value().to_string();
-                empty_state(
-                    Lucide::TriangleAlert,
-                    fill(t.cap_start_missing, &[("name", from)]),
-                    cx,
-                )
-            }
-            (true, Some(plan), Some(_)) if plan.selected.is_empty() => {
-                empty_state(Lucide::Inbox, t.cap_results_none, cx)
-            }
-            (true, Some(plan), Some(limit)) => {
-                let free = limit.saturating_sub(plan.total);
-                let percent = (plan.total as f64 / limit as f64 * 100.0) as f32;
+        if !plan.start_found {
+            let from = self.from.read(cx).value().to_string();
+            return Some(note(
+                Lucide::TriangleAlert,
+                fill(t.cap_start_missing, &[("name", from)]),
+                Tone::Warning,
+                cx,
+            ));
+        }
+        if plan.selected.is_empty() {
+            return Some(note(Lucide::Inbox, t.cap_results_none, Tone::Info, cx));
+        }
 
-                let summary =
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap_3()
-                                .items_center()
-                                .justify_between()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
-                                    fill(
-                                        t.cap_summary,
-                                        &[
-                                            ("used", format_size(plan.total)),
-                                            ("limit", format_size(limit)),
-                                            ("free", format_size(free)),
-                                        ],
-                                    ),
-                                ))
-                                .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                    fill(
-                                        t.cap_selected_count,
-                                        &[
-                                            ("n", plan.selected.len().to_string()),
-                                            ("total", items.len().to_string()),
-                                        ],
-                                    ),
-                                )),
-                        )
-                        .child(Progress::new("cap-fill").value(percent.clamp(0.0, 100.0)));
+        let free = limit.saturating_sub(plan.total);
+        let percent = (plan.total as f64 / limit as f64 * 100.0) as f32;
 
-                let header = list_header(cx)
-                    .child(div().w(px(40.)).flex_none().child("#"))
-                    .child(div().flex_1().min_w_0().child(t.files_log_name))
-                    .child(
-                        div()
-                            .w(px(90.))
-                            .flex_none()
-                            .text_right()
-                            .child(t.files_log_size),
-                    )
-                    .into_any_element();
-                let mut rows: Vec<AnyElement> = plan
-                    .selected
-                    .iter()
-                    .take(MAX_ROWS)
-                    .enumerate()
-                    .filter_map(|(position, &index)| {
-                        items
-                            .get(index)
-                            .map(|item| result_row(position + 1, item, cx))
-                    })
-                    .collect();
-                if plan.selected.len() > MAX_ROWS {
-                    rows.push(
-                        list_row(cx)
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(fill(
-                                t.rows_more,
-                                &[("n", (plan.selected.len() - MAX_ROWS).to_string())],
-                            ))
-                            .into_any_element(),
-                    );
-                }
+        let summary = h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(fill(
+                        t.cap_summary,
+                        &[
+                            ("used", format_size(plan.total)),
+                            ("limit", format_size(limit)),
+                            ("free", format_size(free)),
+                        ],
+                    )),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(80.))
+                    .child(Progress::new("cap-fill").value(percent.clamp(0.0, 100.0))),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(fill(
+                        t.cap_selected_count,
+                        &[
+                            ("n", plan.selected.len().to_string()),
+                            ("total", items.len().to_string()),
+                        ],
+                    )),
+            );
 
-                v_flex()
-                    .w_full()
-                    .gap_4()
-                    .child(summary)
-                    .child(list_frame(
-                        "cap-results",
-                        layout::LIST_MAX_HEIGHT,
-                        Some(header),
-                        rows,
-                        cx,
+        let mut rows: Vec<AnyElement> = plan
+            .selected
+            .iter()
+            .take(MAX_ROWS)
+            .enumerate()
+            .filter_map(|(position, &index)| {
+                items
+                    .get(index)
+                    .map(|item| result_row(position + 1, item, cx))
+            })
+            .collect();
+        if plan.selected.len() > MAX_ROWS {
+            rows.push(
+                list_row(cx)
+                    .py_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(fill(
+                        t.rows_more,
+                        &[("n", (plan.selected.len() - MAX_ROWS).to_string())],
                     ))
-                    .into_any_element()
-            }
-            _ => empty_state(Lucide::Inbox, t.cap_results_none, cx),
-        };
+                    .into_any_element(),
+            );
+        }
 
-        Card::new(t.cap_card_results)
-            .icon(Lucide::ListChecks)
-            .child(body)
-            .into_any_element()
+        Some(
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(summary)
+                .child(list_frame(
+                    "cap-results",
+                    self.results_max_height(),
+                    None,
+                    rows,
+                    cx,
+                ))
+                .into_any_element(),
+        )
     }
 }
 
+/// Một dòng kết quả: số thứ tự · tên · đường dẫn · dung lượng, gọn trong một dòng.
 fn result_row(position: usize, item: &SizedItem, cx: &App) -> AnyElement {
     let theme = cx.theme();
 
     list_row(cx)
+        .py_1()
         .text_sm()
         .child(
             div()
-                .w(px(40.))
+                .w(px(32.))
                 .flex_none()
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(position.to_string()),
         )
         .child(
-            v_flex()
+            div()
+                .w(px(220.))
+                .flex_none()
+                .truncate()
+                .child(item.name.clone()),
+        )
+        .child(
+            div()
                 .flex_1()
                 .min_w_0()
-                .child(div().truncate().child(item.name.clone()))
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(item.path.display().to_string()),
-                ),
+                .truncate()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(item.path.display().to_string()),
         )
         .child(
             div()
@@ -640,6 +666,7 @@ impl Render for CapacityView {
 
         let panel = RunPanel::new(t.cap_scan, lang, status)
             .primary_icon(Lucide::ScanSearch)
+            .compact(true)
             .blocker(self.sources.is_empty().then_some(t.hint_add_source))
             .on_run(cx.listener(|this, _, _, cx| this.scan(cx)))
             .on_cancel(cx.listener(|this, _, _, cx| {
@@ -666,6 +693,6 @@ impl Render for CapacityView {
             .child(self.scan_card(t, running, cx))
             .child(self.algo_card(t, running, limit.is_some(), cx))
             .child(panel)
-            .child(self.results_card(t, plan.as_ref(), limit, cx))
+            .children(self.results_block(t, plan.as_ref(), limit, cx))
     }
 }

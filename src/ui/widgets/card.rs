@@ -18,7 +18,6 @@ const INLINE_MIN_WIDTH: Pixels = px(260.);
 #[derive(IntoElement)]
 pub struct Card {
     title: SharedString,
-    description: Option<SharedString>,
     icon: Option<Lucide>,
     inline: Option<AnyElement>,
     /// Phần tử thay cho tiêu đề chữ (xem [`Card::with_lead`]).
@@ -31,7 +30,6 @@ impl Card {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
-            description: None,
             icon: None,
             inline: None,
             lead: None,
@@ -50,11 +48,6 @@ impl Card {
 
     pub fn icon(mut self, icon: Lucide) -> Self {
         self.icon = Some(icon);
-        self
-    }
-
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
         self
     }
 
@@ -108,12 +101,6 @@ impl RenderOnce for Card {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.title),
                 )
-                .children(self.description.map(|text| {
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(text)
-                }))
                 .into_any_element(),
         };
 

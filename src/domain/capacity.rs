@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::RAW_EXTENSIONS;
+use super::ALL_RAW_EXTENSIONS;
 
 /// 1 GB = 1024³ byte (giống cách Windows Explorer hiển thị).
 pub const GB: u64 = 1024 * 1024 * 1024;
@@ -32,7 +32,7 @@ impl CapacityKind {
         let list: Vec<&str> = match self {
             CapacityKind::Folder => Vec::new(),
             CapacityKind::Video => vec!["mp4", "mov", "mkv", "avi", "mxf"],
-            CapacityKind::Photo => RAW_EXTENSIONS
+            CapacityKind::Photo => ALL_RAW_EXTENSIONS
                 .iter()
                 .copied()
                 .chain(["jpg", "jpeg", "png", "tif", "tiff", "heic"])
