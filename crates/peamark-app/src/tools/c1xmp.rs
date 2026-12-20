@@ -9,7 +9,10 @@
 //!
 //! - C1 → LR có tick White Balance: Temperature/Tint do server tính (mô hình quy đổi vector nằm ở server), nên cả lô được
 //!   gửi lên `c1_to_xmp.php` trong MỘT request và server trừ phí NGAY trong request đó (không có `deduct_balance.php`).
-//!   Chỉ Temperature/Tint trong kết quả của server được dùng, mọi thông số khác tính ở máy.
+//!   Chỉ Temperature/Tint trong kết quả của server được dùng, mọi thông số khác tính ở máy; vì thế request chỉ mang phần
+//!   server cần (mục `WhiteBalance` của từng `.cos` và XMP mẫu rút gọn, xem `peamark_core::tools::wbquery`) chứ không mang
+//!   cả file. Yêu cầu bị từ chối ngay trên máy, trước khi gửi và trước khi tính phí, nếu XMP mẫu không ghi được White
+//!   Balance hoặc lô vẫn quá lớn để gửi một lần.
 //! - Mọi trường hợp còn lại chạy hoàn toàn trên máy và trừ phí qua `deduct_balance.php` (khoá `c1_xmp`) trước khi ghi
 //!   file, như các công cụ Dọn dẹp/Lọc file/Dung lượng.
 //!
@@ -25,6 +28,7 @@ use peamark_core::{
         c1sync::{self, Plan},
         convert::{self as core, C1Checks, C1Mode, C1OffsetText, C1Offsets, ItemOutcome, Output, Writer},
         preset::PresetError,
+        wbquery::{self, RequestError},
     },
 };
 use serde_json::json;
@@ -151,6 +155,17 @@ fn preset_error_text(lang: Lang, error: &PresetError) -> String {
     }
 }
 
+/// Lý do cả lô bị từ chối ngay trên máy (chưa gửi gì, chưa tính phí), theo ngôn ngữ đang chọn.
+fn request_error_text(lang: Lang, error: &RequestError) -> String {
+    let mib = |bytes: usize| format!("{:.1}", bytes as f64 / (1024.0 * 1024.0));
+    match error {
+        RequestError::Template(e) => fill(tr(lang, "msg_c1x_bad_template"), &[("e", &preset_error_text(lang, e))]),
+        RequestError::TooLarge { bytes, limit } => {
+            fill(tr(lang, "msg_c1x_too_large"), &[("size", &mib(*bytes)), ("max", &mib(*limit))])
+        }
+    }
+}
+
 /// Nội dung hộp thoại tổng kết (`_finish` của bản Python). C1 → LR thêm chỗ sao lưu khi có file `.xmp` cũ bị ghi đè.
 pub fn summary_text(lang: Lang, summary: &Summary) -> String {
     let head = format!("{}: {}/{}", tr(lang, "msg_c1x_done"), summary.done_ok, summary.total);
@@ -190,6 +205,11 @@ pub fn run(svc: &Service, out: &ToolOut, job: Job) {
         }
         // Trừ phí thất bại: `charge` đã gửi hộp thoại lỗi, chỉ cần mở lại các nút.
         Err(RunError::Unpaid) => out.idle(tool),
+        // Bị từ chối ngay trên máy: chưa gửi gì lên server, chưa tính phí (lời báo đã nói rõ điều đó).
+        Err(RunError::Refused(text)) => {
+            out.log(tool, LogKind::Error, format!("❌ {text}"), false);
+            finish(Err(text));
+        }
         Err(RunError::Batch(text)) => {
             out.log(tool, LogKind::Error, fill(tr(lang, "msg_c1x_batch_error"), &[("e", &text)]), false);
             finish(Err(text));
@@ -209,6 +229,8 @@ struct Done {
 enum RunError {
     /// Không trừ được phí (đã báo người dùng).
     Unpaid,
+    /// Lô bị từ chối trên máy trước khi gửi và trước khi tính phí (XMP mẫu không ghi được White Balance, yêu cầu quá lớn).
+    Refused(String),
     /// Lỗi chung của lô (mạng, phản hồi sai, không tạo được thư mục...).
     Batch(String),
 }
@@ -223,9 +245,12 @@ fn process(svc: &Service, out: &ToolOut, job: &Job, items: &[core::BatchItem]) -
     let plan = Plan { mode: job.mode, checks: job.checks, offsets: job.offsets, template: job.template.as_deref() };
 
     let (server_reply, amounts) = if plan.needs_server_wb() {
-        // C1 → LR có White Balance: cả lô lên server trong MỘT request, server trừ phí ngay trong request đó.
+        // C1 → LR có White Balance: cả lô lên server trong MỘT request, server trừ phí ngay trong request đó. Request chỉ
+        // mang phần server cần; dựng xong (và qua kiểm tra) rồi mới báo "đang gửi".
+        let template = job.template.as_deref().unwrap_or_default();
+        let batch = wbquery::request_json(&job.offsets, items, template, wbquery::MAX_BODY_BYTES)
+            .map_err(|e| RunError::Refused(request_error_text(lang, &e)))?;
         out.send(event_for(job.mode, Event::Sending { n: file_count }));
-        let batch = core::batch_json(job.mode, &job.checks, &job.offsets, items, job.template.as_deref());
         let res = svc.convert_c1_batch(&job.bill.token, &batch).map_err(|e| RunError::Batch(e.to_string()))?;
         let deduction =
             core::check_response(&res).map_err(|failure| RunError::Batch(convert_failure_text(lang, failure)))?;

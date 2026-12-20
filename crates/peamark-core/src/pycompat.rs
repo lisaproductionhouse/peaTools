@@ -31,6 +31,20 @@ pub fn quote_plus(s: &str) -> String {
     out
 }
 
+/// Số byte của `form_urlencode(pairs)` mà không phải dựng chuỗi (để biết trước cỡ thân request trước khi gửi).
+pub fn form_urlencode_len(pairs: &[(&str, &str)]) -> usize {
+    let quoted_len = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' | b' ' => 1,
+                _ => 3,
+            })
+            .sum::<usize>()
+    };
+    let fields: usize = pairs.iter().map(|(k, v)| quoted_len(k) + 1 + quoted_len(v)).sum();
+    fields + pairs.len().saturating_sub(1)
+}
+
 /// `urllib.parse.urlencode(payload)` cho danh sách cặp (khoá, giá trị) kiểu chuỗi.
 pub fn form_urlencode(pairs: &[(&str, &str)]) -> String {
     let mut out = String::new();
@@ -252,6 +266,23 @@ mod tests {
             ("\u{3000}", r"'\u3000'"),
         ] {
             assert_eq!(py_repr_str(input), expected, "{input:?}");
+        }
+    }
+
+    /// `form_urlencode_len` phải đúng từng byte với chuỗi mà `form_urlencode` thật sự dựng (tính trước cỡ thân request).
+    #[test]
+    fn urlencode_len_is_the_exact_length_of_the_encoded_body() {
+        let every_ascii: String = (0u8..128).map(char::from).collect();
+        let cases: [&[(&str, &str)]; 6] = [
+            &[],
+            &[("batch_json", "")],
+            &[("batch_json", "{\"a\": [1, 2.5, \"x y\"], \"u\": \"\\u1ea3\"}")],
+            &[("email", "a+b@x.com"), ("password", "p@ss w0rd!&=é~*'()"), ("lang", "VI")],
+            &[("file_data", "<?xml version=\"1.0\"?>\n<a>日本 Việt 😀</a>\r\n"), ("filename", "Ảnh đẹp (1).xmp")],
+            &[("tất cả ASCII", every_ascii.as_str())],
+        ];
+        for pairs in cases {
+            assert_eq!(form_urlencode_len(pairs), form_urlencode(pairs).len(), "{pairs:?}");
         }
     }
 

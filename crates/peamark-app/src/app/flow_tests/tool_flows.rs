@@ -17,6 +17,7 @@ use peamark_core::{
         nle::{self as nle_core, NleApp},
         pytext,
         transfer::{MatchMode, QUICK_EXTS},
+        wbquery,
     },
 };
 
@@ -2957,10 +2958,12 @@ fn c1x_c1_to_lr_with_white_balance_sends_one_batch_and_takes_only_temperature_an
     // Hộp chọn thư mục xuất mở với đúng tiêu đề rồi mới tới server.
     assert_eq!(h.picks.lock().unwrap().folder_calls, [(text("msg_c1x_choose_output").to_string(), String::new())]);
 
-    // Giao thức với server không đổi: một request cho cả lô, đúng các khoá của bản cũ (Rotation không bao giờ lên server),
-    // file sắp theo mã ký tự, xuống dòng về `\n`, kèm file mẫu.
+    // Giao thức với server: một request cho cả lô, đúng các khoá của bản cũ (Rotation không bao giờ lên server), file sắp
+    // theo mã ký tự, nhưng chỉ mang phần server cần để tính White Balance (xem `wbquery`): mục WhiteBalance của từng
+    // `.cos`, XMP mẫu rút gọn, chỉ bật ô White Balance.
     let (raw, sent) = sent_batch(&h);
-    assert_eq!(raw, convert_core::batch_json(C1Mode::C1ToLr, &checks, &offsets, &batch_items(&names), Some(TEMPLATE)));
+    let items = batch_items(&names);
+    assert_eq!(raw, wbquery::request_json(&offsets, &items, TEMPLATE, wbquery::MAX_BODY_BYTES).unwrap());
     let mut keys: Vec<&str> = sent.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
     assert_eq!(
@@ -2983,17 +2986,28 @@ fn c1x_c1_to_lr_with_white_balance_sends_one_batch_and_takes_only_temperature_an
         ]
     );
     assert_eq!(sent_names(&sent), names);
-    assert_eq!(sent["items"][0]["cos_data"], source_lf(C1Mode::C1ToLr, "A_ARW.cos"));
+    let wb_only = r#"<IMG><VAR><DL><E K="WhiteBalance" V="2;1;1.5"/></DL></VAR></IMG>"#;
+    for index in 0..3 {
+        assert_eq!(sent["items"][index]["cos_data"], wb_only, "{}", names[index]);
+    }
+    assert_eq!(
+        sent["items"][3]["cos_data"],
+        source_lf(C1Mode::C1ToLr, "D.cos"),
+        "file mà máy không đọc được như XML được gửi nguyên văn để server xử lý như trước"
+    );
     assert_eq!(sent["mode"], "c1_to_lr");
-    assert_eq!(sent["xmp_template"], TEMPLATE);
-    assert_eq!(
-        (sent["opt_exposure"].clone(), sent["opt_brightness"].clone(), sent["opt_wb"].clone()),
-        (true.into(), false.into(), true.into())
-    );
-    assert_eq!(
-        (sent["exp_offset"].clone(), sent["bri_offset"].clone(), sent["temp_offset"].clone()),
-        (0.3.into(), (-4).into(), 50.into())
-    );
+    let slim_template = wbquery::slim_template(TEMPLATE).unwrap();
+    assert_eq!(sent["xmp_template"], slim_template);
+    assert!(slim_template.contains(r#"crs:Temperature="5500""#) && !slim_template.contains("Exposure2012"));
+    // Chỉ ô White Balance được bật và chỉ bù trừ Temp/Tint có nghĩa; mọi ô khác trung tính, dù người dùng đã tick/nhập.
+    let flags =
+        ["opt_exposure", "opt_brightness", "opt_wb", "opt_shadows", "opt_saturation"].map(|key| sent[key].clone());
+    assert_eq!(flags, [false, false, true, false, false].map(Value::from));
+    let numbers = ["exp_offset", "bri_offset", "temp_offset", "tint_offset", "sha_offset", "sat_offset"]
+        .map(|key| sent[key].clone());
+    assert_eq!(numbers, [Value::from(0.0), 0.into(), 50.into(), (-2).into(), 0.into(), 0.into()]);
+    let full = convert_core::batch_json(C1Mode::C1ToLr, &checks, &offsets, &items, Some(TEMPLATE));
+    assert!(raw.len() < full.len() / 2, "yêu cầu rút gọn ({}) phải nhỏ hơn hẳn bản đầy đủ ({})", raw.len(), full.len());
 
     // Temperature/Tint lấy của server; Exposure, Shadows và Rotation tính ở máy từ `.cos` (không lấy của server).
     assert_eq!(fs::read_to_string(b.out().join("A.xmp")).unwrap(), on_disk(&lr_with_server_wb("0.00", "4321", "-9")));
@@ -3366,6 +3380,63 @@ fn c1x_nothing_readable_means_nothing_is_sent_or_charged() {
             assert!(h.server.requests_to(path).is_empty(), "{path} (wb={wb})");
         }
     }
+}
+
+#[test]
+fn c1x_a_template_that_cannot_take_white_balance_is_refused_before_anything_is_sent_or_charged() {
+    let mut h = logged_in("c1x_bad_template", json!({"c1_xmp": 2}));
+    let b = c1x_box(&mut h, &["A.cos", "B.cos"]);
+    // Mẫu thiếu `crs:Tint`: mọi file đều lỗi ở bước ghi, nên server không được tính phí rồi mới phát hiện ra điều đó.
+    fs::write(b.template(), TEMPLATE.replace("   crs:Tint=\"+0\"\n", "")).unwrap();
+    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+
+    h.app.click_c1x_start();
+    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+    let reason = fill(text("msg_c1x_err_attr"), &[("what", "crs:Tint")]);
+    let shown = fill(text("msg_c1x_bad_template"), &[("e", &reason)]);
+    assert_eq!(info_dialog(&h), ("dlg_error", shown.clone()));
+    assert_eq!(log_of(&h.app.tools.c1x.log), [(LogKind::Error, format!("❌ {shown}"))]);
+    assert!(!h.app.tools.c1x.busy && h.app.tools.c1x.sending.is_none(), "nút mở lại, không kẹt ở 'đang gửi'");
+    h.settle(100);
+    for path in ["/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
+    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0, "không ghi gì ra thư mục xuất");
+    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
+
+    // Không tick White Balance thì mẫu này vẫn dùng được: lô chạy ở máy và không cần Temperature/Tint.
+    h.app.dialog = None;
+    set_checks(&mut h, false, false);
+    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+    h.set_script(|s| s.deduct = ok_deduct(9, 3, 3, 0));
+    run_c1x(&mut h);
+    assert_eq!(info_dialog(&h), ("dlg_success", format!("{}: 2/2\n{}", text("msg_c1x_done"), dir_text(&b.out()))));
+    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+}
+
+#[test]
+fn c1x_a_batch_too_large_for_one_request_is_refused_before_anything_is_sent_or_charged() {
+    let mut h = logged_in("c1x_too_large", json!({"c1_xmp": 2}));
+    let b = c1x_box(&mut h, &["A.cos"]);
+    // File mà máy không đọc được như XML phải gửi nguyên văn cho server, nên một file cỡ này làm request vượt giới hạn
+    // (PHP bỏ cả `$_POST` khi thân request vượt `post_max_size`, chuyến gửi sẽ vô ích).
+    write(&b.src().join("H.cos"), &"x".repeat(wbquery::MAX_BODY_BYTES + 1024));
+    h.picks.lock().unwrap().folders.push_back(Some(b.out()));
+
+    h.app.click_c1x_start();
+    h.pump_until("hộp thoại lỗi", |a| a.dialog.is_some());
+    let (title, body) = info_dialog(&h);
+    assert_eq!(title, "dlg_error");
+    let intro = text("msg_c1x_too_large").split('{').next().unwrap();
+    assert!(body.starts_with(intro) && body.contains("tối đa 7.0 MB"), "{body}");
+    assert_eq!(log_of(&h.app.tools.c1x.log), [(LogKind::Error, format!("❌ {body}"))]);
+    assert!(!h.app.tools.c1x.busy && h.app.tools.c1x.sending.is_none());
+    h.settle(100);
+    for path in ["/c1_to_xmp.php", "/deduct_balance.php", "/log_usage.php"] {
+        assert!(h.server.requests_to(path).is_empty(), "{path}");
+    }
+    assert_eq!(fs::read_dir(b.out()).unwrap().count(), 0);
+    assert_eq!(h.app.session.account().gold, 12, "số dư giữ nguyên");
 }
 
 // ----- Preset: C1 → C1 và LR → LR (sửa tại chỗ) ---------------------------------------------------------------------

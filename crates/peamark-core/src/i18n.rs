@@ -609,6 +609,18 @@ static TEXTS: &[(&str, [&str; 3])] = &[
         "❌ 向服务器发送批次失败：{e}"
     ),
     t!(
+        "msg_c1x_bad_template",
+        "File XMP mẫu không ghi được White Balance: {e}. Chưa gửi gì lên máy chủ và chưa tính phí.",
+        "The template XMP cannot take White Balance: {e}. Nothing was sent to the server and nothing was charged.",
+        "XMP 模板无法写入白平衡：{e}。未向服务器发送任何内容，也未扣费。"
+    ),
+    t!(
+        "msg_c1x_too_large",
+        "Lô quá lớn để gửi lên máy chủ trong một lần ({size} MB, tối đa {max} MB). Chưa gửi gì và chưa tính phí; hãy chia thư mục thành các phần nhỏ hơn.",
+        "The batch is too large to send to the server in one request ({size} MB, the limit is {max} MB). Nothing was sent or charged; split the folder into smaller parts.",
+        "批次过大，无法一次发送到服务器（{size} MB，上限 {max} MB）。未发送任何内容，也未扣费；请将文件夹拆分成较小的部分。"
+    ),
+    t!(
         "msg_c1x_item_updated",
         "✅ {name}  (đã cập nhật — bản gốc lưu trong backup)",
         "✅ {name}  (updated — the original is saved in the backup)",

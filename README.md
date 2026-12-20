@@ -301,6 +301,10 @@ trên Windows, trên một thư mục mẫu đã sao lưu:
   nguyên tên. Mở thử một file `.xmp` kết quả trong Lightroom: Exposure/Shadows/Saturation/White Balance phải đúng, các
   phần khác của mẫu (preset, metadata) không đổi. Tab này chỉ nhận file `.cos` (thư mục chỉ có `.xmp`/`.lrtemplate` báo
   không có file phù hợp).
+- **C1 → XMP Mix, lô lớn có tick White Balance**: thử một thư mục vài nghìn file `.cos` (ví dụ 1500+) với XMP mẫu thật.
+  Trước đây báo "Không nhận được dữ liệu batch_json"; nay phải chạy được, ví dụ 1454 file gửi khoảng 0,3 MB. Kiểm tra
+  Temperature/Tint của vài file khớp bản cũ (lô nhỏ). Số dư giảm đúng một lần và `usage_logs` có đúng một dòng. Thử thêm
+  một XMP mẫu không có `crs:Temperature`: app phải báo ngay, chưa gửi gì và chưa tính phí.
 - **C1 → XMP Mix, ô Rotation** (mặc định tắt): tick thì góc xoay của `.cos` (0/90/180/270°) được chép vào
   `tiff:Orientation` của XMP (1/6/3/8). Thử với một ảnh dọc chụp xoay và xem Lightroom có hiện đúng chiều không.
 - **C1 → XMP Mix, file `.xmp` đã có sẵn trong thư mục xuất**: bản cũ được chép vào thư mục con `backup_<ngày>_<giờ>` NGAY
@@ -326,12 +330,21 @@ trên Windows, trên một thư mục mẫu đã sao lưu:
   `tool_key=c1_xmp` ở `deduct_balance.php`** (trước đây khoá này chỉ dùng để tra giá, còn việc trừ phí do `c1_to_xmp.php`
   làm). Nếu server từ chối, ứng dụng báo "Thanh toán thất bại", không ghi/sao lưu file nào và không ghi log sử dụng.
   Không đọc được file nguồn nào thì dừng trước khi trừ phí.
-- **C1 → XMP Mix có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request với đúng
-  payload cũ (kèm cả ô tick/bù trừ), server trừ phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint
-  từ XMP server trả về; mọi thông số khác (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ
-  server cho White Balance: `.cos` lưu White Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu
-  chỉnh trên một máy ảnh và chưa kiểm chứng với dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên
-  file, phản hồi lỗi, nội dung rỗng hay XMP không có White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
+- **C1 → XMP Mix có tick White Balance** (mặc định có tick): cả lô vẫn lên `c1_to_xmp.php` trong MỘT request, server trừ
+  phí NGAY trong request đó như trước, và ứng dụng CHỈ lấy Temperature/Tint từ XMP server trả về; mọi thông số khác
+  (Exposure, Shadows, Saturation, Brightness, Rotation) tính ở máy. Lý do giữ server cho White Balance: `.cos` lưu White
+  Balance là vector RGB, bảng quy đổi sang Kelvin/Tint của peaSuite chỉ hiệu chỉnh trên một máy ảnh và chưa kiểm chứng với
+  dữ liệu Lightroom thật, còn bản quy đổi của server đã chạy thực tế. Tên file, phản hồi lỗi, nội dung rỗng hay XMP không có
+  White Balance đều được kiểm tra và không bao giờ ghi ra đĩa.
+- **Request White Balance được rút gọn** (`peamark-core/src/tools/wbquery.rs`): server chỉ cần vector `WhiteBalance` của
+  từng `.cos` và hai thuộc tính `crs:Temperature`/`crs:Tint` của XMP mẫu, nên mỗi `.cos` chỉ gửi mục `WhiteBalance` mà
+  server sẽ dùng (lớp `SL` ghi đè `AL`, `AL` ghi đè `DL`, đúng như `c1x_parse_cos`), XMP mẫu chỉ còn hai thuộc tính đó,
+  chỉ bật ô White Balance và các ô bù trừ khác để 0. Lô 1454 file (`.cos` ~4,5 KB, mẫu 12,9 KB) từ 13,2 MB còn 0,3 MB, vì
+  thế không còn chạm `post_max_size` mặc định 8 MB của PHP (lỗi "Không nhận được dữ liệu batch_json"). Kết quả giống hệt
+  request đầy đủ (đã so từng byte các file `.xmp` ghi ra với `c1_to_xmp.php` thật). File `.cos` mà ở máy không chắc đọc
+  giống server (không phải XML, có DTD, khai báo bảng mã khác UTF-8) được gửi nguyên văn. Trước khi gửi, app từ chối ngay
+  (chưa gửi gì, chưa tính phí) nếu XMP mẫu không có `crs:Temperature`/`crs:Tint` hoặc thân request vượt 7 MiB
+  (`MAX_BODY_BYTES`, thấp hơn mức 8 MB nói trên); khi đó hãy chia thư mục thành các phần nhỏ hơn.
 - **Giả định chưa kiểm chứng với server thật** (mình không có mã `c1_to_xmp.php`): các phần chạy trên máy tính `giá trị
   trong file + bù trừ` (đúng với ý nghĩa các ô bù trừ trên giao diện); file thiếu giá trị nào thì bỏ qua giá trị đó. Khoảng
   kẹp giá trị: Exposure XMP ±5, Temperature 2000–50000, Tint ±150, Exposure `.cos` ±4, các thanh trượt khác ±100. Nếu kết

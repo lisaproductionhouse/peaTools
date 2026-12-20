@@ -245,6 +245,19 @@ pub fn parse_xmp(content: &str) -> Result<Params, PresetError> {
     })
 }
 
+/// Giá trị CHỮ (chưa đổi sang số) của `crs:Temperature` và `crs:Tint` trong một file `.xmp`, theo thứ tự đó.
+///
+/// Cùng điều kiện với `update_xmp` khi ghi White Balance: phần tử `Description` đầu tiên phải có cả hai thuộc tính (trong
+/// namespace `crs`, bất kể file đặt tiền tố nào), nếu không mọi file ghi từ mẫu này đều lỗi. Chỉ cần có mặt, chưa cần là số
+/// (mẫu ghi `As Shot` vẫn dùng được, vì giá trị được thay bằng số của server).
+pub fn white_balance_attributes(content: &str) -> Result<(String, String), PresetError> {
+    let doc = parse_document(content)?;
+    let desc = xmp_description(&doc)?;
+    let temperature = required_xmp_attr(desc, "crs", CRS_NS, "Temperature")?.value().to_string();
+    let tint = required_xmp_attr(desc, "crs", CRS_NS, "Tint")?.value().to_string();
+    Ok((temperature, tint))
+}
+
 /// Ghi các thông số `Some` của `params` vào bản sao của `original`, trả về nội dung MỚI. Mọi giá trị được kẹp về khoảng
 /// hợp lệ của Lightroom trước khi ghi.
 ///
@@ -497,6 +510,28 @@ mod tests {
         assert_eq!(params.shadows, Some(10.0));
         assert_eq!(params.white_balance, Some(WhiteBalance { temperature: 5500.0, tint: 0.0 }));
         assert_eq!(params.rotation, Some(Rotation::None));
+    }
+
+    #[test]
+    fn white_balance_attributes_returns_the_raw_text_and_demands_both_attributes() {
+        assert_eq!(white_balance_attributes(SAMPLE_XMP), Ok(("5500".to_string(), "+0".to_string())));
+        // Chỉ cần có mặt, không cần là số; tiền tố của namespace không quan trọng.
+        let odd = SAMPLE_XMP
+            .replace("crs:Temperature=\"5500\"", "crs:Temperature=\"As Shot\"")
+            .replace("xmlns:crs=", "xmlns:cr=")
+            .replace("crs:", "cr:");
+        assert_eq!(white_balance_attributes(&odd), Ok(("As Shot".to_string(), "+0".to_string())));
+        // Giống `update_xmp` khi ghi White Balance: thiếu thuộc tính nào thì báo đúng thuộc tính đó (Temperature trước).
+        let no_temperature = SAMPLE_XMP.replace("   crs:Temperature=\"5500\"\n", "");
+        let no_tint = SAMPLE_XMP.replace("   crs:Tint=\"+0\"\n", "");
+        let wb = Params { white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 1.0 }), ..Params::default() };
+        for (xmp, missing) in [(&no_temperature, "crs:Temperature"), (&no_tint, "crs:Tint")] {
+            let expected = Err(PresetError::MissingAttribute(missing.to_string()));
+            assert_eq!(white_balance_attributes(xmp), expected);
+            assert_eq!(update_xmp(xmp, &wb).map(drop), expected.map(drop), "cùng lỗi với update_xmp");
+        }
+        assert!(matches!(white_balance_attributes("không phải xml"), Err(PresetError::Xml(_))));
+        assert_eq!(white_balance_attributes("<a/>"), Err(PresetError::MissingElement("Description")));
     }
 
     #[test]

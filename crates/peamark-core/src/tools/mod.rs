@@ -15,6 +15,7 @@ pub mod pytext;
 pub mod space;
 pub mod text;
 pub mod transfer;
+pub mod wbquery;
 
 /// `VIDEO_EXTS` của `PeaTools.py`.
 pub const VIDEO_EXTS: &[&str] = &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".mpeg", ".mpg", ".mxf"];
