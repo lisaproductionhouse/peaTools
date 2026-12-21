@@ -1,7 +1,7 @@
-//! Trường nhập (nhãn + điều khiển), dòng chú thích và hộp ghi chú.
+//! Nhãn + điều khiển cùng một hàng, dòng chú thích và hộp ghi chú.
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex};
 use gpui_kit::*;
 
 /// Dòng chú thích nhỏ, màu nhạt.

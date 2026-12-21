@@ -384,7 +384,7 @@ impl CapacityView {
         .into_any_element()
     }
 
-    /// Thuật toán: hàng 1 là công tắc Tổ hợp / Lần lượt kèm ô "Bắt đầu từ" (chỉ Lần lượt dùng; Tổ
+    /// Thuật toán: hàng 1 là công tắc Lần lượt / Tổ hợp kèm ô "Bắt đầu từ" (chỉ Lần lượt dùng; Tổ
     /// hợp thì thay bằng một dòng mô tả), hàng 2 là giới hạn GB cùng các mức chọn nhanh.
     fn algo_card(
         &self,
@@ -410,8 +410,8 @@ impl CapacityView {
                         cx.notify();
                     }
                 }))
-                .child(Tab::new().label(t.cap_mode_combo))
-                .child(Tab::new().label(t.cap_mode_seq)),
+                .child(Tab::new().label(t.cap_mode_seq))
+                .child(Tab::new().label(t.cap_mode_combo)),
         );
 
         let mode_detail = if sequential {

@@ -44,15 +44,16 @@ impl CapacityKind {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CapacityMode {
-    /// Nhét đầy nhất: tìm tổ hợp gần hạn mức nhất.
-    #[default]
-    Combination,
     /// Lần lượt từ trên xuống cho tới khi hết chỗ.
+    #[default]
     Sequential,
+    /// Nhét đầy nhất: tìm tổ hợp gần hạn mức nhất.
+    Combination,
 }
 
 impl CapacityMode {
-    pub const ALL: [CapacityMode; 2] = [CapacityMode::Combination, CapacityMode::Sequential];
+    /// Thứ tự hiện trên công tắc chọn thuật toán.
+    pub const ALL: [CapacityMode; 2] = [CapacityMode::Sequential, CapacityMode::Combination];
 
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0)
