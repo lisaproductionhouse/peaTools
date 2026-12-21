@@ -132,9 +132,7 @@ pub static STRINGS: Strings = Strings {
     settings_language: "Ngôn ngữ",
     settings_appearance: "Giao diện",
     settings_autostart: "Khởi động cùng Windows",
-    settings_autostart_hint: "Tự mở PeaTools khi bạn đăng nhập Windows.",
     settings_tray: "Thu nhỏ xuống Traybar khi bấm tắt",
-    settings_tray_hint: "Bấm nút đóng cửa sổ sẽ ẩn ứng dụng xuống khay hệ thống thay vì thoát.",
     settings_mock_note: "Hai tuỳ chọn trên hiện mới được lưu trong ứng dụng (mock), chưa tác động lên hệ thống.",
 
     // — Thành phần form mở rộng —

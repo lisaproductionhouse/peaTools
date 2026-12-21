@@ -132,9 +132,7 @@ pub static STRINGS: Strings = Strings {
     settings_language: "Language",
     settings_appearance: "Appearance",
     settings_autostart: "Start with Windows",
-    settings_autostart_hint: "Open PeaTools automatically when you sign in to Windows.",
     settings_tray: "Minimize to tray when closing",
-    settings_tray_hint: "Closing the window hides the app in the system tray instead of quitting.",
     settings_mock_note: "The two options above are only stored inside the app (mock) and don't affect the system yet.",
 
     // — Thành phần form mở rộng —

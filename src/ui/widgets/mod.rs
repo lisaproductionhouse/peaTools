@@ -14,7 +14,7 @@ use gpui_kit::{App, ClickEvent, Window};
 
 pub use card::Card;
 pub use extension_picker::ExtensionPicker;
-pub use field::{Tone, field, hint, note};
+pub use field::{Tone, hint, inline_field, note};
 pub use list_box::{empty_state, list_frame, list_header, list_row};
 pub use param_table::ParamTable;
 pub use path_picker::{PathPicker, dropped_dirs, pick_new_path, pick_path};

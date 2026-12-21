@@ -132,9 +132,7 @@ pub static STRINGS: Strings = Strings {
     settings_language: "语言",
     settings_appearance: "界面主题",
     settings_autostart: "随 Windows 启动",
-    settings_autostart_hint: "登录 Windows 时自动打开 PeaTools。",
     settings_tray: "关闭窗口时最小化到托盘",
-    settings_tray_hint: "点击关闭按钮时隐藏到系统托盘，而不是退出。",
     settings_mock_note: "以上两项目前仅保存在应用内（模拟），尚未影响系统。",
 
     // — Thành phần form mở rộng —

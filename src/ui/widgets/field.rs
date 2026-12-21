@@ -12,19 +12,6 @@ pub fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// Nhãn + điều khiển xếp dọc.
-pub fn field(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
-    v_flex()
-        .gap_1p5()
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .child(label.into()),
-        )
-        .child(control)
-}
-
 #[derive(Clone, Copy)]
 pub enum Tone {
     Info,
@@ -66,4 +53,20 @@ pub fn note(icon: Lucide, text: impl Into<SharedString>, tone: Tone, cx: &App) -
         )
         .child(div().flex_1().min_w_0().text_sm().child(text.into()))
         .into_any_element()
+}
+
+/// Nhãn + điều khiển cùng một hàng (nhãn bên trái) để các mục nằm cạnh nhau, đỡ tốn chiều cao.
+pub fn inline_field(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
+    h_flex()
+        .flex_none()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .flex_none()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label.into()),
+        )
+        .child(control)
 }

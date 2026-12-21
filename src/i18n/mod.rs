@@ -134,9 +134,7 @@ pub struct Strings {
     pub settings_language: &'static str,
     pub settings_appearance: &'static str,
     pub settings_autostart: &'static str,
-    pub settings_autostart_hint: &'static str,
     pub settings_tray: &'static str,
-    pub settings_tray_hint: &'static str,
     pub settings_mock_note: &'static str,
     // — Thành phần form mở rộng —
     pub card_project_dir: &'static str,
