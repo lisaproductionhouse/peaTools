@@ -7,6 +7,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -90,6 +91,8 @@ pub struct CleanFile {
     pub name: String,
     pub dir: PathBuf,
     pub size: u64,
+    /// Chế độ ảnh trùng: bản được giữ lại của nhóm (`None` ở các chế độ khác).
+    pub duplicate_of: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,18 +116,123 @@ pub fn is_dir(path: &str) -> bool {
 /// Quét thư mục theo chế độ. File không đọc được dung lượng/thời gian bị bỏ qua (Python dừng cả lần quét với lỗi).
 pub fn scan(params: &CleanParams) -> CleanScan {
     match params.mode {
-        CleanMode::Duplicate => scan_duplicates(params),
+        CleanMode::Duplicate => pick_extras(params, group_by_size(&params.dir)),
         mode => scan_orphans(&params.dir, mode, &params.keep),
     }
 }
 
-fn scan_duplicates(params: &CleanParams) -> CleanScan {
+/// Như `scan`, nhưng ở chế độ ảnh trùng chỉ coi là trùng khi NỘI DUNG giống hệt nhau (không chỉ bằng dung lượng —
+/// ảnh RAW không nén của cùng một máy thường bằng nhau từng byte dù là ảnh khác nhau). `progress(đã, tổng)` tính theo số
+/// file phải đọc; trả `None` khi `cancelled()` báo huỷ.
+pub fn scan_verified(
+    params: &CleanParams,
+    mut progress: impl FnMut(usize, usize),
+    cancelled: &dyn Fn() -> bool,
+) -> Option<CleanScan> {
+    if params.mode != CleanMode::Duplicate {
+        let found = scan(params);
+        return (!cancelled()).then_some(found);
+    }
+    // Bản đã nằm trong thư mục Trash không được tính: nếu không, nó có thể thành "bản giữ lại" và bản đang dùng
+    // bị đề nghị dọn.
+    let groups: Vec<Vec<CleanFile>> = group_by_size(&params.dir)
+        .into_iter()
+        .map(|mut group| {
+            group.retain(|file| !in_trash(&params.dir, &file.path));
+            group
+        })
+        .filter(|g| g.len() > 1)
+        .collect();
+    let total: usize = groups.iter().map(Vec::len).sum();
+    let mut done = 0;
+    let mut identical = Vec::new();
+    for group in groups {
+        identical.extend(split_by_content(
+            group,
+            &mut || {
+                done += 1;
+                progress(done, total);
+            },
+            cancelled,
+        ));
+        if cancelled() {
+            return None;
+        }
+    }
+    Some(pick_extras(params, identical))
+}
+
+fn in_trash(root: &Path, path: &Path) -> bool {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    relative.parent().is_some_and(|parent| parent.iter().any(|part| part.eq_ignore_ascii_case(TRASH_DIR)))
+}
+
+const HEAD_BYTES: u64 = 16 * 1024;
+const CHUNK_BYTES: usize = 256 * 1024;
+
+/// Chia một nhóm cùng dung lượng thành các nhóm giống hệt nhau. File không đọc được thì bị loại (không coi là trùng).
+fn split_by_content(
+    files: Vec<CleanFile>,
+    on_file: &mut dyn FnMut(),
+    cancelled: &dyn Fn() -> bool,
+) -> Vec<Vec<CleanFile>> {
+    // Ảnh khác nhau thường lộ ngay ở đầu file (EXIF) nên so phần đầu trước, chỉ đọc hết khi phần đầu trùng.
+    let mut classes: Vec<(Vec<u8>, Vec<CleanFile>)> = Vec::new();
+    for file in files {
+        if cancelled() {
+            break;
+        }
+        on_file();
+        let mut head = Vec::new();
+        let read = fs::File::open(&file.path).and_then(|f| f.take(HEAD_BYTES).read_to_end(&mut head));
+        if read.is_err() {
+            continue;
+        }
+        let same = classes
+            .iter_mut()
+            .find(|(other, members)| *other == head && same_content(&members[0].path, &file.path, cancelled));
+        match same {
+            Some((_, members)) => members.push(file),
+            None => classes.push((head, vec![file])),
+        }
+    }
+    classes.into_iter().map(|(_, members)| members).collect()
+}
+
+fn same_content(a: &Path, b: &Path, cancelled: &dyn Fn() -> bool) -> bool {
+    let (Ok(mut a), Ok(mut b)) = (fs::File::open(a), fs::File::open(b)) else { return false };
+    let (mut buf_a, mut buf_b) = (vec![0u8; CHUNK_BYTES], vec![0u8; CHUNK_BYTES]);
+    while !cancelled() {
+        let (Ok(n), Ok(m)) = (read_full(&mut a, &mut buf_a), read_full(&mut b, &mut buf_b)) else { return false };
+        if buf_a[..n] != buf_b[..m] {
+            return false;
+        }
+        if n == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Đọc đầy `buf` (trừ khi hết file) để hai luồng đọc so được từng khối.
+fn read_full(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..])? {
+            0 => break,
+            n => filled += n,
+        }
+    }
+    Ok(filled)
+}
+
+/// Nhóm ảnh theo dung lượng, giữ thứ tự gặp đầu tiên của từng dung lượng (dict của Python).
+fn group_by_size(dir: &Path) -> Vec<Vec<CleanFile>> {
     let valid = |ext: &str| has_ext(RAW_EXTS, ext) || has_ext(JPG_EXTS, ext) || has_ext(PNG_EXTS, ext);
 
-    // Nhóm theo dung lượng, giữ thứ tự gặp đầu tiên của từng dung lượng (dict của Python).
     let mut groups: Vec<Vec<CleanFile>> = Vec::new();
     let mut index: HashMap<u64, usize> = HashMap::new();
-    walk(&params.dir, |root, _, files| {
+    walk(dir, |root, _, files| {
         for f in files {
             if !valid(&ext_lower(f)) {
                 continue;
@@ -135,11 +243,15 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
                 groups.push(Vec::new());
                 groups.len() - 1
             });
-            groups[slot].push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size });
+            groups[slot].push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size, duplicate_of: None });
         }
         true
     });
+    groups
+}
 
+/// Trong mỗi nhóm trùng: chọn bản giữ lại, các bản còn lại là file dư.
+fn pick_extras(params: &CleanParams, groups: Vec<Vec<CleanFile>>) -> CleanScan {
     let mut out = CleanScan::default();
     for items in groups {
         if items.len() < 2 {
@@ -165,7 +277,7 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
         let Some((kept, extras)) = ordered.split_first() else { continue };
         for extra in extras {
             out.total_size += extra.size;
-            out.files.push(extra.clone());
+            out.files.push(CleanFile { duplicate_of: Some(kept.path.clone()), ..extra.clone() });
         }
         if params.dup_rename {
             let (kept_stem, kept_ext) = splitext(&kept.name);
@@ -224,7 +336,7 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
                 let path = root.join(f);
                 let Ok(size) = pathutil::getsize(&path) else { continue };
                 out.total_size += size;
-                out.files.push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size });
+                out.files.push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size, duplicate_of: None });
             }
         }
         true
@@ -235,16 +347,18 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
 /// "Dời vào Trash": chuyển từng file vào thư mục con `Trash` cạnh nó (tạo nếu chưa có), rồi đổi tên các bản giữ
 /// lại. Lỗi từng file bị bỏ qua như Python. Trả về số file đã dời.
 pub fn move_to_trash(scan: &CleanScan) -> usize {
-    let mut moved = 0;
-    for f in &scan.files {
-        let target_dir = f.dir.join(TRASH_DIR);
-        let name = f.path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| f.name.clone().into());
-        if fs::create_dir_all(&target_dir).is_ok() && pathutil::move_file(&f.path, &target_dir.join(name)).is_ok() {
-            moved += 1;
-        }
-    }
+    let moved = scan.files.iter().filter(|f| move_beside(f, TRASH_DIR).is_ok()).count();
     apply_renames(&scan.renames);
     moved
+}
+
+/// Chuyển một file vào thư mục con `folder` nằm cạnh nó (tạo nếu chưa có).
+pub fn move_beside(file: &CleanFile, folder: &str) -> io::Result<()> {
+    let target_dir = file.dir.join(folder);
+    let name = file.path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| file.name.clone().into());
+    fs::create_dir_all(&target_dir)?;
+    pathutil::move_file(&file.path, &target_dir.join(name))?;
+    Ok(())
 }
 
 /// "Xoá vĩnh viễn": xoá từng file (lỗi bị bỏ qua), rồi đổi tên các bản giữ lại. Trả về số file đã xoá.

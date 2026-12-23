@@ -185,10 +185,10 @@ pub fn build_list(dir: &Path, filter: &ExtFilter, output: &ListOutput) -> io::Re
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Một thư mục của cây: các thư mục con (mỗi thư mục có file khớp ở đâu đó bên trong) và các file khớp, đã sắp xếp.
-struct TreeDir {
-    name: String,
-    dirs: Vec<TreeDir>,
-    files: Vec<String>,
+pub struct TreeDir {
+    pub name: String,
+    pub dirs: Vec<TreeDir>,
+    pub files: Vec<String>,
 }
 
 /// Thứ tự hiển thị của tên: không phân biệt hoa thường; bằng nhau thì theo chữ gốc để kết quả luôn xác định.
@@ -227,7 +227,7 @@ fn read_tree_dir(path: &Path, filter: &ExtFilter, root: Option<&Path>) -> io::Re
 /// Dựng cây của `root` cùng số file khớp; `None` nếu không có file nào khớp. Thư mục gốc không đọc được thì báo lỗi; thư
 /// mục con không đọc được thì bỏ qua im lặng (như `os.walk`). Duyệt bằng ngăn xếp tự quản nên thư mục lồng sâu cỡ nào
 /// cũng không tràn ngăn xếp của luồng.
-fn build_tree(root: &Path, filter: &ExtFilter) -> io::Result<Option<(TreeDir, usize)>> {
+pub fn build_tree(root: &Path, filter: &ExtFilter) -> io::Result<Option<(TreeDir, usize)>> {
     struct Frame {
         path: PathBuf,
         node: TreeDir,

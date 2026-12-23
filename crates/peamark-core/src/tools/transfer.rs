@@ -671,15 +671,33 @@ pub fn run(
     on_conflict: OnConflict,
     mut progress: impl FnMut(usize, usize, &str),
 ) -> io::Result<Summary> {
-    fs::create_dir_all(dest)?;
     let total = files.len();
-    let mut summary = Summary { total, ..Summary::default() };
+    run_each(files, dest, action, on_conflict, |i, name, _| {
+        progress(i + 1, total, name);
+        true
+    })
+}
+
+/// Như `run`, nhưng báo kết quả từng file (`each(chỉ_số, tên, kết_quả)`); `each` trả `false` thì dừng, không làm tiếp
+/// các file còn lại.
+pub fn run_each(
+    files: &[PathBuf],
+    dest: &Path,
+    action: Action,
+    on_conflict: OnConflict,
+    mut each: impl FnMut(usize, &str, &Outcome) -> bool,
+) -> io::Result<Summary> {
+    fs::create_dir_all(dest)?;
+    let mut summary = Summary { total: files.len(), ..Summary::default() };
     let mut claimed = HashSet::new();
     for (i, src) in files.iter().enumerate() {
         let name = file_name(src);
         let outcome = transfer_one(src, dest, &name, action, on_conflict, &mut claimed);
+        let more = each(i, &name, &outcome);
         summary.record(&name, outcome);
-        progress(i + 1, total, &name);
+        if !more {
+            break;
+        }
     }
     Ok(summary)
 }
