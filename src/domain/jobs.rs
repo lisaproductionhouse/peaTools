@@ -39,6 +39,8 @@ pub struct MixRequest {
     pub template_xmp: PathBuf,
     /// Nơi lưu các file `.xmp` (người dùng chọn lúc bấm chạy, như bản cũ).
     pub out_dir: PathBuf,
+    /// Chép cả góc xoay.
+    pub rotation: bool,
     /// Thông số cần lấy từ `.cos` + giá trị bù trừ thêm.
     pub params: Vec<(Param, f64)>,
 }

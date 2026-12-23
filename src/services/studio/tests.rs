@@ -66,6 +66,7 @@ fn lr_presets_are_converted_one_by_one_and_charged_by_the_server() {
     let report = run(&processor, request).unwrap();
 
     assert_eq!((report.processed, report.skipped), (2, 0));
+    assert!(matches!(&*report.payload, JobPayload::Log(log) if log.len() == 2));
     assert_eq!(fake.requests_to("/lr_xmp_to_c1.php").len(), 2);
     assert!(
         folder.join("Warm_Converted.costyle").exists()
@@ -115,6 +116,7 @@ fn mix_writes_xmp_files_into_the_chosen_folder() {
         template_xmp: template,
         out_dir: out.clone(),
         params: vec![(Param::Exposure, 0.0)],
+        rotation: true,
     });
     let report = run(&processor, request).unwrap();
 

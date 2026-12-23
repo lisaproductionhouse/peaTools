@@ -5,6 +5,7 @@ mod card;
 mod extension_picker;
 mod field;
 mod list_box;
+mod log_table;
 mod param_table;
 mod path_picker;
 mod run_panel;
@@ -22,3 +23,5 @@ pub use run_panel::{ActionStyle, RunAction, RunPanel};
 
 /// Hàm xử lý click dạng hộp, dùng chung cho các widget.
 pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+pub use log_table::log_table;

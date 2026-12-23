@@ -11,31 +11,22 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::domain::{
     ConflictPolicy, ExtensionFilter, FilterSource, JobPayload, JobReport, JobRequest, LogEntry,
-    LogStatus, TransferMode, TransferRequest,
+    TransferMode, TransferRequest,
 };
-use crate::i18n::{self, Strings, fill, format_size};
+use crate::i18n::{self, Strings};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    Card, ExtensionPicker, PathPicker, RunPanel, Tone, dropped_dirs, list_frame, list_header,
-    list_row, note, pick_path,
+    Card, ExtensionPicker, PathPicker, RunPanel, Tone, dropped_dirs, log_table, note, pick_path,
 };
-
-/// Số dòng nhật ký tối đa vẽ ra một lần (phần còn lại ghi "…và N dòng nữa").
-const MAX_LOG_ROWS: usize = 300;
-
-/// Chiều cao vùng cuộn của bảng kết quả (≈ 3 dòng). Cộng thanh tiêu đề cột và viền, cả bảng cao
-/// ≈ 141px: sau khi chạy xong, bốn thẻ + thanh hành động + bảng chiếm ≈ 500px trên ≈ 518px của thân
-/// màn hình ở khung 960×640 (dài hơn thì bảng tự cuộn bên trong).
-const RESULTS_MAX_HEIGHT: Pixels = px(108.);
 
 pub struct FilesView {
     state: Entity<AppState>,
@@ -364,111 +355,8 @@ impl FilesView {
             .results
             .as_ref()
             .filter(|entries| !entries.is_empty())?;
-        let theme = cx.theme();
-
-        let mut rows: Vec<AnyElement> = entries
-            .iter()
-            .take(MAX_LOG_ROWS)
-            .map(|entry| log_row(entry, t, cx))
-            .collect();
-        let hidden = entries.len().saturating_sub(MAX_LOG_ROWS);
-        if hidden > 0 {
-            rows.push(
-                list_row(cx)
-                    .py_1p5()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(fill(t.rows_more, &[("n", hidden.to_string())]))
-                    .into_any_element(),
-            );
-        }
-
-        let header = list_header(cx)
-            .py_1p5()
-            .child(div().w(px(170.)).flex_none().child(t.files_log_status))
-            .child(div().w(px(180.)).flex_none().child(t.files_log_name))
-            .child(div().flex_1().min_w_0().child(t.files_log_detail))
-            .child(
-                div()
-                    .w(px(80.))
-                    .flex_none()
-                    .text_right()
-                    .child(t.files_log_size),
-            )
-            .into_any_element();
-
-        Some(list_frame(
-            "files-log",
-            RESULTS_MAX_HEIGHT,
-            Some(header),
-            rows,
-            cx,
-        ))
+        Some(log_table("files-log", px(108.), entries, t, cx))
     }
-}
-
-/// Một dòng nhật ký: trạng thái (icon + chữ) · tên file · chi tiết · dung lượng.
-fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (icon, color, label) = match entry.status {
-        LogStatus::Copied => (Lucide::Copy, theme.success, t.log_copied),
-        LogStatus::Moved => (Lucide::MoveRight, theme.info, t.log_moved),
-        LogStatus::Overwritten => (Lucide::Replace, theme.warning, t.log_overwritten),
-        LogStatus::Renamed => (Lucide::Pencil, theme.info, t.log_renamed),
-        LogStatus::Skipped => (Lucide::SkipForward, theme.muted_foreground, t.log_skipped),
-        LogStatus::Failed => (Lucide::CircleX, theme.danger, t.log_failed),
-        LogStatus::Missing => (Lucide::SearchX, theme.warning, t.log_missing),
-    };
-    let detail_color = if entry.status == LogStatus::Failed {
-        theme.danger
-    } else {
-        theme.muted_foreground
-    };
-
-    list_row(cx)
-        .py_1p5()
-        .text_sm()
-        .child(
-            h_flex()
-                .w(px(170.))
-                .flex_none()
-                .gap_2()
-                .items_center()
-                .text_color(color)
-                .child(Icon::new(icon).small())
-                .child(div().truncate().child(label)),
-        )
-        .child(
-            div()
-                .w(px(180.))
-                .flex_none()
-                .truncate()
-                .font_family(theme.mono_font_family.clone())
-                .child(entry.name.clone()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .text_color(detail_color)
-                .child(entry.detail.clone()),
-        )
-        .child(
-            div()
-                .w(px(80.))
-                .flex_none()
-                .text_right()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(if entry.status == LogStatus::Missing {
-                    "—".to_owned()
-                } else {
-                    format_size(entry.size)
-                }),
-        )
-        .into_any_element()
 }
 
 impl Render for FilesView {

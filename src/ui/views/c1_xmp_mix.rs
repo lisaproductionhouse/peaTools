@@ -7,18 +7,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::{ActiveTheme, v_flex};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{ActiveTheme, Disableable, h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, MixRequest};
+use crate::domain::{JobPayload, JobRequest, MixRequest};
 use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, log_table, pick_path};
 
 pub struct C1XmpMixView {
+    /// Ô "Góc xoay" (mặc định tắt như bản cũ).
+    rotation: bool,
     state: Entity<AppState>,
     job: Entity<JobController>,
     table: Entity<ParamTable>,
@@ -51,6 +54,7 @@ impl C1XmpMixView {
         ];
 
         Self {
+            rotation: false,
             state,
             job,
             table,
@@ -84,13 +88,27 @@ impl C1XmpMixView {
         });
     }
 
+    /// Nhật ký từng file của lần chạy vừa xong.
+    fn log_block(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+        let JobStatus::Done(report) = self.job.read(cx).status() else {
+            return None;
+        };
+        match &*report.payload {
+            JobPayload::Log(entries) if !entries.is_empty() => {
+                Some(log_table("mix-log", px(64.), entries, t, cx))
+            }
+            _ => None,
+        }
+    }
+
     fn run(&mut self, cx: &mut Context<Self>) {
         let (Some(cos_dir), Some(template_xmp)) = (self.cos_dir.clone(), self.template.clone())
         else {
             return;
         };
         let params = self.table.read(cx).active();
-        if params.is_empty() {
+        let rotation = self.rotation;
+        if params.is_empty() && !rotation {
             return;
         }
 
@@ -102,6 +120,7 @@ impl C1XmpMixView {
                 template_xmp,
                 out_dir,
                 params,
+                rotation,
             });
             this.job.update(cx, |job, cx| job.start(request, cx));
         });
@@ -113,7 +132,7 @@ impl C1XmpMixView {
             Some(t.hint_pick_cos)
         } else if self.template.is_none() {
             Some(t.hint_pick_template)
-        } else if self.table.read(cx).active().is_empty() {
+        } else if self.table.read(cx).active().is_empty() && !self.rotation {
             Some(t.hint_pick_param)
         } else {
             None
@@ -124,19 +143,37 @@ impl C1XmpMixView {
 
     /// Thư mục .cos: ô chọn nằm ngay trên hàng tiêu đề thẻ.
     fn cos_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
+        // Góc xoay đọc từ file .cos nên đặt cùng hàng, không tốn thêm chiều cao.
+        let rotation = Checkbox::new("mix-rotation")
+            .label(t.mix_rotation)
+            .checked(self.rotation)
+            .disabled(running)
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                this.rotation = *checked;
+                cx.notify();
+            }));
         Card::new(t.mix_card_cos)
             .icon(Lucide::FolderOpen)
             .inline(
-                PathPicker::new("mix-cos", Lucide::Folder, self.cos_dir.clone())
-                    .placeholder(t.mix_cos_placeholder)
-                    .browse_label(t.btn_browse)
-                    .clear_tooltip(t.path_clear)
-                    .disabled(running)
-                    .on_pick(cx.listener(|this, _, _, cx| this.pick_cos_dir(cx)))
-                    .on_clear(cx.listener(|this, _, _, cx| {
-                        this.cos_dir = None;
-                        cx.notify();
-                    })),
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            PathPicker::new("mix-cos", Lucide::Folder, self.cos_dir.clone())
+                                .placeholder(t.mix_cos_placeholder)
+                                .browse_label(t.btn_browse)
+                                .clear_tooltip(t.path_clear)
+                                .disabled(running)
+                                .on_pick(cx.listener(|this, _, _, cx| this.pick_cos_dir(cx)))
+                                .on_clear(cx.listener(|this, _, _, cx| {
+                                    this.cos_dir = None;
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(rotation),
             )
             .into_any_element()
     }
@@ -213,6 +250,7 @@ impl Render for C1XmpMixView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(self.log_block(t, cx))
     }
 }
 

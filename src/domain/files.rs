@@ -78,6 +78,8 @@ pub enum LogStatus {
     Failed,
     /// Tên có trong danh sách lọc nhưng thư mục nguồn không có file nào khớp.
     Missing,
+    /// Đã chuyển đổi (Preset, C1 → XMP).
+    Converted,
 }
 
 /// Một dòng trong "Nhật ký / Danh sách file kết quả".

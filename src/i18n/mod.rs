@@ -220,6 +220,8 @@ pub struct Strings {
     pub log_skipped: &'static str,
     pub log_failed: &'static str,
     pub log_missing: &'static str,
+    pub log_converted: &'static str,
+    pub mix_rotation: &'static str,
     // — Dọn dẹp —
     pub clean_card_kind: &'static str,
     pub clean_kind_sidecar: &'static str,

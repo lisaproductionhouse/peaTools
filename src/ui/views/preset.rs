@@ -11,13 +11,13 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, PresetMode, PresetRequest};
+use crate::domain::{JobPayload, JobRequest, PresetMode, PresetRequest};
 use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, log_table, pick_path};
 
 pub struct PresetView {
     state: Entity<AppState>,
@@ -29,6 +29,10 @@ pub struct PresetView {
 }
 
 impl PresetView {
+    pub(crate) fn mode(&self) -> PresetMode {
+        self.mode
+    }
+
     pub fn new(
         state: Entity<AppState>,
         processor: Arc<dyn Processor>,
@@ -75,6 +79,19 @@ impl PresetView {
             this.source_dir = Some(path);
             cx.notify();
         });
+    }
+
+    /// Nhật ký từng file của lần chạy vừa xong.
+    fn log_block(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+        let JobStatus::Done(report) = self.job.read(cx).status() else {
+            return None;
+        };
+        match &*report.payload {
+            JobPayload::Log(entries) if !entries.is_empty() => {
+                Some(log_table("preset-log", px(72.), entries, t, cx))
+            }
+            _ => None,
+        }
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
@@ -200,5 +217,6 @@ impl Render for PresetView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(self.log_block(t, cx))
     }
 }

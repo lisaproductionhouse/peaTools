@@ -222,6 +222,8 @@ pub static STRINGS: Strings = Strings {
     log_skipped: "已跳过（已存在）",
     log_failed: "失败",
     log_missing: "未找到",
+    log_converted: "已转换",
+    mix_rotation: "旋转角度",
 
     // — Dọn dẹp —
     clean_card_kind: "扫描类型",

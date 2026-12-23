@@ -222,6 +222,8 @@ pub static STRINGS: Strings = Strings {
     log_skipped: "Bỏ qua (đã tồn tại)",
     log_failed: "Lỗi",
     log_missing: "Không tìm thấy",
+    log_converted: "Đã chuyển",
+    mix_rotation: "Góc xoay",
 
     // — Dọn dẹp —
     clean_card_kind: "Loại quét",

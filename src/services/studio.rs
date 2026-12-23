@@ -17,7 +17,8 @@ use serde_json::json;
 use super::ProgressHandle;
 use super::server::Server;
 use crate::domain::{
-    JobError, JobKind, JobPayload, JobReport, MixRequest, Param, PresetMode, PresetRequest, Reason,
+    JobError, JobKind, JobPayload, JobReport, LogEntry, LogStatus, MixRequest, Param, PresetMode,
+    PresetRequest, Reason,
 };
 
 /// Số liệu của một lần chạy.
@@ -29,12 +30,40 @@ struct Done {
     backup_dir: Option<PathBuf>,
     /// Thông báo của lỗi đầu tiên (dùng khi không file nào thành công).
     first_error: Option<String>,
+    log: Vec<LogEntry>,
 }
 
 impl Done {
-    fn fail(&mut self, message: String) {
+    fn fail(&mut self, name: &str, reason: String) {
         self.failed += 1;
-        self.first_error.get_or_insert(message);
+        self.first_error.get_or_insert(if reason.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name}: {reason}")
+        });
+        self.log.push(LogEntry {
+            status: LogStatus::Failed,
+            name: name.to_owned(),
+            detail: reason,
+            size: 0,
+        });
+    }
+
+    fn succeed(&mut self, name: &str, output: &Path, backed_up: bool) {
+        self.ok += 1;
+        let file = output
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        self.log.push(LogEntry {
+            status: LogStatus::Converted,
+            name: name.to_owned(),
+            detail: if backed_up {
+                format!("{file} · .bak")
+            } else {
+                file
+            },
+            size: fs::metadata(output).map_or(0, |meta| meta.len()),
+        });
     }
 
     fn report(self, kind: JobKind, started: Instant) -> Result<JobReport, JobError> {
@@ -50,7 +79,7 @@ impl Done {
             output_dir: self.output_dir,
             backup_dir: self.backup_dir,
             elapsed: started.elapsed(),
-            payload: Arc::new(JobPayload::default()),
+            payload: Arc::new(JobPayload::Log(self.log)),
         })
     }
 }
@@ -80,6 +109,7 @@ pub(super) fn preset(
                 names,
                 params: &request.offsets,
                 template: None,
+                rotation: false,
                 // Sửa tại chỗ: "thư mục xuất" cần tạo chính là thư mục sao lưu.
                 out_dir: backup_dir.clone(),
                 backup_dir,
@@ -107,6 +137,7 @@ pub(super) fn mix(
         names,
         params: &request.params,
         template: Some(template),
+        rotation: request.rotation,
         out_dir: request.out_dir.clone(),
         backup_dir: request.out_dir.join(backup_name()),
     };
@@ -136,7 +167,7 @@ fn lr_to_c1(server: &Server, folder: &Path, progress: &ProgressHandle) -> Result
         let data = match pytext::read_text_strict(&folder.join(name)) {
             Ok(data) => data,
             Err(e) => {
-                done.fail(format!("{name}: {e}"));
+                done.fail(name, e.to_string());
                 continue;
             }
         };
@@ -148,7 +179,7 @@ fn lr_to_c1(server: &Server, folder: &Path, progress: &ProgressHandle) -> Result
         let deduction = match convert::check_response(&response) {
             Ok(deduction) => deduction,
             Err(failure) => {
-                done.fail(failure_text(failure, name));
+                done.fail(name, failure_text(failure, ""));
                 continue;
             }
         };
@@ -156,7 +187,7 @@ fn lr_to_c1(server: &Server, folder: &Path, progress: &ProgressHandle) -> Result
         match convert::text_of(&response, "costyle_content") {
             Some(content) => match convert::write_costyle(folder, &backup_dir, dst, &content) {
                 Ok(backed_up) => {
-                    done.ok += 1;
+                    done.succeed(name, &folder.join(dst), backed_up);
                     if backed_up {
                         done.backup_dir = Some(backup_dir.clone());
                     }
@@ -166,7 +197,7 @@ fn lr_to_c1(server: &Server, folder: &Path, progress: &ProgressHandle) -> Result
                     rescued.get_or_insert((0, spare)).0 += 1;
                 }
             },
-            None => done.fail(name.clone()),
+            None => done.fail(name, String::new()),
         }
         server.log_usage("LR to C1", json!({"filename": name}), amounts);
     }
@@ -193,6 +224,7 @@ struct Batch<'a> {
     names: Vec<String>,
     params: &'a [(Param, f64)],
     template: Option<String>,
+    rotation: bool,
     out_dir: PathBuf,
     backup_dir: PathBuf,
 }
@@ -212,12 +244,13 @@ fn run_batch(
     };
     let items: Vec<BatchItem> =
         convert::read_sources(batch.mode, batch.folder, &batch.names, |name, e| {
-            done.fail(format!("{name}: {e}"));
+            done.fail(name, e.to_string());
         });
     if items.is_empty() {
         return Ok(done);
     }
-    let (checks, offsets) = adjustments(batch.params);
+    let (mut checks, offsets) = adjustments(batch.params);
+    checks.rotation = batch.rotation;
     let plan = Plan {
         mode: batch.mode,
         checks,
@@ -256,24 +289,28 @@ fn run_batch(
         backup_dir: &batch.backup_dir,
     });
     let record = |outcome: ItemOutcome, done: &mut Done| match outcome {
-        ItemOutcome::Converted { backed_up, .. } => {
-            done.ok += 1;
+        ItemOutcome::Converted {
+            src,
+            dst,
+            backed_up,
+        } => {
+            done.succeed(&src, &batch.out_dir.join(&dst), backed_up);
             if backed_up {
                 done.backup_dir = Some(batch.backup_dir.clone());
             }
         }
-        ItemOutcome::Updated { .. } => {
-            done.ok += 1;
+        ItemOutcome::Updated { name } => {
+            done.succeed(&name, &batch.folder.join(&name), true);
             done.backup_dir = Some(batch.backup_dir.clone());
         }
         ItemOutcome::ServerError { name, message } => {
-            done.fail(format!("{name}: {}", message.unwrap_or_default()));
+            done.fail(&name, message.unwrap_or_default());
         }
-        ItemOutcome::WriteFailed { name, error } => done.fail(format!("{name}: {error}")),
-        ItemOutcome::Unprocessable { name, error } => done.fail(format!("{name}: {error:?}")),
+        ItemOutcome::WriteFailed { name, error } => done.fail(&name, error.to_string()),
+        ItemOutcome::Unprocessable { name, error } => done.fail(&name, format!("{error:?}")),
         ItemOutcome::EmptyContent { name }
         | ItemOutcome::BadName { name }
-        | ItemOutcome::NoServerWb { name } => done.fail(name),
+        | ItemOutcome::NoServerWb { name } => done.fail(&name, String::new()),
     };
     let results = reply.as_deref();
     let steps = results.map_or(items.len(), <[_]>::len);
@@ -295,8 +332,7 @@ fn run_batch(
     Ok(done)
 }
 
-/// Thông số đang bật của giao diện → ô tick và giá trị bù trừ của lõi. Góc xoay không có trên giao
-/// diện (mặc định của bản cũ là tắt).
+/// Thông số đang bật của giao diện → ô tick và giá trị bù trừ của lõi (góc xoay là ô riêng).
 fn adjustments(params: &[(Param, f64)]) -> (C1Checks, C1Offsets) {
     let has = |param| params.iter().any(|(p, _)| *p == param);
     let value = |param| {

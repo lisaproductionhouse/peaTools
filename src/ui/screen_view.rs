@@ -43,9 +43,15 @@ impl AppShell {
 
     fn render_content(&self, cx: &Context<Self>) -> AnyElement {
         let screen = self.current;
+        // C1 → C1 và LR → LR tính giá "c1_xmp" (cùng giá với màn C1 → XMP), không phải giá LR → C1.
+        let priced = if screen == Screen::Preset && self.preset_view.read(cx).mode().has_offsets() {
+            Screen::C1XmpMix
+        } else {
+            screen
+        };
         let (lang, cost) = {
             let state = self.state.read(cx);
-            (state.lang(), state.cost_of(screen))
+            (state.lang(), state.cost_of(priced))
         };
 
         let body = match screen {

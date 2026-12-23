@@ -222,6 +222,8 @@ pub static STRINGS: Strings = Strings {
     log_skipped: "Skipped (already exists)",
     log_failed: "Failed",
     log_missing: "Not found",
+    log_converted: "Converted",
+    mix_rotation: "Rotation",
 
     // — Dọn dẹp —
     clean_card_kind: "Scan type",
