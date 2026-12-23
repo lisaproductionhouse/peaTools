@@ -1,57 +1,61 @@
 //! Lớp dữ liệu / xử lý. Giao diện KHÔNG gọi thẳng server hay file —
 //! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo) và `Processor` (xử lý file).
-//! Hiện dùng bản mock; khi nối logic thật chỉ cần viết thêm `impl` rồi đổi `Services::mock()`.
+//! `Backend` = `Server` (app-api), `Processor` = `Billed` (trừ phí) bọc `engine`.
 
+mod billed;
+mod engine;
+mod explorer;
 mod export;
-mod mock;
-mod mock_data;
 mod processor;
 mod progress;
+mod server;
 
-use std::fmt;
 use std::sync::Arc;
 
-use crate::domain::{Account, Notice, Pricing};
+use crate::domain::{Account, Lang, Notice, Pricing};
 
+pub use billed::Billed;
 pub use export::write_text;
-pub use mock::MockBackend;
-pub use processor::{MockProcessor, Processor};
+pub use processor::Processor;
 pub use progress::ProgressHandle;
+pub use server::Server;
 
 /// Ảnh chụp trạng thái từ server: tài khoản + số dư, bảng giá, thông báo.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    pub account: Account,
+    /// `None`: chưa đăng nhập.
+    pub account: Option<Account>,
     pub pricing: Pricing,
     pub notices: Vec<Notice>,
+    /// Máy chủ bắt cập nhật: địa chỉ tải bản mới.
+    pub update_url: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-pub struct BackendError(String);
-
-impl BackendError {
-    /// Backend thật dùng khi gọi server thất bại (mock không bao giờ lỗi).
-    #[allow(dead_code)]
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginError {
+    /// Chưa nhập email hoặc mật khẩu.
+    Missing,
+    Rejected(Option<String>),
+    Connection(String),
+    BadResponse,
 }
 
-impl fmt::Display for BackendError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for BackendError {}
-
+/// Tài khoản, giá và thông báo. Hàm có gọi mạng đều chặn: gọi ở luồng nền.
 pub trait Backend: Send + Sync + 'static {
-    /// Lấy trạng thái mới nhất từ server.
-    /// Được gọi trên luồng nền nên được phép chặn (I/O, mạng...).
-    fn fetch_snapshot(&self) -> Result<Snapshot, BackendError>;
+    /// Đăng nhập lại bằng phiên đã lưu (không có thì chỉ tải cấu hình).
+    fn restore(&self) -> Result<(), LoginError>;
+    fn login(&self, email: &str, password: &str, remember: bool) -> Result<(), LoginError>;
+    fn sign_out(&self);
+    /// Đồng bộ giá, thông báo, số dư. `false` nếu không liên lạc được máy chủ.
+    fn sync(&self) -> bool;
+    /// Trạng thái hiện tại, không gọi mạng.
+    fn snapshot(&self) -> Snapshot;
+    /// Tăng mỗi khi trạng thái đổi (kể cả sau khi trừ phí).
+    fn revision(&self) -> u64;
+    fn lang(&self) -> Lang;
+    fn set_lang(&self, lang: Lang);
 }
 
-/// Toàn bộ dịch vụ mà giao diện cần. Tạo một lần ở `main.rs`.
 #[derive(Clone)]
 pub struct Services {
     pub backend: Arc<dyn Backend>,
@@ -59,10 +63,11 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn mock() -> Self {
+    pub fn new() -> Self {
+        let server = Arc::new(Server::new());
         Self {
-            backend: Arc::new(MockBackend::new()),
-            processor: Arc::new(MockProcessor::new()),
+            processor: Arc::new(Billed::new(server.clone())),
+            backend: server,
         }
     }
 }

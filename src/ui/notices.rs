@@ -147,12 +147,18 @@ fn notice_row(
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(
+                        .child({
+                            let link = notice.link.clone();
                             div()
+                                .id(("notice-link", id as usize))
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(notice.title.get(lang).to_string()),
-                        )
+                                .child(notice.title.get(lang).to_string())
+                                .when(!link.is_empty(), |this| {
+                                    this.cursor_pointer()
+                                        .on_click(move |_, _, cx| cx.open_url(&link))
+                                })
+                        })
                         .when(is_new, |this| {
                             this.child(Tag::primary().small().child(t.notices_new))
                         }),

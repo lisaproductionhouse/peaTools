@@ -3,11 +3,12 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::*;
 
 use crate::domain::{Appearance, Cost, Lang, Notice, Pricing, Screen, Session};
-use crate::services::{Backend, Snapshot};
+use crate::services::{Backend, LoginError};
 
 /// Sự kiện `AppState` phát ra để giao diện hiện toast.
 pub enum StateEvent {
@@ -20,6 +21,11 @@ pub struct AppState {
     lang: Lang,
     appearance: Appearance,
     session: Session,
+    /// Lỗi của lần đăng nhập gần nhất.
+    login_error: Option<LoginError>,
+    /// Máy chủ bắt cập nhật (khoá ứng dụng).
+    update_url: Option<String>,
+    seen_revision: u64,
     pricing: Pricing,
     notices: Vec<Notice>,
     dismissed: HashSet<u64>,
@@ -33,11 +39,15 @@ impl EventEmitter<StateEvent> for AppState {}
 
 impl AppState {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
-        let mut state = Self {
+        let lang = backend.lang();
+        Self {
             backend,
-            lang: Lang::default(),
+            lang,
             appearance: Appearance::default(),
             session: Session::SignedOut,
+            login_error: None,
+            update_url: None,
+            seen_revision: 0,
             pricing: Pricing::default(),
             notices: Vec::new(),
             dismissed: HashSet::new(),
@@ -45,13 +55,41 @@ impl AppState {
             syncing: false,
             autostart: false,
             minimize_to_tray: false,
-        };
-        // Lần tải đầu chạy đồng bộ (mock trả về ngay).
-        // TODO(phần sau): chuyển sang bất đồng bộ khi nối server thật.
-        if let Ok(snapshot) = state.backend.fetch_snapshot() {
-            state.apply_snapshot(snapshot, true);
         }
-        state
+    }
+
+    /// Đăng nhập lại bằng phiên đã lưu rồi đồng bộ định kỳ. Gọi một lần sau khi tạo.
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        self.run_backend(false, |backend| backend.restore(), cx);
+        let interval = peamark_core::consts::SYNC_INTERVAL_SECS;
+        cx.spawn(async move |this, cx| {
+            let mut seconds = 0u64;
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                seconds += 1;
+                let Ok(backend) = this.update(cx, |this, cx| {
+                    // Số dư đổi sau khi trừ phí.
+                    if this.backend.revision() != this.seen_revision && !this.syncing {
+                        this.apply(cx);
+                    }
+                    this.backend.clone()
+                }) else {
+                    break;
+                };
+                if seconds.is_multiple_of(interval) {
+                    cx.background_spawn(async move { backend.sync() }).await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn login_error(&self) -> Option<&LoginError> {
+        self.login_error.as_ref()
+    }
+
+    pub fn update_url(&self) -> Option<&str> {
+        self.update_url.as_deref()
     }
 
     // ── Đọc ──────────────────────────────────────────────────────────────
@@ -114,6 +152,9 @@ impl AppState {
     pub fn set_lang(&mut self, lang: Lang, cx: &mut Context<Self>) {
         if self.lang != lang {
             self.lang = lang;
+            let backend = self.backend.clone();
+            cx.background_spawn(async move { backend.set_lang(lang) })
+                .detach();
             cx.notify();
         }
     }
@@ -158,61 +199,90 @@ impl AppState {
     }
 
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
-        self.session = Session::SignedOut;
-        cx.notify();
+        self.backend.sign_out();
+        self.login_error = None;
+        self.apply(cx);
     }
 
-    /// Đăng nhập (mock): lấy lại snapshot và vào phiên đăng nhập.
-    pub fn sign_in(&mut self, cx: &mut Context<Self>) {
-        self.fetch(true, cx);
+    pub fn sign_in(
+        &mut self,
+        email: String,
+        password: String,
+        remember: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_backend(
+            false,
+            move |backend| backend.login(&email, &password, remember),
+            cx,
+        );
     }
 
-    /// Làm mới bảng giá + thông báo từ server.
+    /// Nút làm mới trong bảng thông báo (có báo kết quả; đồng bộ định kỳ thì im lặng).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.fetch(false, cx);
+        self.run_backend(
+            true,
+            |backend| {
+                if backend.sync() {
+                    Ok(())
+                } else {
+                    Err(LoginError::Connection(String::new()))
+                }
+            },
+            cx,
+        );
     }
 
     // ── Nội bộ ───────────────────────────────────────────────────────────
 
-    fn fetch(&mut self, sign_in: bool, cx: &mut Context<Self>) {
+    fn run_backend(
+        &mut self,
+        announce: bool,
+        work: impl FnOnce(Arc<dyn Backend>) -> Result<(), LoginError> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         if self.syncing {
             return;
         }
         self.syncing = true;
+        self.login_error = None;
         cx.notify();
 
         let backend = self.backend.clone();
         cx.spawn(async move |this, cx| {
-            // Việc nặng chạy trên luồng nền, kết quả quay về luồng giao diện.
-            let result = cx
-                .background_spawn(async move { backend.fetch_snapshot() })
-                .await;
+            let result = cx.background_spawn(async move { work(backend) }).await;
             this.update(cx, |this, cx| {
                 this.syncing = false;
-                match result {
-                    Ok(snapshot) => {
-                        this.apply_snapshot(snapshot, sign_in);
-                        cx.emit(StateEvent::Synced);
-                    }
-                    Err(_) => cx.emit(StateEvent::SyncFailed),
+                if announce {
+                    cx.emit(if result.is_ok() {
+                        StateEvent::Synced
+                    } else {
+                        StateEvent::SyncFailed
+                    });
+                } else {
+                    this.login_error = result.err();
                 }
-                cx.notify();
+                this.apply(cx);
             })
             .ok();
         })
         .detach();
     }
 
-    fn apply_snapshot(&mut self, snapshot: Snapshot, sign_in: bool) {
+    /// Lấy trạng thái hiện tại của máy chủ vào giao diện.
+    fn apply(&mut self, cx: &mut Context<Self>) {
+        self.seen_revision = self.backend.revision();
+        let snapshot = self.backend.snapshot();
         self.pricing = snapshot.pricing;
+        self.update_url = snapshot.update_url;
 
         let mut notices = snapshot.notices;
         notices.sort_by_key(|notice| std::cmp::Reverse(notice.published_at));
         self.notices = notices;
 
-        // Đang đăng xuất thì chỉ đăng nhập lại khi người dùng chủ động yêu cầu.
-        if sign_in || self.session.is_signed_in() {
-            self.session = Session::SignedIn(snapshot.account);
-        }
+        self.session = snapshot
+            .account
+            .map_or(Session::SignedOut, Session::SignedIn);
+        cx.notify();
     }
 }

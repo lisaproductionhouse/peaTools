@@ -13,6 +13,7 @@ use crate::state::{AppState, StateEvent};
 
 use super::actions;
 use super::notices::NoticePanel;
+use super::signed_out::{LoginView, update_screen};
 use super::views::{
     C1XmpMixView, CapacityView, CleanupView, FilesView, ListView, NleConvertView, PresetView,
     SettingsView,
@@ -34,6 +35,7 @@ pub struct AppShell {
     pub(super) settings_view: Entity<SettingsView>,
     /// Nội dung bảng thông báo (hiện trong popover của chuông).
     pub(super) notice_panel: Entity<NoticePanel>,
+    login_view: Entity<LoginView>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -71,6 +73,7 @@ impl AppShell {
         let capacity_view = cx.new(|cx| CapacityView::new(state.clone(), processor, window, cx));
         let settings_view = cx.new(|cx| SettingsView::new(state.clone(), cx));
         let notice_panel = cx.new(|cx| NoticePanel::new(state.clone(), cx));
+        let login_view = cx.new(|cx| LoginView::new(state.clone(), window, cx));
 
         Self {
             state,
@@ -86,6 +89,7 @@ impl AppShell {
             capacity_view,
             settings_view,
             notice_panel,
+            login_view,
             _subscriptions: vec![observe_state, toast_on_sync],
         }
     }
@@ -127,10 +131,6 @@ impl AppShell {
         cx.notify();
     }
 
-    pub(super) fn sign_in(&mut self, cx: &mut Context<Self>) {
-        self.state.update(cx, |state, cx| state.sign_in(cx));
-    }
-
     /// Hộp thoại xác nhận trước khi đăng xuất.
     pub(super) fn confirm_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         actions::confirm_sign_out(&self.state, window, cx);
@@ -139,12 +139,19 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let signed_in = self.state.read(cx).session().is_signed_in();
+        let state = self.state.read(cx);
+        let (lang, signed_in, update_url) = (
+            state.lang(),
+            state.session().is_signed_in(),
+            state.update_url().map(str::to_owned),
+        );
 
-        let body = if signed_in {
+        let body = if let Some(url) = update_url {
+            update_screen(url, i18n::strings(lang), cx)
+        } else if signed_in {
             self.render_workspace(cx)
         } else {
-            self.render_signed_out(cx)
+            self.login_view.clone().into_any_element()
         };
 
         v_flex()

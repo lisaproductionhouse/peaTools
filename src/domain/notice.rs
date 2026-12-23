@@ -7,6 +7,7 @@ use super::Lang;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeLevel {
     Info,
+    #[allow(dead_code)]
     Success,
     Warning,
     /// Chưa có thông báo mock nào dùng mức này; server thật sẽ dùng.
@@ -46,5 +47,7 @@ pub struct Notice {
     pub level: NoticeLevel,
     pub title: LocalizedText,
     pub body: LocalizedText,
+    /// Địa chỉ mở khi bấm (rỗng nếu không có).
+    pub link: String,
     pub published_at: SystemTime,
 }

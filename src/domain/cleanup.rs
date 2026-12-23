@@ -35,7 +35,7 @@ pub struct JunkItem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CleanAction {
-    /// Dời vào thư mục `TO_DELETE` (có thể khôi phục).
+    /// Dời vào thư mục `Trash` (có thể khôi phục).
     MoveToDelete,
     /// Xóa hẳn khỏi ổ đĩa.
     DeletePermanently,

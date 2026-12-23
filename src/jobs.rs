@@ -18,7 +18,7 @@ pub enum JobStatus {
     Idle,
     Running(JobProgress),
     Done(JobReport),
-    Failed(String),
+    Failed(JobError),
     Cancelled,
 }
 
@@ -67,7 +67,7 @@ impl JobController {
                 this.status = match result {
                     Ok(report) => JobStatus::Done(report),
                     Err(JobError::Cancelled) => JobStatus::Cancelled,
-                    Err(JobError::Failed(message)) => JobStatus::Failed(message),
+                    Err(error) => JobStatus::Failed(error),
                 };
                 cx.notify();
             })

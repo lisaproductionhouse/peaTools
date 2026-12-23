@@ -14,6 +14,7 @@ pub enum TreeEntry {
 }
 
 impl TreeEntry {
+    #[cfg(test)]
     pub fn file(name: impl Into<String>) -> Self {
         TreeEntry::File(name.into())
     }

@@ -61,7 +61,12 @@ impl CleanupView {
                 let finished = match job.read(cx).status() {
                     JobStatus::Done(report) if !this.consumed => Some(report.clone()),
                     JobStatus::Failed(_) | JobStatus::Cancelled => {
-                        this.pending = None;
+                        // Dọn dở chừng (bị huỷ): một số file đã đi, buộc quét lại để khỏi hiện sai.
+                        if let Some(Pending::Clean(_)) = this.pending.take() {
+                            this.items.clear();
+                            this.selected.clear();
+                            this.scanned = false;
+                        }
                         None
                     }
                     _ => None,
@@ -193,10 +198,19 @@ impl CleanupView {
             }
             Some(Pending::Clean(done)) => {
                 let done: HashSet<usize> = done.into_iter().collect();
+                // Các mục không dọn được (đang bị khoá...) vẫn nằm lại trong danh sách.
+                let failed: HashSet<&str> = match &*report.payload {
+                    JobPayload::Junk(items) => {
+                        items.iter().map(|item| item.path.as_str()).collect()
+                    }
+                    _ => HashSet::new(),
+                };
                 self.items = std::mem::take(&mut self.items)
                     .into_iter()
                     .enumerate()
-                    .filter(|(index, _)| !done.contains(index))
+                    .filter(|(index, item)| {
+                        !done.contains(index) || failed.contains(item.path.as_str())
+                    })
                     .map(|(_, item)| item)
                     .collect();
                 self.selected.clear();
@@ -398,6 +412,7 @@ impl Render for CleanupView {
 
         let panel = RunPanel::new(t.clean_scan, lang, status)
             .primary_icon(Lucide::ScanSearch)
+            .compact(true)
             .blocker(
                 self.project_dir
                     .is_none()
