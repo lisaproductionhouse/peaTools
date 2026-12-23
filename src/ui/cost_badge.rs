@@ -28,7 +28,12 @@ impl RenderOnce for CostBadge {
             Cost::PerUse(amount) => (
                 cx.theme().warning,
                 Lucide::Zap,
-                format!("{amount} {}", t.cost_unit),
+                format!("{} {}", i18n::format_cost(amount), t.cost_unit),
+            ),
+            Cost::PerUseGold(amount) => (
+                cx.theme().warning,
+                Lucide::Zap,
+                format!("{} Gold", i18n::format_cost(amount)),
             ),
         };
 

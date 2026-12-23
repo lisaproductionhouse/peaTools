@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use crate::pycompat;
 
-/// Một thông báo trên banner (`notifications[]` trong `app_config.json`).
+/// Một thông báo của server (`notifications[]` trong `app_config.json`).
 ///
 /// Tên khoá lấy từ `NotificationBanner` bên Python (contract API chưa mô tả schema này).
 #[derive(Clone, Debug, PartialEq)]
@@ -29,21 +29,6 @@ impl Notification {
 
     pub fn delay_ms(&self) -> u64 {
         (self.delay_secs * 1000.0).max(0.0) as u64
-    }
-
-    /// Thông báo "có bản mới" mà app tự dựng khi bị khoá cập nhật (chữ do giao diện chọn theo ngôn ngữ).
-    pub fn update_prompt(text: String, link: String) -> Notification {
-        Notification {
-            text,
-            link,
-            bg_image: String::new(),
-            bg_color: "#e74c3c".into(),
-            text_color: "#ffffff".into(),
-            style: "flash".into(),
-            // Python: duration 9999999 -> (> 1000) chia 1000.
-            duration_secs: 9999999.0 / 1000.0,
-            delay_secs: 0.0,
-        }
     }
 
     fn from_object(o: &Map<String, Value>) -> Notification {

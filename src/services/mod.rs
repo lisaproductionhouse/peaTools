@@ -1,61 +1,104 @@
 //! Lớp dữ liệu / xử lý. Giao diện KHÔNG gọi thẳng server hay file —
-//! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo) và `Processor` (xử lý file).
-//! `Backend` = `Server` (app-api), `Processor` = `Billed` (trừ phí) bọc `engine`.
+//! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo, cài đặt) và `Processor` (xử lý file).
+//!
+//! `live` nối vào logic thật của crate `peatools-core`. `processor` (mock) chỉ còn phục vụ các màn hình
+//! chưa ghép xong.
 
-mod billed;
-mod engine;
-mod explorer;
 mod export;
+mod live;
+mod mock_data;
 mod processor;
 mod progress;
-mod server;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::domain::{Account, Lang, Notice, Pricing};
+use futures::channel::mpsc::UnboundedReceiver;
 
-pub use billed::Billed;
+use crate::domain::{Account, Appearance, Lang, Notice, Pricing};
+
 pub use export::write_text;
-pub use processor::Processor;
+pub use processor::{MockProcessor, Processor};
 pub use progress::ProgressHandle;
-pub use server::Server;
 
-/// Ảnh chụp trạng thái từ server: tài khoản + số dư, bảng giá, thông báo.
+/// Trạng thái hiện có của phiên làm việc: tài khoản, bảng giá, thông báo, khoá cập nhật.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    /// `None`: chưa đăng nhập.
+    /// `None` = chưa đăng nhập.
     pub account: Option<Account>,
     pub pricing: Pricing,
     pub notices: Vec<Notice>,
-    /// Máy chủ bắt cập nhật: địa chỉ tải bản mới.
+    /// Có giá trị = server báo có bản mới, các chức năng bị khoá; đây là trang tải về.
     pub update_url: Option<String>,
 }
 
+/// Kết quả một vòng đồng bộ với server. Dữ liệu mới đọc bằng `Backend::snapshot` (đọc ở luồng giao diện
+/// để không ghi đè thao tác vừa xảy ra, vd. đăng xuất).
+#[derive(Clone, Copy, Debug)]
+pub struct SyncOutcome {
+    /// `false` = không lấy được cấu hình (mất mạng, server lỗi).
+    pub reached_server: bool,
+    /// Server báo token không còn dùng được, phiên vừa bị đăng xuất.
+    pub session_expired: bool,
+}
+
+/// Vì sao đăng nhập không thành.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoginError {
-    /// Chưa nhập email hoặc mật khẩu.
-    Missing,
+    /// Thiếu email hoặc mật khẩu.
+    MissingInput,
+    /// Server từ chối, kèm lời nhắn của server nếu có.
     Rejected(Option<String>),
-    Connection(String),
-    BadResponse,
+    /// Không kết nối được hoặc phản hồi không đọc được.
+    Network,
 }
 
-/// Tài khoản, giá và thông báo. Hàm có gọi mạng đều chặn: gọi ở luồng nền.
+/// Lựa chọn đã lưu trên máy, đọc lúc mở ứng dụng.
+#[derive(Clone, Debug)]
+pub struct Preferences {
+    pub lang: Lang,
+    pub appearance: Appearance,
+    pub minimize_to_tray: bool,
+    /// Email đã nhớ (điền sẵn vào ô đăng nhập).
+    pub saved_email: String,
+}
+
 pub trait Backend: Send + Sync + 'static {
-    /// Đăng nhập lại bằng phiên đã lưu (không có thì chỉ tải cấu hình).
-    fn restore(&self) -> Result<(), LoginError>;
-    fn login(&self, email: &str, password: &str, remember: bool) -> Result<(), LoginError>;
-    fn sign_out(&self);
-    /// Đồng bộ giá, thông báo, số dư. `false` nếu không liên lạc được máy chủ.
-    fn sync(&self) -> bool;
-    /// Trạng thái hiện tại, không gọi mạng.
+    fn preferences(&self) -> Preferences;
+
+    /// Trạng thái đang có trong máy, không gọi mạng.
     fn snapshot(&self) -> Snapshot;
-    /// Tăng mỗi khi trạng thái đổi (kể cả sau khi trừ phí).
-    fn revision(&self) -> u64;
-    fn lang(&self) -> Lang;
+
+    /// Có email + token đã nhớ để tự đăng nhập không.
+    fn has_saved_login(&self) -> bool;
+
+    /// Đăng nhập bằng mật khẩu. Chặn (gọi mạng) — chạy trên luồng nền.
+    fn login(&self, email: &str, password: &str, remember: bool) -> Result<(), LoginError>;
+
+    /// Tự đăng nhập bằng token đã nhớ. Chặn — chạy trên luồng nền.
+    fn resume_login(&self) -> Result<(), LoginError>;
+
+    fn logout(&self);
+
+    /// Lấy cấu hình (giá, thông báo, bản mới) và số dư. Chặn — chạy trên luồng nền.
+    fn sync(&self) -> SyncOutcome;
+
+    /// Lưu ngôn ngữ; đang đăng nhập thì báo lên server (không chặn).
     fn set_lang(&self, lang: Lang);
+
+    fn set_appearance(&self, appearance: Appearance);
+
+    fn set_minimize_to_tray(&self, enabled: bool);
+
+    fn autostart_enabled(&self) -> bool;
+
+    fn set_autostart(&self, enabled: bool) -> Result<(), String>;
+
+    /// Báo "dữ liệu vừa đổi" do luồng nền gây ra (vd. trừ phí khi chạy công cụ). Chỉ lấy được một lần.
+    fn changes(&self) -> Option<UnboundedReceiver<()>>;
 }
 
+/// Toàn bộ dịch vụ mà giao diện cần. Tạo một lần ở `main.rs`.
 #[derive(Clone)]
 pub struct Services {
     pub backend: Arc<dyn Backend>,
@@ -63,11 +106,19 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn new() -> Self {
-        let server = Arc::new(Server::new());
+    /// Dịch vụ thật: config cục bộ ở `config_path` (và file cũ của bản Python nếu có), máy chủ PeaTools.
+    pub fn live(config_path: PathBuf, legacy: Option<PathBuf>) -> Self {
+        let core = Arc::new(live::LiveCore::new(
+            config_path,
+            legacy,
+            live::default_service(),
+        ));
         Self {
-            processor: Arc::new(Billed::new(server.clone())),
-            backend: server,
+            backend: Arc::new(live::LiveBackend::new(core.clone())),
+            processor: Arc::new(live::LiveProcessor::new(
+                core,
+                Arc::new(MockProcessor::new()),
+            )),
         }
     }
 }

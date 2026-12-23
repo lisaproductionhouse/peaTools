@@ -4,14 +4,17 @@ use std::collections::HashMap;
 
 use super::Screen;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Server cho phép giá lẻ (vd. 1.5) nên dùng số thực.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cost {
     Free,
     /// Số Gold/Xu cho mỗi lượt chạy.
-    PerUse(u32),
+    PerUse(f64),
+    /// Công cụ chỉ trừ Gold (`costs_mode` = "gold").
+    PerUseGold(f64),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pricing {
     costs: HashMap<Screen, Cost>,
 }
@@ -43,8 +46,8 @@ mod tests {
 
     #[test]
     fn with_sets_cost_per_screen() {
-        let pricing = Pricing::new().with(Screen::NleConvert, Cost::PerUse(5));
-        assert_eq!(pricing.cost_of(Screen::NleConvert), Cost::PerUse(5));
+        let pricing = Pricing::new().with(Screen::NleConvert, Cost::PerUse(5.0));
+        assert_eq!(pricing.cost_of(Screen::NleConvert), Cost::PerUse(5.0));
         assert_eq!(pricing.cost_of(Screen::Preset), Cost::Free);
     }
 }

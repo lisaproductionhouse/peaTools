@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::{
     api::{ApiClient, ApiError},
     consts::{API_BASE, timeout},
-    i18n::Lang,
+    lang::Lang,
     pycompat,
     session::{Deduction, LoginRequest, update_required},
     tools::nle::NleMode,
@@ -161,11 +161,6 @@ impl Service {
             token,
             secs(timeout::DEDUCT),
         )
-    }
-
-    /// Tải ảnh nền của banner (timeout 5 giây, `User-Agent: Mozilla/5.0`).
-    pub fn fetch_image(&self, url: &str) -> Result<Vec<u8>, ApiError> {
-        self.api.get_bytes(url, secs(timeout::BANNER_IMAGE))
     }
 
     /// Một vòng `_sync()` của `sync_app_data`, gồm hai luồng chạy nối tiếp:
@@ -379,13 +374,5 @@ mod tests {
         svc.run_sync(&SyncRequest { token: "tok".into(), lang: Lang::Vi, logged_in: true }, |e| events.push(e));
         assert_eq!(events.len(), 1);
         assert!(matches!(events[0], SyncEvent::Balance { .. }));
-    }
-
-    #[test]
-    fn fetch_image_returns_bytes() {
-        let server = MockServer::start(|_| Reply::json(200, "PNGDATA"));
-        let bytes = service(&server).fetch_image(&format!("{}/banner.png", server.base)).unwrap();
-        assert_eq!(bytes, b"PNGDATA");
-        assert_eq!(server.requests()[0].header("user-agent"), Some(UA_SHORT));
     }
 }

@@ -18,6 +18,11 @@ pub fn format_amount(value: u64) -> String {
     out
 }
 
+/// Giá một lượt chạy: `5.0` → `"5"`, `1.5` → `"1.5"`.
+pub fn format_cost(amount: f64) -> String {
+    peatools_core::session::format_cost_number(amount)
+}
+
 /// Thời gian tương đối: "Vừa xong", "5 phút trước", "3 giờ trước", "2 ngày trước"...
 pub fn time_ago(lang: Lang, age: Duration) -> String {
     let t = strings(lang);

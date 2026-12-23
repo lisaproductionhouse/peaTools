@@ -105,12 +105,9 @@ pub fn start_stem_of(raw: &str) -> String {
 
 /// Dung lượng một thư mục: tổng mọi file bên trong. Gặp lỗi đầu tiên thì dừng và giữ phần đã cộng (`try/except: pass`
 /// bao quanh cả vòng lặp bên Python).
-fn dir_size(path: &Path, cancelled: &dyn Fn() -> bool) -> u64 {
+fn dir_size(path: &Path) -> u64 {
     let mut total = 0u64;
     pathutil::walk(path, |root, _, files| {
-        if cancelled() {
-            return false;
-        }
         for f in files {
             match pathutil::getsize(&root.join(f)) {
                 Ok(n) => total += n,
@@ -143,41 +140,11 @@ struct Entry {
     is_dir: bool,
 }
 
-/// Mục `name` đứng trước ô "Bắt đầu" theo thứ tự tên của Explorer (so tên không đuôi) — các mục này bị bỏ qua.
-pub fn is_before_start(name: &str, start_stem: &str) -> bool {
-    !start_stem.is_empty() && compare_logical(splitext(name).0, start_stem).is_lt()
-}
-
 /// Quét các thư mục nguồn, trả danh sách mục theo thứ tự thư mục (mỗi thư mục: thư mục con trước, file sau, đều theo
 /// thứ tự tên của Explorer).
 pub fn scan_pool(scan: &SpaceScan) -> Vec<PoolItem> {
-    let accept = |name: &str, is_dir: bool| {
-        if is_before_start(name, &scan.start_stem) {
-            return false;
-        }
-        let ext = ext_lower(name);
-        // `if/elif` của Python: một điều kiện đúng là đủ.
-        (scan.include_dirs && is_dir)
-            || (scan.include_video && has_ext(VIDEO_EXTS, &ext))
-            || (scan.include_raw && has_ext(RAW_EXTS, &ext))
-            || (scan.include_image && is_image_ext(&ext))
-    };
-    scan_pool_with(&scan.dirs, accept, |_, _, _| {}, &|| false).unwrap_or_default()
-}
-
-/// Như `scan_pool` nhưng nơi gọi quyết định mục nào được lấy, theo dõi tiến độ và được huỷ giữa chừng.
-///
-/// `accept(tên, là_thư_mục)` chọn mục; `on_entry(đã_xét, tổng, tên)` được gọi trước mỗi mục. Trả `None` khi
-/// `cancelled()` báo huỷ (được kiểm tra cả trong lúc đo dung lượng một thư mục lớn).
-pub fn scan_pool_with(
-    dirs: &[PathBuf],
-    mut accept: impl FnMut(&str, bool) -> bool,
-    mut on_entry: impl FnMut(usize, usize, &str),
-    cancelled: &dyn Fn() -> bool,
-) -> Option<Vec<PoolItem>> {
-    // Đọc hết các thư mục nguồn trước để biết tổng số mục (cho thanh tiến độ).
-    let mut listed: Vec<(&PathBuf, Vec<Entry>, Vec<Entry>)> = Vec::new();
-    for path in dirs {
+    let mut pool: Vec<PoolItem> = Vec::new();
+    for path in &scan.dirs {
         let Ok(read_dir) = fs::read_dir(path) else { continue };
         let mut folders: Vec<Entry> = Vec::new();
         let mut files: Vec<Entry> = Vec::new();
@@ -195,31 +162,31 @@ pub fn scan_pool_with(
                 files.push(item);
             }
         }
-        listed.push((path, folders, files));
-    }
-    let entries_total: usize = listed.iter().map(|(_, folders, files)| folders.len() + files.len()).sum();
-    let mut visited = 0usize;
-
-    let mut pool: Vec<PoolItem> = Vec::new();
-    for (path, mut folders, mut files) in listed {
         folders.sort_by(|a, b| compare_logical(&a.name, &b.name));
         files.sort_by(|a, b| compare_logical(&a.name, &b.name));
         let listing: Arc<Vec<String>> = Arc::new(folders.iter().chain(files.iter()).map(|e| e.name.clone()).collect());
 
         let mut used_sidecars: HashSet<String> = HashSet::new();
         for e in folders.iter().chain(files.iter()) {
-            if cancelled() {
-                return None;
+            if used_sidecars.contains(&e.name) {
+                continue;
             }
-            on_entry(visited, entries_total, &e.name);
-            visited += 1;
-            if used_sidecars.contains(&e.name) || !accept(&e.name, e.is_dir) {
+            if !scan.start_stem.is_empty() && compare_logical(splitext(&e.name).0, &scan.start_stem).is_lt() {
+                continue;
+            }
+            let ext = ext_lower(&e.name);
+            // `if/elif` của Python: một điều kiện đúng là đủ.
+            let valid = (scan.include_dirs && e.is_dir)
+                || (scan.include_video && has_ext(VIDEO_EXTS, &ext))
+                || (scan.include_raw && has_ext(RAW_EXTS, &ext))
+                || (scan.include_image && is_image_ext(&ext));
+            if !valid {
                 continue;
             }
 
             let mut group = vec![e.name.clone()];
             let size = if e.is_dir {
-                dir_size(&e.path, cancelled)
+                dir_size(&e.path)
             } else {
                 let Ok(mut size) = pathutil::getsize(&e.path) else { continue };
                 for f in &files {
@@ -247,7 +214,7 @@ pub fn scan_pool_with(
             }
         }
     }
-    (!cancelled()).then_some(pool)
+    pool
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -268,13 +235,13 @@ pub enum SelectError {
 }
 
 /// Chế độ "Lần lượt": lấy từ trên xuống cho tới khi gặp mục đầu tiên không còn vừa thì dừng hẳn.
-fn select_sequential(sizes: &[u64], limit_bytes: u64) -> Selection {
+fn select_sequential(pool: &[PoolItem], limit_bytes: u64) -> Selection {
     let mut picked = Vec::new();
     let mut total = 0u64;
-    for (i, &size) in sizes.iter().enumerate() {
-        if total + size <= limit_bytes {
+    for (i, item) in pool.iter().enumerate() {
+        if total + item.size <= limit_bytes {
             picked.push(i);
-            total += size;
+            total += item.size;
         } else {
             break;
         }
@@ -304,13 +271,13 @@ pub fn check_select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Re
 
 /// Chế độ "Tổ hợp": bài toán cái túi tính theo MiB (làm tròn lên) để vừa đầy hạn mức nhất, rồi nhét thêm các mục còn
 /// lại từ lớn tới nhỏ nếu còn chỗ. Cách phá thế hòa và thứ tự kết quả giữ đúng như Python (xem chú thích từng bước).
-fn select_knapsack(sizes: &[u64], limit_bytes: u64) -> Result<Selection, SelectError> {
+fn select_knapsack(pool: &[PoolItem], limit_bytes: u64) -> Result<Selection, SelectError> {
     let capacity = (limit_bytes / MIB) as usize;
-    let candidates: Vec<(usize, usize)> = sizes
+    let candidates: Vec<(usize, usize)> = pool
         .iter()
         .enumerate()
-        .filter_map(|(i, size)| {
-            let weight = size.div_ceil(MIB) as usize;
+        .filter_map(|(i, it)| {
+            let weight = it.size.div_ceil(MIB) as usize;
             (weight <= capacity).then_some((weight, i))
         })
         .collect();
@@ -345,14 +312,14 @@ fn select_knapsack(sizes: &[u64], limit_bytes: u64) -> Result<Selection, SelectE
         }
     }
     picked.reverse();
-    let mut total: u64 = picked.iter().map(|&i| sizes[i]).sum();
+    let mut total: u64 = picked.iter().map(|&i| pool[i].size).sum();
 
-    let mut remaining: Vec<usize> = (0..sizes.len()).filter(|i| !picked.contains(i)).collect();
-    remaining.sort_by(|&a, &b| sizes[b].cmp(&sizes[a])); // ổn định: bằng nhau thì giữ thứ tự quét
+    let mut remaining: Vec<usize> = (0..pool.len()).filter(|i| !picked.contains(i)).collect();
+    remaining.sort_by(|&a, &b| pool[b].size.cmp(&pool[a].size)); // ổn định: bằng nhau thì giữ thứ tự quét
     for i in remaining {
-        if total + sizes[i] <= limit_bytes {
+        if total + pool[i].size <= limit_bytes {
             picked.push(i);
-            total += sizes[i];
+            total += pool[i].size;
         }
     }
     Ok(Selection { picked, total })
@@ -360,13 +327,7 @@ fn select_knapsack(sizes: &[u64], limit_bytes: u64) -> Result<Selection, SelectE
 
 /// Chọn mục theo chế độ. `limit_bytes` lấy từ `parse_limit`.
 pub fn select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Result<Selection, SelectError> {
-    let sizes: Vec<u64> = pool.iter().map(|item| item.size).collect();
-    select_sizes(&sizes, limit_bytes, sequential)
-}
-
-/// Như `select` nhưng chỉ cần dung lượng từng mục (giao diện tính lại khi đổi hạn mức mà không quét lại).
-pub fn select_sizes(sizes: &[u64], limit_bytes: u64, sequential: bool) -> Result<Selection, SelectError> {
-    if sequential { Ok(select_sequential(sizes, limit_bytes)) } else { select_knapsack(sizes, limit_bytes) }
+    if sequential { Ok(select_sequential(pool, limit_bytes)) } else { select_knapsack(pool, limit_bytes) }
 }
 
 /// "x.xxxx GB" như `f"{size / (1024**3):.4f} GB"`.

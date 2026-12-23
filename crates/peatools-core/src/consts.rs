@@ -23,7 +23,7 @@ pub const SECRET_SALT: &str = "LisaStudio_Secret_2026";
 /// User-Agent cho mọi request POST tới `app-api` (host chặn UA mặc định của Python).
 pub const UA_API: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 
-/// User-Agent ngắn dùng khi GET `app_config.json` và tải ảnh nền banner (đúng như bản Python).
+/// User-Agent ngắn dùng khi GET `app_config.json` (đúng như bản Python).
 pub const UA_SHORT: &str = "Mozilla/5.0";
 
 /// Chu kỳ đồng bộ nền (cấu hình + số dư): 60 giây.
@@ -41,8 +41,6 @@ pub mod timeout {
     pub const LANG: u64 = 3;
     /// `c1_to_xmp.php` và các endpoint NLE. (`lr_xmp_to_c1.php` dùng `DEFAULT`: Python không truyền timeout.)
     pub const CONVERT: u64 = 180;
-    /// Tải ảnh nền banner.
-    pub const BANNER_IMAGE: u64 = 5;
 }
 
 /// Tên file cấu hình cục bộ.

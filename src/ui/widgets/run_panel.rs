@@ -14,7 +14,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_fle
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{JobError, JobKind, JobProgress, JobReport, Lang, Reason};
+use crate::domain::{JobKind, JobProgress, JobReport, Lang};
 use crate::i18n::{self, Strings, fill, format_duration};
 use crate::jobs::JobStatus;
 use crate::ui::layout;
@@ -192,9 +192,7 @@ impl RenderOnce for RunPanel {
                 JobStatus::Idle => None,
                 JobStatus::Running(progress) => Some(running_block(progress, t, on_cancel, cx)),
                 JobStatus::Done(report) => Some(done_block(report, t, on_reset, cx)),
-                JobStatus::Failed(error) => {
-                    Some(failed_block(error_text(error, t), t, on_reset, cx))
-                }
+                JobStatus::Failed(message) => Some(failed_block(message.clone(), t, on_reset, cx)),
                 JobStatus::Cancelled => Some(cancelled_block(t, on_reset, cx)),
             };
             (idle_status, status_area, Vec::new())
@@ -363,12 +361,12 @@ fn compact_status(
             buttons.push(dismiss_button(t, on_reset));
             (view, buttons)
         }
-        JobStatus::Failed(error) => (
+        JobStatus::Failed(message) => (
             compact_result(
                 Tone::Danger,
                 Lucide::CircleX,
                 t.run_failed,
-                Some(error_text(error, t)),
+                Some(message.clone()),
                 cx,
             ),
             vec![dismiss_button(t, on_reset)],
@@ -568,22 +566,6 @@ fn done_headline(kind: &JobKind, t: &'static Strings) -> &'static str {
         JobKind::CleanDelete => t.done_clean_delete,
         JobKind::ScanCapacity => t.done_scan_capacity,
     }
-}
-
-/// Câu báo lỗi: lỗi đã biết theo ngôn ngữ giao diện, lỗi hệ thống giữ nguyên.
-fn error_text(error: &JobError, t: &'static Strings) -> String {
-    let known = match error {
-        JobError::Known(Reason::NeedsServer) => t.err_needs_server,
-        JobError::Known(Reason::FilterListEmpty) => t.err_list_empty,
-        JobError::Known(Reason::FilterListNotText) => t.err_list_not_text,
-        JobError::Known(Reason::SameFolder) => t.err_same_folder,
-        JobError::Known(Reason::NothingToScan) => t.err_nothing_to_scan,
-        JobError::Known(Reason::NotSignedIn) => t.err_not_signed_in,
-        JobError::Known(Reason::UpdateRequired) => t.err_update_required,
-        JobError::Known(Reason::PayFailed) => t.err_pay_failed,
-        other => return other.to_string(),
-    };
-    known.to_owned()
 }
 
 fn failed_block(

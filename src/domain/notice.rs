@@ -7,11 +7,11 @@ use super::Lang;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeLevel {
     Info,
+    /// Server hiện chưa gửi mức độ nên chưa dùng.
     #[allow(dead_code)]
     Success,
-    Warning,
-    /// Chưa có thông báo mock nào dùng mức này; server thật sẽ dùng.
     #[allow(dead_code)]
+    Warning,
     Critical,
 }
 
@@ -46,8 +46,10 @@ pub struct Notice {
     pub id: u64,
     pub level: NoticeLevel,
     pub title: LocalizedText,
+    /// Rỗng thì không hiện dòng nội dung.
     pub body: LocalizedText,
-    /// Địa chỉ mở khi bấm (rỗng nếu không có).
-    pub link: String,
-    pub published_at: SystemTime,
+    /// `None` = server không gửi thời điểm đăng.
+    pub published_at: Option<SystemTime>,
+    /// Liên kết web kèm theo (đã kiểm tra là http/https).
+    pub link: Option<String>,
 }

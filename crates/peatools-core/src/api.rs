@@ -116,15 +116,6 @@ impl ApiClient {
         parse_json(&bytes)
     }
 
-    /// GET nhị phân từ URL tuyệt đối (ảnh nền banner...). Mã khác 2xx là lỗi.
-    pub fn get_bytes(&self, url: &str, timeout: Duration) -> Result<Vec<u8>, ApiError> {
-        let (status, bytes) = self.get(url, UA_SHORT, timeout)?;
-        if !(200..300).contains(&status) {
-            return Err(ApiError::Http(status));
-        }
-        Ok(bytes)
-    }
-
     fn get(&self, url: &str, user_agent: &str, timeout: Duration) -> Result<(u16, Vec<u8>), ApiError> {
         let resp = self
             .agent

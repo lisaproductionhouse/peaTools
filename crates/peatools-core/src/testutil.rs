@@ -31,11 +31,6 @@ impl Reply {
     pub fn json(status: u16, body: &str) -> Reply {
         Reply { status, body: body.as_bytes().to_vec(), content_type: "application/json" }
     }
-
-    /// Phản hồi nhị phân (vd. ảnh banner).
-    pub fn bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> Reply {
-        Reply { status, body, content_type }
-    }
 }
 
 pub struct MockServer {

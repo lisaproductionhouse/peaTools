@@ -1,9 +1,7 @@
-//! Màn hình Dung lượng: chọn file/folder vừa hạn mức dung lượng.
-//! Quét và chọn đều dùng logic thật của `peamark_core::tools::space`.
+//! Màn hình Dung lượng: chọn tổ hợp file/folder gần hạn mức dung lượng nhất.
+//! Thuật toán chọn là logic thật (có test); bước quét ra danh sách + kích thước là mock.
 
 use std::path::PathBuf;
-
-use peamark_core::tools::space;
 
 use super::ALL_RAW_EXTENSIONS;
 
@@ -46,7 +44,7 @@ impl CapacityKind {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CapacityMode {
-    /// Lần lượt từ trên xuống cho tới khi hết chỗ (mặc định).
+    /// Lần lượt từ trên xuống cho tới khi hết chỗ.
     #[default]
     Sequential,
     /// Nhét đầy nhất: tìm tổ hợp gần hạn mức nhất.
@@ -54,7 +52,7 @@ pub enum CapacityMode {
 }
 
 impl CapacityMode {
-    /// Thứ tự hiện trên công tắc.
+    /// Thứ tự hiện trên công tắc chọn thuật toán.
     pub const ALL: [CapacityMode; 2] = [CapacityMode::Sequential, CapacityMode::Combination];
 
     pub fn index(self) -> usize {
@@ -75,61 +73,102 @@ pub struct SizedItem {
 pub struct CapacityPlan {
     pub selected: Vec<usize>,
     pub total: u64,
-    /// `false` nếu có điều kiện "Từ" nhưng không còn mục nào từ đó trở đi (chế độ Lần lượt).
+    /// `false` nếu có điều kiện "Từ" nhưng không tìm thấy mục nào khớp (chế độ Lần lượt).
     pub start_found: bool,
-    /// Quá nhiều mục so với hạn mức để tính tổ hợp.
-    pub too_big: bool,
 }
 
-/// Chọn các mục để dùng nhiều dung lượng nhất mà không vượt `limit` (byte), theo thuật toán của bản cũ.
-/// `from` chỉ dùng ở chế độ Lần lượt: bỏ qua mọi mục đứng trước nó theo thứ tự tên của Explorer.
+/// Chọn các mục để dùng nhiều dung lượng nhất mà không vượt `limit` (byte).
+/// `from` chỉ dùng ở chế độ Lần lượt: bắt đầu từ mục đầu tiên có tên chứa `from`.
 pub fn plan(items: &[SizedItem], mode: CapacityMode, limit: u64, from: &str) -> CapacityPlan {
-    let sequential = mode == CapacityMode::Sequential;
-    let start = if sequential {
-        space::start_stem_of(from)
-    } else {
-        String::new()
-    };
-    let candidates: Vec<usize> = (0..items.len())
-        .filter(|&i| items[i].size > 0 && !space::is_before_start(&items[i].name, &start))
-        .collect();
-    let start_found = start.is_empty() || !candidates.is_empty();
-    let sizes: Vec<u64> = candidates.iter().map(|&i| items[i].size).collect();
+    match mode {
+        CapacityMode::Combination => plan_combination(items, limit),
+        CapacityMode::Sequential => plan_sequential(items, limit, from),
+    }
+}
 
-    match space::select_sizes(&sizes, limit, sequential) {
-        Ok(selection) => {
-            let mut selected: Vec<usize> =
-                selection.picked.iter().map(|&i| candidates[i]).collect();
-            selected.sort_unstable();
-            CapacityPlan {
-                selected,
-                total: selection.total,
-                start_found,
-                too_big: false,
+fn plan_sequential(items: &[SizedItem], limit: u64, from: &str) -> CapacityPlan {
+    let from = from.trim().to_lowercase();
+    let start = if from.is_empty() {
+        Some(0)
+    } else {
+        items
+            .iter()
+            .position(|item| item.name.to_lowercase().contains(&from))
+    };
+    let Some(start) = start else {
+        return CapacityPlan {
+            selected: Vec::new(),
+            total: 0,
+            start_found: false,
+        };
+    };
+
+    let mut selected = Vec::new();
+    let mut total = 0u64;
+    for (index, item) in items.iter().enumerate().skip(start) {
+        if total + item.size > limit {
+            break; // lần lượt: gặp mục không vừa thì dừng
+        }
+        total += item.size;
+        selected.push(index);
+    }
+    CapacityPlan {
+        selected,
+        total,
+        start_found: true,
+    }
+}
+
+/// Quy hoạch động (0/1 knapsack) trên bảng ≤ ~20.000 ô nên chạy nhanh kể cả hàng nghìn mục.
+fn plan_combination(items: &[SizedItem], limit: u64) -> CapacityPlan {
+    const MAX_CELLS: u64 = 20_000;
+    let unit = (limit / MAX_CELLS).max(1); // số byte mỗi ô
+    let cap = usize::try_from(limit / unit).unwrap_or(0);
+
+    // Làm tròn LÊN trọng số để tổng thực tế không bao giờ vượt hạn mức.
+    let weights: Vec<Option<usize>> = items
+        .iter()
+        .map(|item| {
+            let weight = usize::try_from(item.size.div_ceil(unit)).ok()?;
+            (item.size > 0 && weight <= cap).then_some(weight)
+        })
+        .collect();
+
+    let mut reachable = vec![false; cap + 1];
+    let mut first_item = vec![0usize; cap + 1]; // mục đầu tiên chạm tới tổng s
+    reachable[0] = true;
+    for (index, weight) in weights.iter().enumerate() {
+        let Some(weight) = *weight else { continue };
+        for sum in (weight..=cap).rev() {
+            if !reachable[sum] && reachable[sum - weight] {
+                reachable[sum] = true;
+                first_item[sum] = index;
             }
         }
-        Err(space::SelectError::TooBig) => CapacityPlan {
-            start_found,
-            too_big: true,
-            ..CapacityPlan::default()
-        },
     }
-}
 
-/// Hạn mức còn lại: "Giới hạn" trừ "Đã dùng" (GB), đúng công thức và trần 2 TB của bản cũ.
-pub fn parse_limit(limit: &str, used: &str) -> Option<u64> {
-    let limit = limit.trim().replace(',', ".");
-    if limit.is_empty() {
-        return None;
+    let mut sum = (0..=cap).rev().find(|&s| reachable[s]).unwrap_or(0);
+    let mut selected = Vec::new();
+    while sum > 0 {
+        let index = first_item[sum];
+        let Some(weight) = weights[index] else { break };
+        selected.push(index);
+        sum -= weight;
     }
-    space::parse_limit(&limit, &used.trim().replace(',', ".")).ok()
+    selected.sort_unstable();
+
+    let total = selected.iter().map(|&index| items[index].size).sum();
+    CapacityPlan {
+        selected,
+        total,
+        start_found: true,
+    }
 }
 
 /// Đọc hạn mức nhập bằng GB (chấp nhận dấu phẩy thập phân) → byte. `None` nếu không hợp lệ.
 pub fn parse_gb(text: &str) -> Option<u64> {
     let value: f64 = text.trim().replace(',', ".").parse().ok()?;
-    (value.is_finite() && value > 0.0 && value <= space::MAX_LIMIT_GB)
-        .then_some((value * GB as f64) as u64)
+    (value.is_finite() && value > 0.0 && value <= 100_000.0).then_some((value * GB as f64) as u64)
 }
 
 #[cfg(test)]
@@ -148,62 +187,40 @@ mod tests {
             .collect()
     }
 
-    const MB: u64 = 1024 * 1024;
-
-    #[test]
-    fn used_space_is_subtracted_from_the_limit() {
-        assert_eq!(parse_limit("32", ""), Some(32 * GB));
-        assert_eq!(parse_limit("32", "2"), Some(30 * GB));
-        assert_eq!(parse_limit("32", "40"), None);
-        assert_eq!(parse_limit("", "1"), None);
-    }
-
-    #[test]
-    fn sequential_is_first_and_default() {
-        assert_eq!(CapacityMode::default(), CapacityMode::Sequential);
-        assert_eq!(CapacityMode::ALL[0], CapacityMode::Sequential);
-    }
-
     #[test]
     fn combination_fills_better_than_sequential() {
-        let data = items(&[6 * MB, 5 * MB, 4 * MB]);
-        let combo = plan(&data, CapacityMode::Combination, 9 * MB, "");
-        assert_eq!(combo.total, 9 * MB);
+        let data = items(&[6, 5, 4]);
+        let combo = plan(&data, CapacityMode::Combination, 9, "");
+        assert_eq!(combo.total, 9);
         assert_eq!(combo.selected, vec![1, 2]);
 
-        let sequential = plan(&data, CapacityMode::Sequential, 9 * MB, "");
-        assert_eq!(sequential.total, 6 * MB);
+        let sequential = plan(&data, CapacityMode::Sequential, 9, "");
+        assert_eq!(sequential.total, 6);
         assert_eq!(sequential.selected, vec![0]);
     }
 
     #[test]
     fn combination_reaches_exact_total_when_possible() {
-        let data = items(&[7 * MB, 3 * MB, 5 * MB, 2 * MB, 8 * MB]);
-        let combo = plan(&data, CapacityMode::Combination, 15 * MB, "");
-        assert_eq!(combo.total, 15 * MB);
+        let combo = plan(&items(&[7, 3, 5, 2, 8]), CapacityMode::Combination, 15, "");
+        assert_eq!(combo.total, 15);
     }
 
     #[test]
     fn oversize_and_empty_items_are_ignored() {
-        let data = items(&[100 * MB, 0, 4 * MB]);
-        let combo = plan(&data, CapacityMode::Combination, 10 * MB, "");
+        let combo = plan(&items(&[100, 0, 4]), CapacityMode::Combination, 10, "");
         assert_eq!(combo.selected, vec![2]);
         assert_eq!(
-            plan(&[], CapacityMode::Combination, 10 * MB, "").selected,
+            plan(&[], CapacityMode::Combination, 10, "").selected,
             Vec::<usize>::new()
         );
     }
 
     #[test]
-    fn sequential_skips_items_before_the_start_name() {
+    fn sequential_can_start_from_a_named_item() {
         let data = items(&[4, 4, 4, 4]);
         let from_two = plan(&data, CapacityMode::Sequential, 8, "ITEM2");
         assert_eq!(from_two.selected, vec![2, 3]);
         assert!(from_two.start_found);
-
-        // Không cần khớp đúng tên: bắt đầu từ mục đầu tiên đứng sau theo thứ tự tên.
-        let between = plan(&data, CapacityMode::Sequential, 8, "item1b");
-        assert_eq!(between.selected, vec![2, 3]);
 
         let missing = plan(&data, CapacityMode::Sequential, 8, "nope");
         assert!(!missing.start_found);

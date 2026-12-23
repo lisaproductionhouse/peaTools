@@ -62,14 +62,14 @@ impl AppShell {
 fn nav_cost_hint(cost: Cost, cx: &App) -> AnyElement {
     match cost {
         Cost::Free => div().into_any_element(),
-        Cost::PerUse(amount) => h_flex()
+        Cost::PerUse(amount) | Cost::PerUseGold(amount) => h_flex()
             .gap_0p5()
             .items_center()
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(cx.theme().warning)
             .child(Icon::new(Lucide::Zap).xsmall())
-            .child(amount.to_string())
+            .child(i18n::format_cost(amount))
             .into_any_element(),
     }
 }

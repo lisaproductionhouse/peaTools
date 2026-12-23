@@ -11,7 +11,7 @@ use super::{
     JunkItem, JunkKind, ListMode, LogEntry, NleFormat, Param, PresetMode, SizedItem, TransferMode,
 };
 
-// Ba yêu cầu cần máy chủ (NLE, Preset, C1 → XMP) chưa được bộ xử lý đọc tới.
+// Mock chưa đọc hết các trường của các yêu cầu bên dưới; bộ xử lý thật sẽ dùng chúng.
 
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
@@ -43,6 +43,7 @@ pub struct MixRequest {
 }
 
 /// Liệt kê tên file hoặc vẽ cây thư mục (màn hình List).
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ListRequest {
     pub project_dir: PathBuf,
@@ -53,6 +54,7 @@ pub struct ListRequest {
 }
 
 /// Lọc & sao chép / di chuyển file (màn hình Files).
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct TransferRequest {
     pub source_dir: PathBuf,
@@ -68,6 +70,7 @@ pub struct TransferRequest {
 }
 
 /// Quét file rác (màn hình Dọn dẹp).
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ScanJunkRequest {
     pub project_dir: PathBuf,
@@ -75,6 +78,7 @@ pub struct ScanJunkRequest {
 }
 
 /// Dời / xóa các file rác đã chọn.
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct CleanRequest {
     pub project_dir: PathBuf,
@@ -84,25 +88,20 @@ pub struct CleanRequest {
 }
 
 /// Quét danh sách mục + dung lượng (màn hình Dung lượng).
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct CapacityScanRequest {
     pub sources: Vec<PathBuf>,
     pub kind: CapacityKind,
     /// Rỗng = dùng đuôi mặc định của loại đã chọn.
     pub extensions: Vec<String>,
-    /// Lựa chọn lúc bấm QUÉT, chỉ dùng để ghi log sử dụng.
-    pub limit_text: String,
-    pub limit_bytes: Option<u64>,
-    pub sequential: bool,
-    pub start: String,
 }
 
 #[derive(Clone, Debug)]
 pub enum JobRequest {
-    // Hai yêu cầu này được đọc khi nối máy chủ (đợt sau).
-    NleConvert(#[allow(dead_code)] NleRequest),
+    NleConvert(NleRequest),
     Preset(PresetRequest),
-    C1XmpMix(#[allow(dead_code)] MixRequest),
+    C1XmpMix(MixRequest),
     ListFiles(ListRequest),
     Transfer(TransferRequest),
     ScanJunk(ScanJunkRequest),
@@ -190,24 +189,9 @@ pub struct JobReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobError {
     Cancelled,
+    /// Processor thật dùng khi xử lý lỗi (mock không bao giờ lỗi).
+    #[allow(dead_code)]
     Failed(String),
-    /// Lỗi có câu chữ riêng theo ngôn ngữ giao diện.
-    Known(Reason),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    /// Chức năng cần máy chủ, chưa nối.
-    NeedsServer,
-    FilterListEmpty,
-    FilterListNotText,
-    SameFolder,
-    /// Thư mục nguồn không có file nào thuộc các đuôi đã chọn.
-    NothingToScan,
-    NotSignedIn,
-    UpdateRequired,
-    /// Máy chủ không cho trừ phí mà không nói lý do.
-    PayFailed,
 }
 
 impl fmt::Display for JobError {
@@ -215,7 +199,6 @@ impl fmt::Display for JobError {
         match self {
             JobError::Cancelled => f.write_str("cancelled"),
             JobError::Failed(message) => f.write_str(message),
-            JobError::Known(reason) => write!(f, "{reason:?}"),
         }
     }
 }

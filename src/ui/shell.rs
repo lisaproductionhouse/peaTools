@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, WindowExt, v_flex};
 use gpui_kit::*;
@@ -13,7 +14,6 @@ use crate::state::{AppState, StateEvent};
 
 use super::actions;
 use super::notices::NoticePanel;
-use super::signed_out::{LoginView, update_screen};
 use super::views::{
     C1XmpMixView, CapacityView, CleanupView, FilesView, ListView, NleConvertView, PresetView,
     SettingsView,
@@ -24,6 +24,10 @@ pub struct AppShell {
     pub(super) current: Screen,
     pub(super) sidebar_collapsed: bool,
     pub(super) notices_open: bool,
+    // Form đăng nhập (hiện khi chưa đăng nhập).
+    pub(super) login_email: Entity<InputState>,
+    pub(super) login_password: Entity<InputState>,
+    pub(super) login_remember: bool,
     // Các màn hình chức năng — mỗi màn hình tự giữ state của nó.
     pub(super) nle_view: Entity<NleConvertView>,
     pub(super) preset_view: Entity<PresetView>,
@@ -35,7 +39,6 @@ pub struct AppShell {
     pub(super) settings_view: Entity<SettingsView>,
     /// Nội dung bảng thông báo (hiện trong popover của chuông).
     pub(super) notice_panel: Entity<NoticePanel>,
-    login_view: Entity<LoginView>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -49,8 +52,8 @@ impl AppShell {
         // Vẽ lại khi dữ liệu đổi.
         let observe_state = cx.observe(&state, |_, _, cx| cx.notify());
 
-        // Hiện toast khi đồng bộ xong / thất bại.
-        let toast_on_sync = cx.subscribe_in(
+        // Toast / hộp thoại theo sự kiện của AppState.
+        let on_state_event = cx.subscribe_in(
             &state,
             window,
             |_this, state, event: &StateEvent, window, cx| {
@@ -58,10 +61,55 @@ impl AppShell {
                 let note = match event {
                     StateEvent::Synced => Notification::success(t.toast_synced),
                     StateEvent::SyncFailed => Notification::error(t.toast_sync_failed),
+                    StateEvent::SessionExpired => Notification::warning(t.toast_session_expired),
+                    StateEvent::AutostartFailed(message) => {
+                        Notification::error(format!("{}: {message}", t.toast_autostart_failed))
+                    }
+                    StateEvent::UpdateRequired { url } => {
+                        actions::show_update_dialog(url.clone(), t, window, cx);
+                        return;
+                    }
                 };
                 window.push_notification(note, cx);
             },
         );
+
+        let saved_email = state.read(cx).saved_email().to_string();
+        let t = i18n::strings(state.read(cx).lang());
+        let login_email = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t.login_email_placeholder)
+                .default_value(saved_email.clone())
+        });
+        let login_password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t.login_password_placeholder)
+                .masked(true)
+        });
+        // Enter trong ô email / mật khẩu = bấm Đăng nhập.
+        let submit_on_enter = [&login_email, &login_password].map(|input| {
+            cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.submit_login(cx);
+                }
+            })
+        });
+        // Đã đăng nhập thì không giữ mật khẩu lại trong ô nhập; đổi ngôn ngữ thì đổi chữ gợi ý.
+        let sync_login_form = cx.observe_in(&state, window, |this, state, window, cx| {
+            let t = i18n::strings(state.read(cx).lang());
+            let signed_in = state.read(cx).session().is_signed_in();
+            this.login_email.update(cx, |input, cx| {
+                input.set_placeholder(t.login_email_placeholder, window, cx)
+            });
+            this.login_password.update(cx, |input, cx| {
+                input.set_placeholder(t.login_password_placeholder, window, cx);
+                if signed_in && !input.value().is_empty() {
+                    input.set_value("", window, cx);
+                }
+            });
+        });
+        // Mặc định ghi nhớ như lần trước (đã có email nhớ thì tick sẵn).
+        let login_remember = !saved_email.is_empty();
 
         let nle_view =
             cx.new(|cx| NleConvertView::new(state.clone(), processor.clone(), window, cx));
@@ -73,13 +121,15 @@ impl AppShell {
         let capacity_view = cx.new(|cx| CapacityView::new(state.clone(), processor, window, cx));
         let settings_view = cx.new(|cx| SettingsView::new(state.clone(), cx));
         let notice_panel = cx.new(|cx| NoticePanel::new(state.clone(), cx));
-        let login_view = cx.new(|cx| LoginView::new(state.clone(), window, cx));
 
         Self {
             state,
             current: Screen::default(),
             sidebar_collapsed: false,
             notices_open: false,
+            login_email,
+            login_password,
+            login_remember,
             nle_view,
             preset_view,
             mix_view,
@@ -89,8 +139,11 @@ impl AppShell {
             capacity_view,
             settings_view,
             notice_panel,
-            login_view,
-            _subscriptions: vec![observe_state, toast_on_sync],
+            _subscriptions: {
+                let mut subscriptions = vec![observe_state, on_state_event, sync_login_form];
+                subscriptions.extend(submit_on_enter);
+                subscriptions
+            },
         }
     }
 
@@ -131,6 +184,15 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Gửi email / mật khẩu đang nhập.
+    pub(super) fn submit_login(&mut self, cx: &mut Context<Self>) {
+        let email = self.login_email.read(cx).value().to_string();
+        let password = self.login_password.read(cx).value().to_string();
+        let remember = self.login_remember;
+        self.state
+            .update(cx, |state, cx| state.login(email, password, remember, cx));
+    }
+
     /// Hộp thoại xác nhận trước khi đăng xuất.
     pub(super) fn confirm_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         actions::confirm_sign_out(&self.state, window, cx);
@@ -139,19 +201,12 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.state.read(cx);
-        let (lang, signed_in, update_url) = (
-            state.lang(),
-            state.session().is_signed_in(),
-            state.update_url().map(str::to_owned),
-        );
+        let signed_in = self.state.read(cx).session().is_signed_in();
 
-        let body = if let Some(url) = update_url {
-            update_screen(url, i18n::strings(lang), cx)
-        } else if signed_in {
+        let body = if signed_in {
             self.render_workspace(cx)
         } else {
-            self.login_view.clone().into_any_element()
+            self.render_signed_out(cx)
         };
 
         v_flex()

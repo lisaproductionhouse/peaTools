@@ -1,34 +1,30 @@
 [workspace]
-members = [".", "crates/peamark-core"]
+members = ["crates/peatools-core"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+publish = false
 
 [package]
 name = "peatools"
-version = "0.0.1"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
 rust-version = "1.100"
 description = "PeaTools - bộ công cụ desktop viết bằng Rust + GPUI"
-publish = false
 
 [dependencies]
 gpui-kit = "0.12"
-peamark-core = { path = "crates/peamark-core" }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Logic xử lý thật (server, phiên đăng nhập, các công cụ) — không phụ thuộc giao diện.
+peatools-core = { path = "crates/peatools-core" }
+# Kênh báo "dữ liệu vừa đổi" từ luồng nền về giao diện.
+futures = "0.3"
 serde_json = "1"
-
-[target.'cfg(windows)'.dependencies]
-# Mở Explorer và chọn sẵn file (màn Dung lượng).
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_System_Com",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_Shell_Common",
-    "Win32_UI_WindowsAndMessaging",
-] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
-peamark-core = { path = "crates/peamark-core", features = ["testutil"] }
+peatools-core = { path = "crates/peatools-core", features = ["testutil"] }
 tempfile = "3"
 
 # GPUI chạy mượt hơn hẳn khi bật tối ưu nhẹ ngay cả ở chế độ debug.

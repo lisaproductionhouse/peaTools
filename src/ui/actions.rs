@@ -6,7 +6,7 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 
 use crate::domain::{Appearance, Lang};
-use crate::i18n;
+use crate::i18n::{self, Strings};
 use crate::state::AppState;
 
 use super::theme;
@@ -42,6 +42,23 @@ pub fn confirm_sign_out(state: &Entity<AppState>, window: &mut Window, cx: &mut 
             .cancel_text(t.cancel)
             .on_ok(move |_, _window, cx| {
                 state.update(cx, |state, cx| state.sign_out(cx));
+                true
+            })
+    });
+}
+
+/// Server báo có bản mới: các chức năng bị khoá, mời tải về.
+pub fn show_update_dialog(url: String, t: &'static Strings, window: &mut Window, cx: &mut App) {
+    window.open_alert_dialog(cx, move |alert, _window, _cx| {
+        let url = url.clone();
+        alert
+            .title(t.update_title)
+            .description(t.update_body)
+            .confirm()
+            .ok_text(t.update_download)
+            .cancel_text(t.update_later)
+            .on_ok(move |_, _window, cx| {
+                cx.open_url(&url);
                 true
             })
     });

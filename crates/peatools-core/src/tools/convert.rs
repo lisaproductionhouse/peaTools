@@ -105,24 +105,6 @@ pub enum PresetMode {
 impl PresetMode {
     pub const ALL: [PresetMode; 3] = [PresetMode::LrToC1, PresetMode::C1ToC1, PresetMode::LrToLr];
 
-    /// Khoá i18n của nút chọn chế độ.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            PresetMode::LrToC1 => "mode_preset_lrc1",
-            PresetMode::C1ToC1 => "mode_preset_c1c1",
-            PresetMode::LrToLr => "mode_preset_lrlr",
-        }
-    }
-
-    /// Khoá i18n của dòng mô tả dưới thanh chọn chế độ.
-    pub fn hint_key(self) -> &'static str {
-        match self {
-            PresetMode::LrToC1 => "lbl_preset_lrc1",
-            PresetMode::C1ToC1 => "lbl_preset_c1c1",
-            PresetMode::LrToLr => "lbl_preset_lrlr",
-        }
-    }
-
     /// Khoá giá trong bảng giá của server. Mỗi chế độ giữ đúng khoá giá của công cụ cũ mà nó thuộc về: LR → C1 là
     /// `lr_c1` (server trừ phí từng file); hai chế độ sửa tại chỗ từng nằm ở tab C1 → XMP nên vẫn là `c1_xmp` (trừ một lần
     /// cho cả lô).
@@ -215,19 +197,7 @@ pub enum OffsetField {
     Saturation,
 }
 
-impl OffsetField {
-    /// Khoá i18n của nhãn ô (cùng nhãn với ô tick tương ứng).
-    pub fn label_key(self) -> &'static str {
-        match self {
-            OffsetField::Exposure => "chk_c1x_exposure",
-            OffsetField::Brightness => "chk_c1x_brightness",
-            OffsetField::Temp => "chk_c1x_wb",
-            OffsetField::Tint => "lbl_c1x_tint",
-            OffsetField::Shadows => "chk_c1x_shadows",
-            OffsetField::Saturation => "chk_c1x_saturation",
-        }
-    }
-}
+impl OffsetField {}
 
 /// Ô bù trừ có chữ không đổi được sang số.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1404,18 +1374,6 @@ mod tests {
         // Hai chế độ có thông số đều là chế độ sửa tại chỗ: không cần file mẫu, ô Rotation bị khoá.
         for mode in PresetMode::ALL.into_iter().filter_map(PresetMode::batch_mode) {
             assert!(mode.in_place() && !mode.needs_template() && mode.rotation_locked(), "{mode:?}");
-        }
-    }
-
-    #[test]
-    fn every_preset_mode_has_its_texts() {
-        use crate::i18n::{Lang, tr};
-        for mode in PresetMode::ALL {
-            for key in [mode.label_key(), mode.hint_key()] {
-                for lang in Lang::ALL {
-                    assert_ne!(tr(lang, key), key, "thiếu khoá {key} ({lang:?})");
-                }
-            }
         }
     }
 

@@ -120,9 +120,11 @@ fn notice_row(
         NoticeLevel::Critical => (theme.danger, Lucide::CircleX),
     };
     let id = notice.id;
-    let age = SystemTime::now()
-        .duration_since(notice.published_at)
-        .unwrap_or_default();
+    let age = notice
+        .published_at
+        .map(|at| SystemTime::now().duration_since(at).unwrap_or_default());
+    let body = notice.body.get(lang);
+    let link = notice.link.clone();
 
     h_flex()
         .w_full()
@@ -147,34 +149,44 @@ fn notice_row(
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child({
-                            let link = notice.link.clone();
+                        .child(
                             div()
-                                .id(("notice-link", id as usize))
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(notice.title.get(lang).to_string())
-                                .when(!link.is_empty(), |this| {
-                                    this.cursor_pointer()
-                                        .on_click(move |_, _, cx| cx.open_url(&link))
-                                })
-                        })
+                                .child(notice.title.get(lang).to_string()),
+                        )
                         .when(is_new, |this| {
                             this.child(Tag::primary().small().child(t.notices_new))
                         }),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(notice.body.get(lang).to_string()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(i18n::time_ago(lang, age)),
-                ),
+                .when(!body.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(body.to_string()),
+                    )
+                })
+                .when_some(age, |this, age| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(i18n::time_ago(lang, age)),
+                    )
+                })
+                .when_some(link, |this, url| {
+                    this.child(
+                        h_flex().child(
+                            Button::new(("notice-link", id as usize))
+                                .link()
+                                .xsmall()
+                                .icon(Lucide::ExternalLink)
+                                .label(t.notices_open_link)
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        ),
+                    )
+                }),
         )
         .child(
             Button::new(("notice-dismiss", id as usize))

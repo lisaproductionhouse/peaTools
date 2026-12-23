@@ -1,5 +1,5 @@
-//! Màn hình Dung lượng — chọn file/folder vừa hạn mức để copy sang USB/Drive.
-//! Quét (`Processor`) và chọn (`domain::capacity`) đều dùng logic thật của bản cũ.
+//! Màn hình Dung lượng — tìm tổ hợp file/folder gần hạn mức nhất để copy sang USB/Drive.
+//! Bước quét ra danh sách + dung lượng là mock; thuật toán chọn (`domain::capacity`) là logic thật.
 //!
 //! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thư mục nguồn (ô thả + danh sách ≤ 2
 //! dòng hiện sẵn), loại quét + đuôi file một hàng, thuật toán + giới hạn hai hàng; bảng kết quả
@@ -22,7 +22,7 @@ use gpui_kit::*;
 
 use crate::domain::{
     CapacityKind, CapacityMode, CapacityPlan, CapacityScanRequest, JobPayload, JobReport,
-    JobRequest, SizedItem, parse_extensions, parse_gb, parse_limit, plan_capacity,
+    JobRequest, SizedItem, parse_extensions, parse_gb, plan_capacity,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
@@ -47,11 +47,9 @@ const SOURCE_ROW_STEP: f32 = 35.;
 /// Chiều cao vùng cuộn của bảng kết quả khi chỉ có một dòng thư mục nguồn (px).
 const RESULTS_BASE_HEIGHT: f32 = 128.;
 
-/// (chế độ, hạn mức byte, điều kiện "Từ", phiên bản danh sách quét)
-type PlanKey = (CapacityMode, u64, String, u64);
-
 struct CachedPlan {
-    key: PlanKey,
+    /// (chế độ, hạn mức byte, điều kiện "Từ", phiên bản danh sách quét)
+    key: (CapacityMode, u64, String, u64),
     plan: CapacityPlan,
 }
 
@@ -65,13 +63,10 @@ pub struct CapacityView {
     mode: CapacityMode,
     from: Entity<InputState>,
     limit: Entity<InputState>,
-    used: Entity<InputState>,
     /// Danh sách mục đã quét (`JobPayload::Items`).
     items: Option<Arc<JobPayload>>,
     items_version: u64,
     cached_plan: Option<CachedPlan>,
-    /// Đầu vào đang được tính ở luồng nền.
-    pending_plan: Option<PlanKey>,
     consumed: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -96,21 +91,12 @@ impl CapacityView {
                 })
                 .min(0.5)
         });
-        let used = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("0")
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: Some(2),
-                })
-        });
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&types, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&from, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&limit, |_, _, _: &InputEvent, cx| cx.notify()),
-            cx.subscribe(&used, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.observe(&job, |this, job, cx| {
                 let finished = match job.read(cx).status() {
                     JobStatus::Done(report) if !this.consumed => Some(report.clone()),
@@ -134,11 +120,9 @@ impl CapacityView {
             mode: CapacityMode::default(),
             from,
             limit,
-            used,
             items: None,
             items_version: 0,
             cached_plan: None,
-            pending_plan: None,
             consumed: true,
             _subscriptions: subscriptions,
         }
@@ -153,49 +137,21 @@ impl CapacityView {
         }
     }
 
-    /// Kết quả chọn cho hạn mức / chế độ / điều kiện "Từ" hiện tại. Tổ hợp với hạn mức lớn có thể
-    /// mất cả giây nên tính ở luồng nền; trong lúc tính vẫn giữ kết quả trước của cùng lần quét.
-    fn plan(
-        &mut self,
-        limit: Option<u64>,
-        from: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<CapacityPlan> {
+    /// Kết quả chọn cho hạn mức / chế độ / điều kiện "Từ" hiện tại; tính lại khi đầu vào đổi.
+    fn plan(&mut self, limit: Option<u64>, from: &str) -> Option<CapacityPlan> {
         let limit = limit?;
-        let items = self.items.clone()?;
+        self.items.as_ref()?;
 
-        let key: PlanKey = (self.mode, limit, from.to_owned(), self.items_version);
-        let fresh = self
+        let key = (self.mode, limit, from.to_owned(), self.items_version);
+        if self
             .cached_plan
             .as_ref()
-            .is_some_and(|cached| cached.key == key);
-        if !fresh && self.pending_plan.as_ref() != Some(&key) {
-            self.pending_plan = Some(key.clone());
-            cx.spawn(async move |this, cx| {
-                let (key, plan) = cx
-                    .background_spawn(async move {
-                        let plan = match &*items {
-                            JobPayload::Items(items) => plan_capacity(items, key.0, key.1, &key.2),
-                            _ => CapacityPlan::default(),
-                        };
-                        (key, plan)
-                    })
-                    .await;
-                this.update(cx, |this, cx| {
-                    if this.pending_plan.as_ref() == Some(&key) {
-                        this.pending_plan = None;
-                        this.cached_plan = Some(CachedPlan { key, plan });
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
+            .is_none_or(|cached| cached.key != key)
+        {
+            let plan = plan_capacity(self.items(), self.mode, limit, from);
+            self.cached_plan = Some(CachedPlan { key, plan });
         }
-        self.cached_plan
-            .as_ref()
-            .filter(|cached| cached.key.3 == self.items_version)
-            .map(|cached| cached.plan.clone())
+        self.cached_plan.as_ref().map(|cached| cached.plan.clone())
     }
 
     fn finish(&mut self, report: &JobReport) {
@@ -245,7 +201,6 @@ impl CapacityView {
     fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.items = None;
         self.cached_plan = None;
-        self.pending_plan = None;
         self.job.update(cx, |job, cx| job.reset(cx));
         cx.notify();
     }
@@ -277,27 +232,15 @@ impl CapacityView {
             sources: self.sources.clone(),
             kind: self.kind,
             extensions,
-            limit_text: self.limit.read(cx).value().to_string(),
-            limit_bytes: self.effective_limit(cx),
-            sequential: self.mode == CapacityMode::Sequential,
-            start: match self.mode {
-                CapacityMode::Sequential => self.from.read(cx).value().trim().to_owned(),
-                CapacityMode::Combination => String::new(),
-            },
         });
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
-    /// Hạn mức sau khi trừ phần đã dùng.
-    fn effective_limit(&self, cx: &App) -> Option<u64> {
-        parse_limit(&self.limit.read(cx).value(), &self.used.read(cx).value())
-    }
-
     /// Nhờ Explorer chọn sẵn các mục trong tổ hợp để kéo-thả / copy sang USB.
     fn select_in_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let limit = self.effective_limit(cx);
+        let limit = parse_gb(&self.limit.read(cx).value());
         let from = self.from.read(cx).value().to_string();
-        let Some(plan) = self.plan(limit, &from, cx) else {
+        let Some(plan) = self.plan(limit, &from) else {
             return;
         };
 
@@ -312,33 +255,9 @@ impl CapacityView {
         }
 
         let t = i18n::strings(self.state.read(cx).lang());
-        let processor = self.processor.clone();
-        let count = paths.len();
-        // Như bản cũ: thu nhỏ cửa sổ để thấy ngay Explorer.
-        window.minimize_window();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { processor.reveal_in_explorer(&paths) })
-                .await;
-            this.update_in(cx, |_, window, cx| {
-                let notification = match result {
-                    Ok(()) => Notification::success(fill(
-                        t.cap_explorer_done,
-                        &[("n", count.to_string())],
-                    )),
-                    Err(error) => {
-                        window.activate_window();
-                        Notification::error(fill(
-                            t.cap_explorer_failed,
-                            &[("e", error.to_string())],
-                        ))
-                    }
-                };
-                window.push_notification(notification, cx);
-            })
-            .ok();
-        })
-        .detach();
+        let _ = self.processor.reveal_in_explorer(&paths);
+        let message = fill(t.cap_explorer_done, &[("n", paths.len().to_string())]);
+        window.push_notification(Notification::success(message), cx);
     }
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
@@ -563,31 +482,9 @@ impl CapacityView {
                     .child(t.cap_limit_invalid)
             }));
 
-        let used_field = h_flex()
-            .flex_none()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(t.cap_used),
-            )
-            .child(
-                div()
-                    .w(px(80.))
-                    .child(Input::new(&self.used).disabled(running)),
-            );
-        let first_row = h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(div().flex_1().min_w_0().child(mode_detail))
-            .child(used_field);
-
         Card::with_lead(mode_switch)
             .icon(Lucide::SlidersHorizontal)
-            .inline(first_row)
+            .inline(mode_detail)
             .child(limit_row)
             .into_any_element()
     }
@@ -621,14 +518,6 @@ impl CapacityView {
             return Some(note(
                 Lucide::TriangleAlert,
                 fill(t.cap_start_missing, &[("name", from)]),
-                Tone::Warning,
-                cx,
-            ));
-        }
-        if plan.too_big {
-            return Some(note(
-                Lucide::TriangleAlert,
-                t.cap_too_big,
                 Tone::Warning,
                 cx,
             ));
@@ -770,9 +659,9 @@ impl Render for CapacityView {
             (job.is_running(), job.status().clone())
         };
 
-        let limit = self.effective_limit(cx);
+        let limit = parse_gb(&self.limit.read(cx).value());
         let from = self.from.read(cx).value().to_string();
-        let plan = self.plan(limit, &from, cx);
+        let plan = self.plan(limit, &from);
         let has_selection = plan.as_ref().is_some_and(|plan| !plan.selected.is_empty());
 
         let panel = RunPanel::new(t.cap_scan, lang, status)

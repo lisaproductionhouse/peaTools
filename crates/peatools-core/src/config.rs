@@ -15,7 +15,7 @@ use std::{
 
 use serde_json::{Map, Value, ser::PrettyFormatter};
 
-use crate::{codec, consts::CONFIG_FILE_NAME, i18n::Lang};
+use crate::{codec, consts::CONFIG_FILE_NAME, lang::Lang};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {

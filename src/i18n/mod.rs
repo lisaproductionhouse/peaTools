@@ -10,7 +10,7 @@ mod zh;
 
 use crate::domain::{Lang, Screen};
 
-pub use format::{fill, format_amount, format_duration, format_size, time_ago};
+pub use format::{fill, format_amount, format_cost, format_duration, format_size, time_ago};
 
 pub const APP_NAME: &str = "PeaTools";
 
@@ -59,19 +59,30 @@ pub struct Strings {
     pub signed_out_title: &'static str,
     pub signed_out_body: &'static str,
     pub signed_out_cta: &'static str,
-    pub login_email: &'static str,
-    pub login_password: &'static str,
+
+    // Đăng nhập, cập nhật, lỗi chung
+    pub login_email_placeholder: &'static str,
+    pub login_password_placeholder: &'static str,
     pub login_remember: &'static str,
     pub login_register: &'static str,
+    pub login_retry: &'static str,
+    pub login_auto: &'static str,
     pub login_missing: &'static str,
-    pub login_failed: &'static str,
-    pub login_connection: &'static str,
+    pub login_rejected: &'static str,
+    pub err_network: &'static str,
+    pub err_login_required: &'static str,
+    pub err_update_required: &'static str,
+    pub err_payment_failed: &'static str,
+    pub err_unknown: &'static str,
+    pub err_read_folder: &'static str,
+    pub err_already_running: &'static str,
     pub update_title: &'static str,
     pub update_body: &'static str,
-    pub update_cta: &'static str,
-    pub err_not_signed_in: &'static str,
-    pub err_update_required: &'static str,
-    pub err_pay_failed: &'static str,
+    pub update_download: &'static str,
+    pub update_later: &'static str,
+    pub toast_session_expired: &'static str,
+    pub toast_autostart_failed: &'static str,
+    pub notices_open_link: &'static str,
     // — Chi phí —
     pub cost_free: &'static str,
     pub cost_unit: &'static str,
@@ -91,11 +102,6 @@ pub struct Strings {
     pub run_open_folder: &'static str,
     pub run_failed: &'static str,
     pub run_cancelled: &'static str,
-    pub err_needs_server: &'static str,
-    pub err_list_empty: &'static str,
-    pub err_list_not_text: &'static str,
-    pub err_same_folder: &'static str,
-    pub err_nothing_to_scan: &'static str,
     pub done_nle: &'static str,
     pub done_preset_convert: &'static str,
     pub done_preset_adjust: &'static str,
@@ -217,7 +223,6 @@ pub struct Strings {
     pub log_renamed: &'static str,
     pub log_skipped: &'static str,
     pub log_failed: &'static str,
-    pub log_missing: &'static str,
     // — Dọn dẹp —
     pub clean_card_kind: &'static str,
     pub clean_kind_sidecar: &'static str,
@@ -252,14 +257,11 @@ pub struct Strings {
     pub cap_mode_combo_desc: &'static str,
     pub cap_mode_seq: &'static str,
     pub cap_from: &'static str,
-    pub cap_used: &'static str,
     pub cap_limit: &'static str,
     pub cap_limit_invalid: &'static str,
     pub cap_scan: &'static str,
     pub cap_explorer: &'static str,
     pub cap_explorer_done: &'static str,
-    pub cap_explorer_failed: &'static str,
-    pub cap_too_big: &'static str,
     pub cap_results_none: &'static str,
     pub cap_summary: &'static str,
     pub cap_selected_count: &'static str,

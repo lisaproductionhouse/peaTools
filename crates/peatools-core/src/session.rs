@@ -9,13 +9,13 @@
 
 use std::{collections::BTreeMap, path::PathBuf};
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use serde_json::Value;
 
 use crate::{
     config::{LocalConfig, Theme},
     consts::{APP_VERSION, DEFAULT_COSTS, WEB_LINK},
-    i18n::Lang,
+    lang::Lang,
     models::{Notification, parse_notifications},
     pycompat, version,
 };
@@ -100,18 +100,6 @@ pub fn format_cost_number(c: f64) -> String {
     if c.fract() == 0.0 && c.abs() < 1e15 { format!("{}", c as i64) } else { format!("{c}") }
 }
 
-/// Nhãn giá của bản Python (`_apply_language_to_ui`, bước 2), không kèm biểu tượng ⚡ (giao diện mới tự vẽ biểu tượng):
-/// VI "5 Gold/Xu", EN "Cost: 5 Gold/Coin", CN "费用: 5".
-pub fn cost_label(lang: Lang, cost: f64, mode: &str) -> String {
-    let n = format_cost_number(cost);
-    let mixed = mode == "mixed";
-    match lang {
-        Lang::Vi => format!("{n} {}", if mixed { "Gold/Xu" } else { "Gold" }),
-        Lang::En => format!("Cost: {n} {}", if mixed { "Gold/Coin" } else { "Gold" }),
-        Lang::Cn => format!("费用: {n}"),
-    }
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Tài khoản
 // ---------------------------------------------------------------------------------------------------------------
@@ -187,6 +175,12 @@ fn parse_iso_datetime(s: &str) -> Option<NaiveDateTime> {
 fn floor_days(expiry: NaiveDateTime, now: NaiveDateTime) -> i64 {
     let micros = (expiry - now).num_microseconds().unwrap_or(i64::MAX);
     micros.div_euclid(86_400_000_000)
+}
+
+/// Ngày (năm, tháng, ngày) trong chuỗi hạn dùng Xu do server gửi; `None` nếu không đọc được.
+pub fn expiry_date(raw: &str) -> Option<(u16, u8, u8)> {
+    let date = parse_iso_datetime(raw)?.date();
+    Some((u16::try_from(date.year()).ok()?, date.month() as u8, date.day() as u8))
 }
 
 pub fn coin_view(coin: i64, expiry: Option<&str>, now: NaiveDateTime) -> CoinView {
@@ -600,12 +594,10 @@ mod tests {
     }
 
     #[test]
-    fn cost_labels_match_python_format() {
-        assert_eq!(cost_label(Lang::Vi, 5.0, "mixed"), "5 Gold/Xu");
-        assert_eq!(cost_label(Lang::Vi, 1.5, "gold"), "1.5 Gold");
-        assert_eq!(cost_label(Lang::En, 5.0, "mixed"), "Cost: 5 Gold/Coin");
-        assert_eq!(cost_label(Lang::En, 2.0, "gold"), "Cost: 2 Gold");
-        assert_eq!(cost_label(Lang::Cn, 5.0, "mixed"), "费用: 5");
+    fn cost_numbers_match_python_format() {
+        assert_eq!(format_cost_number(5.0), "5");
+        assert_eq!(format_cost_number(1.5), "1.5");
+        assert_eq!(format_cost_number(0.0), "0");
     }
 
     // ---- phiên bản và cấu hình ----

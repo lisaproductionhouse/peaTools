@@ -10,13 +10,7 @@ pub struct Wallet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XuExpiry {
     Never,
-    /// Server thật sẽ trả ngày hết hạn; mock luôn là `Never`.
-    #[allow(dead_code)]
-    On {
-        year: u16,
-        month: u8,
-        day: u8,
-    },
+    On { year: u16, month: u8, day: u8 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

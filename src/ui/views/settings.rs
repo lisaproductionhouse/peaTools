@@ -1,8 +1,8 @@
 //! Màn hình Cài đặt — thông tin tài khoản và cài đặt hệ thống.
 //!
 //! Bố cục gọn để vừa khung 960×640 mà không phải cuộn: thẻ tài khoản là một hàng bốn ô thông tin
-//! (nút đăng xuất ở góc phải tiêu đề); thẻ hệ thống gồm hàng "Ngôn ngữ / Giao diện" và hàng hai công
-//! tắc, không có dòng mô tả cho từng mục.
+//! (nút đăng xuất ở góc phải tiêu đề); thẻ hệ thống gồm hàng "Ngôn ngữ / Giao diện" và hàng hai
+//! công tắc, không có dòng mô tả cho từng mục.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -32,8 +32,8 @@ impl SettingsView {
         }
     }
 
-    /// Tài khoản: một hàng bốn ô (email · Gold · Xu · ngày Xu hết hạn); nút đăng xuất nằm ở góc phải
-    /// hàng tiêu đề.
+    /// Tài khoản: một hàng bốn ô (email · Gold · Xu · ngày Xu hết hạn); nút đăng xuất nằm ở góc
+    /// phải hàng tiêu đề.
     fn account_card(
         &self,
         account: &Account,
