@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{
-    CapacityKind, CleanAction, ConflictPolicy, ExtensionFilter, FilterSource, FrameFormat,
-    JunkItem, JunkKind, ListMode, LogEntry, NleFormat, Param, PresetMode, SizedItem, TransferMode,
+    CapacityKind, CapacityMode, CleanAction, CleanOptions, ConflictPolicy, ExtensionFilter,
+    FilterSource, FrameFormat, JunkItem, JunkKind, ListMode, LogEntry, NleFormat, Param,
+    PresetMode, SizedItem, TransferMode,
 };
 
 // Mock chưa đọc hết các trường của các yêu cầu bên dưới; bộ xử lý thật sẽ dùng chúng.
@@ -75,16 +76,16 @@ pub struct TransferRequest {
 pub struct ScanJunkRequest {
     pub project_dir: PathBuf,
     pub kind: JunkKind,
+    pub options: CleanOptions,
 }
 
 /// Dời / xóa các file rác đã chọn.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct CleanRequest {
     pub project_dir: PathBuf,
     pub action: CleanAction,
-    /// Đường dẫn tương đối so với `project_dir`.
-    pub items: Vec<String>,
+    /// Các mục đã chọn từ kết quả quét.
+    pub items: Vec<JunkItem>,
 }
 
 /// Quét danh sách mục + dung lượng (màn hình Dung lượng).
@@ -92,9 +93,17 @@ pub struct CleanRequest {
 #[derive(Clone, Debug)]
 pub struct CapacityScanRequest {
     pub sources: Vec<PathBuf>,
-    pub kind: CapacityKind,
-    /// Rỗng = dùng đuôi mặc định của loại đã chọn.
+    pub kinds: Vec<CapacityKind>,
+    /// Đuôi quét thêm ngoài các loại đã chọn (chữ thường, không dấu chấm).
     pub extensions: Vec<String>,
+    /// Cách chọn và hạn mức lúc bấm quét: để kiểm tra trước khi trừ phí và ghi log sử dụng.
+    pub mode: CapacityMode,
+    /// Byte, đã trừ phần "Dùng".
+    pub limit: u64,
+    /// Nguyên văn ô "Giới hạn" (ghi log).
+    pub limit_text: String,
+    /// "Bắt đầu từ" (rỗng nếu không dùng).
+    pub from: String,
 }
 
 #[derive(Clone, Debug)]

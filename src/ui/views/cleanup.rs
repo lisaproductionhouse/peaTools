@@ -12,8 +12,8 @@ use gpui_kit::component::{ActiveTheme, Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::domain::{
-    CleanAction, CleanRequest, JobPayload, JobReport, JobRequest, JunkItem, JunkKind,
-    ScanJunkRequest,
+    CleanAction, CleanOptions, CleanRequest, JobPayload, JobReport, JobRequest, JunkItem, JunkKind,
+    KEEP_TYPES, ScanJunkRequest,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
@@ -39,6 +39,7 @@ pub struct CleanupView {
     job: Entity<JobController>,
     project_dir: Option<PathBuf>,
     kind: JunkKind,
+    options: CleanOptions,
     items: Vec<JunkItem>,
     selected: HashSet<usize>,
     scanned: bool,
@@ -79,6 +80,7 @@ impl CleanupView {
             job,
             project_dir: None,
             kind: JunkKind::default(),
+            options: CleanOptions::default(),
             items: Vec::new(),
             selected: HashSet::new(),
             scanned: false,
@@ -108,6 +110,14 @@ impl CleanupView {
         self.clear_results(cx);
     }
 
+    /// Đổi tuỳ chọn thì danh sách cũ không còn đúng (vd. vừa tick giữ JPG) → xóa.
+    fn set_options(&mut self, options: CleanOptions, cx: &mut Context<Self>) {
+        if self.options != options && !self.job.read(cx).is_running() {
+            self.options = options;
+            self.clear_results(cx);
+        }
+    }
+
     fn clear_results(&mut self, cx: &mut Context<Self>) {
         self.items.clear();
         self.selected.clear();
@@ -126,6 +136,7 @@ impl CleanupView {
         let request = JobRequest::ScanJunk(ScanJunkRequest {
             project_dir,
             kind: self.kind,
+            options: self.options,
         });
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
@@ -143,7 +154,7 @@ impl CleanupView {
         let items = indices
             .iter()
             .filter_map(|&index| self.items.get(index))
-            .map(|item| item.path.clone())
+            .cloned()
             .collect();
         self.pending = Some(Pending::Clean(indices));
         self.consumed = false;
@@ -193,10 +204,19 @@ impl CleanupView {
             }
             Some(Pending::Clean(done)) => {
                 let done: HashSet<usize> = done.into_iter().collect();
+                // Mục không dọn được (hoặc chưa làm vì bấm Huỷ) vẫn ở lại danh sách.
+                let remaining: HashSet<&str> = match &*report.payload {
+                    JobPayload::Junk(items) => {
+                        items.iter().map(|item| item.path.as_str()).collect()
+                    }
+                    _ => HashSet::new(),
+                };
                 self.items = std::mem::take(&mut self.items)
                     .into_iter()
                     .enumerate()
-                    .filter(|(index, _)| !done.contains(index))
+                    .filter(|(index, item)| {
+                        !done.contains(index) || remaining.contains(item.path.as_str())
+                    })
                     .map(|(_, item)| item)
                     .collect();
                 self.selected.clear();
@@ -270,8 +290,63 @@ impl CleanupView {
                         .child(Tab::new().label(t.clean_kind_dupes)),
                 ),
             )
+            .children(self.options_row(t, cx))
             .child(note(Lucide::Info, description, Tone::Info, cx))
             .into_any_element()
+    }
+
+    /// Tuỳ chọn theo loại quét: đuôi giữ lại (non-RAW) hoặc cách chọn bản giữ (ảnh trùng).
+    fn options_row(&self, t: &'static Strings, cx: &Context<Self>) -> Option<AnyElement> {
+        let running = self.job.read(cx).is_running();
+        let options = self.options;
+        let row = h_flex().flex_wrap().items_center().gap_x_4().gap_y_2();
+        match self.kind {
+            JunkKind::OrphanSidecar => None,
+            JunkKind::NonRaw => Some(
+                row.child(div().text_sm().child(t.clean_keep_label))
+                    .children(KEEP_TYPES.iter().enumerate().map(|(index, label)| {
+                        Checkbox::new(("clean-keep", index))
+                            .label(*label)
+                            .checked(options.keep[index])
+                            .disabled(running)
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                let mut next = this.options;
+                                next.keep[index] = *checked;
+                                this.set_options(next, cx);
+                            }))
+                    }))
+                    .into_any_element(),
+            ),
+            JunkKind::Duplicate => Some(
+                row.child(
+                    Checkbox::new("clean-keep-newest")
+                        .label(t.clean_keep_newest)
+                        .checked(options.keep_newest)
+                        .disabled(running)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            let next = CleanOptions {
+                                keep_newest: *checked,
+                                ..this.options
+                            };
+                            this.set_options(next, cx);
+                        })),
+                )
+                .child(
+                    Checkbox::new("clean-strip-suffix")
+                        .label(t.clean_strip_suffix)
+                        .checked(options.strip_suffix)
+                        .disabled(running)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            let next = CleanOptions {
+                                strip_suffix: *checked,
+                                ..this.options
+                            };
+                            this.set_options(next, cx);
+                        })),
+                )
+                .into_any_element(),
+            ),
+        }
     }
 
     fn results_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
@@ -347,7 +422,14 @@ impl CleanupView {
     ) -> AnyElement {
         let theme = cx.theme();
         let reason = match (&item.duplicate_of, self.kind) {
-            (Some(original), _) => fill(t.clean_reason_dupe, &[("name", original.clone())]),
+            (Some(original), _) => {
+                let mut reason = fill(t.clean_reason_dupe, &[("name", original.clone())]);
+                if let Some(new_name) = &item.rename_kept_to {
+                    reason.push_str(" · ");
+                    reason.push_str(&fill(t.clean_reason_rename, &[("name", new_name.clone())]));
+                }
+                reason
+            }
             (None, JunkKind::OrphanSidecar) => t.clean_reason_sidecar.to_owned(),
             (None, _) => t.clean_reason_nonraw.to_owned(),
         };

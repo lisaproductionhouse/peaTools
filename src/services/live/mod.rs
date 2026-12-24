@@ -4,6 +4,9 @@
 //! trong lúc gọi mạng (lấy dữ liệu cần gửi, thả khoá, gọi, khoá lại để áp kết quả).
 
 mod backend;
+mod capacity;
+mod cleanup;
+mod files;
 mod processor;
 
 use std::collections::hash_map::DefaultHasher;

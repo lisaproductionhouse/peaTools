@@ -75,6 +75,37 @@ pub struct Strings {
     pub err_payment_failed: &'static str,
     pub err_unknown: &'static str,
     pub err_read_folder: &'static str,
+
+    // Lọc & Sao chép (logic thật)
+    pub log_missing: &'static str,
+    pub files_scanning: &'static str,
+    pub files_hint_name_only: &'static str,
+    pub err_invalid_dir: &'static str,
+    pub err_same_dir: &'static str,
+    pub err_nothing_scanned: &'static str,
+    pub err_list_missing: &'static str,
+    pub err_list_not_text: &'static str,
+    pub err_list_read: &'static str,
+    pub err_list_empty: &'static str,
+    pub err_dest: &'static str,
+    pub err_source_kept: &'static str,
+
+    // Tuỳ chọn Dọn dẹp
+    pub clean_keep_label: &'static str,
+    pub clean_keep_newest: &'static str,
+    pub clean_strip_suffix: &'static str,
+    pub clean_reason_rename: &'static str,
+
+    // Dung lượng (logic thật)
+    pub cap_used: &'static str,
+    pub cap_extra_ext: &'static str,
+    pub cap_limit_too_large: &'static str,
+    pub cap_too_big: &'static str,
+    pub cap_computing: &'static str,
+    pub cap_scanning: &'static str,
+    pub cap_explorer_failed: &'static str,
+    pub hint_pick_kind: &'static str,
+    pub err_no_valid_files: &'static str,
     pub err_already_running: &'static str,
     pub update_title: &'static str,
     pub update_body: &'static str,

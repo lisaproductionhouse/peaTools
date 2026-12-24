@@ -1,17 +1,16 @@
-//! Tab Dọn dẹp (`run_clean`, `move_to_predel` của bản Python nay là `move_to_trash`, `delete_clean_files`): tìm file rác
-//! và dọn.
+//! Màn Dọn dẹp: tìm file rác (sidecar mồ côi, ảnh non-RAW, ảnh trùng) và dời vào `TO_DELETE` ở gốc dự án.
 //!
 //! Chỉ `scan` đọc hệ thống file; việc tính phí (`clean`) và ghi log do nơi gọi làm, và (theo quyết định "chỉ sửa (1)")
 //! chỉ ở lần quét do người dùng bấm, KHÔNG ở lần làm mới danh sách sau khi dời/xoá.
 
 use std::{
     collections::{HashMap, HashSet},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use super::{
-    JPG_EXTS, PNG_EXTS, RAW_EXTS, SIDECAR_EXTS, TRASH_DIR, VIDEO_EXTS, has_ext,
+    JPG_EXTS, PNG_EXTS, RAW_EXTS, SIDECAR_EXTS, TRASH_DIR, VIDEO_EXTS, has_ext, is_trash_dir,
     pathutil::{self, ext_lower, py_len, splitext, walk},
     text::{has_dup_suffix, strip_camera_suffix, strip_dup_suffix},
 };
@@ -90,6 +89,8 @@ pub struct CleanFile {
     pub name: String,
     pub dir: PathBuf,
     pub size: u64,
+    /// Ảnh trùng: bản được giữ lại của nhóm.
+    pub kept: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,7 +125,8 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
     // Nhóm theo dung lượng, giữ thứ tự gặp đầu tiên của từng dung lượng (dict của Python).
     let mut groups: Vec<Vec<CleanFile>> = Vec::new();
     let mut index: HashMap<u64, usize> = HashMap::new();
-    walk(&params.dir, |root, _, files| {
+    walk(&params.dir, |root, dirs, files| {
+        dirs.retain(|d| !is_trash_dir(d));
         for f in files {
             if !valid(&ext_lower(f)) {
                 continue;
@@ -135,7 +137,7 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
                 groups.push(Vec::new());
                 groups.len() - 1
             });
-            groups[slot].push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size });
+            groups[slot].push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size, kept: None });
         }
         true
     });
@@ -165,7 +167,7 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
         let Some((kept, extras)) = ordered.split_first() else { continue };
         for extra in extras {
             out.total_size += extra.size;
-            out.files.push(extra.clone());
+            out.files.push(CleanFile { kept: Some(kept.path.clone()), ..extra.clone() });
         }
         if params.dup_rename {
             let (kept_stem, kept_ext) = splitext(&kept.name);
@@ -190,7 +192,8 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
         RAW_EXTS.iter().copied().filter(|e| *e != ".dng").chain(VIDEO_EXTS.iter().copied()).collect();
 
     let mut out = CleanScan::default();
-    walk(dir, |root, _, files| {
+    walk(dir, |root, dirs, files| {
+        dirs.retain(|d| !is_trash_dir(d));
         let (mut media_full, mut media_stems, mut base_files) = (HashSet::new(), HashSet::new(), HashSet::new());
         for f in files {
             let lower = f.to_lowercase();
@@ -224,7 +227,7 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
                 let path = root.join(f);
                 let Ok(size) = pathutil::getsize(&path) else { continue };
                 out.total_size += size;
-                out.files.push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size });
+                out.files.push(CleanFile { path, name: f.clone(), dir: root.to_path_buf(), size, kept: None });
             }
         }
         true
@@ -232,26 +235,34 @@ fn scan_orphans(dir: &Path, mode: CleanMode, keep: &KeepExts) -> CleanScan {
     out
 }
 
-/// "Dời vào Trash": chuyển từng file vào thư mục con `Trash` cạnh nó (tạo nếu chưa có), rồi đổi tên các bản giữ
-/// lại. Lỗi từng file bị bỏ qua như Python. Trả về số file đã dời.
-pub fn move_to_trash(scan: &CleanScan) -> usize {
-    let mut moved = 0;
-    for f in &scan.files {
-        let target_dir = f.dir.join(TRASH_DIR);
-        let name = f.path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| f.name.clone().into());
-        if fs::create_dir_all(&target_dir).is_ok() && pathutil::move_file(&f.path, &target_dir.join(name)).is_ok() {
-            moved += 1;
-        }
+/// Dời một file vào `root/TO_DELETE/<đường dẫn con>`. Ở đó đã có file cùng tên thì thêm `_1`, `_2`… (không đè
+/// file đã dời trước đó). Trả về đường dẫn mới.
+pub fn move_to_trash(root: &Path, file: &Path) -> io::Result<PathBuf> {
+    let relative = file
+        .strip_prefix(root)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "file nằm ngoài thư mục dự án"))?;
+    if relative.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "đường dẫn không hợp lệ"));
     }
-    apply_renames(&scan.renames);
-    moved
+    let target = free_name(&root.join(TRASH_DIR).join(relative))?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    pathutil::move_file(file, &target)?;
+    Ok(target)
 }
 
-/// "Xoá vĩnh viễn": xoá từng file (lỗi bị bỏ qua), rồi đổi tên các bản giữ lại. Trả về số file đã xoá.
-pub fn delete_files(scan: &CleanScan) -> usize {
-    let deleted = scan.files.iter().filter(|f| fs::remove_file(&f.path).is_ok()).count();
-    apply_renames(&scan.renames);
-    deleted
+/// `target` nếu chưa có gì ở đó, nếu có thì `tên_1.đuôi`, `tên_2.đuôi`…
+fn free_name(target: &Path) -> io::Result<PathBuf> {
+    if fs::symlink_metadata(target).is_err() {
+        return Ok(target.to_path_buf());
+    }
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, ext) = splitext(&name);
+    (1..10_000)
+        .map(|n| target.with_file_name(format!("{stem}_{n}{ext}")))
+        .find(|candidate| fs::symlink_metadata(candidate).is_err())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "đã có quá nhiều file trùng tên"))
 }
 
 /// Đổi tên bản được giữ lại, chỉ khi tên mới chưa tồn tại.
@@ -439,27 +450,49 @@ mod tests {
     }
 
     #[test]
-    fn move_to_trash_moves_next_to_the_file_then_renames() {
+    fn move_to_trash_keeps_the_folder_layout_without_overwriting() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         fs::create_dir_all(d.join("sub")).unwrap();
-        let trash_a = write(d, "IMG_001.jpg", 100);
-        let trash_b = write(&d.join("sub"), "IMG_001_2.jpg", 100);
-        let kept = write(d, "IMG_001 (1).jpg", 100);
-        set_mtime(&trash_a, 1_000);
-        set_mtime(&trash_b, 2_000);
-        set_mtime(&kept, 3_000);
+        let first = write(&d.join("sub"), "a.xmp", 1);
+        assert_eq!(move_to_trash(d, &first).unwrap(), d.join("TO_DELETE").join("sub").join("a.xmp"));
+        assert!(!first.exists());
+        // Dời tiếp một file cùng tên: giữ cả hai.
+        let again = write(&d.join("sub"), "a.xmp", 2);
+        assert_eq!(move_to_trash(d, &again).unwrap(), d.join("TO_DELETE").join("sub").join("a_1.xmp"));
+        assert_eq!(fs::read(d.join("TO_DELETE/sub/a.xmp")).unwrap().len(), 1);
+        // File ngoài thư mục dự án thì không đụng tới.
+        let other = tempfile::tempdir().unwrap();
+        let outside = write(other.path(), "x.xmp", 1);
+        assert!(move_to_trash(d, &outside).is_err());
+        assert!(outside.exists());
+    }
 
-        let scan = scan(&params(d, CleanMode::Duplicate));
-        assert_eq!(scan.files.len(), 2);
-        let moved = move_to_trash(&scan);
-        assert_eq!(moved, 2);
-        assert!(d.join("Trash/IMG_001.jpg").exists());
-        assert!(d.join("sub/Trash/IMG_001_2.jpg").exists());
-        assert!(!trash_a.exists() && !trash_b.exists());
-        // bản giữ lại được đổi tên (bỏ "(1)" nhưng còn dấu cách đứng trước, như bản gốc)
-        assert!(!kept.exists());
-        assert!(d.join("IMG_001 .jpg").exists());
+    #[test]
+    fn trash_folders_are_not_scanned_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::create_dir_all(d.join("TO_DELETE")).unwrap();
+        fs::create_dir_all(d.join("sub").join("Trash")).unwrap();
+        write(&d.join("TO_DELETE"), "old.xmp", 1);
+        write(&d.join("sub").join("Trash"), "old2.xmp", 1);
+        write(d, "orphan.xmp", 1);
+        assert_eq!(names(&scan(&params(d, CleanMode::Sidecar))), ["orphan.xmp"]);
+
+        write(d, "P.jpg", 100);
+        write(&d.join("TO_DELETE"), "P copy.jpg", 100);
+        assert!(scan(&params(d, CleanMode::Duplicate)).files.is_empty(), "bản đã dời không được tính là trùng");
+    }
+
+    #[test]
+    fn duplicates_name_their_kept_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let kept = write(d, "IMG.jpg", 100);
+        write(d, "IMG copy.jpg", 100);
+        let p = CleanParams { dup_newest: false, ..params(d, CleanMode::Duplicate) };
+        let found = scan(&p);
+        assert_eq!(found.files[0].kept.as_deref(), Some(kept.as_path()));
     }
 
     #[test]
@@ -472,43 +505,6 @@ mod tests {
         assert_eq!(fs::read(&new).unwrap().len(), 2);
         // tên cũ không còn thì không làm gì và không lỗi
         apply_renames(&[(dir.path().join("missing.jpg"), dir.path().join("zzz.jpg"))]);
-    }
-
-    #[test]
-    fn delete_files_removes_and_renames() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        write(d, "IMG_001.jpg", 100);
-        write(d, "IMG_001_1.jpg", 100);
-        let kept = write(d, "IMG_001 copy.jpg", 100);
-        set_mtime(&d.join("IMG_001.jpg"), 1);
-        set_mtime(&d.join("IMG_001_1.jpg"), 2);
-        set_mtime(&kept, 3);
-        let scan = scan(&params(d, CleanMode::Duplicate));
-        assert_eq!(names(&scan), ["IMG_001.jpg", "IMG_001_1.jpg"]);
-        assert_eq!(delete_files(&scan), 2);
-        assert!(!d.join("IMG_001_1.jpg").exists());
-        // "IMG_001.jpg" cũ đã bị xoá nên tên sạch trống: bản giữ lại ("IMG_001 copy.jpg", mtime 3) được đổi về tên đó
-        assert!(!kept.exists());
-        let renamed = d.join("IMG_001.jpg");
-        assert!(renamed.exists());
-        assert_eq!(pathutil::getmtime(&renamed).unwrap(), 3.0);
-        // dùng lại danh sách cũ khi các file đã không còn: chỉ bỏ qua, không lỗi
-        fs::remove_file(&renamed).unwrap();
-        assert_eq!(delete_files(&scan), 0);
-    }
-
-    #[test]
-    fn a_rescan_after_moving_to_trash_is_what_the_ui_refreshes() {
-        let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        write(d, "A.ARW", 10);
-        write(d, "A.jpg", 3);
-        let first = scan(&params(d, CleanMode::NonRaw));
-        assert_eq!(first.files.len(), 1);
-        move_to_trash(&first);
-        // file đã sang Trash (không còn RAW cùng thư mục) nên lần quét lại trống
-        assert!(scan(&params(d, CleanMode::NonRaw)).files.is_empty());
     }
 
     #[test]

@@ -28,9 +28,13 @@ pub const PNG_EXTS: &[&str] = &[".png", ".tiff", ".tif", ".psd"];
 /// `SIDECAR_EXTS`.
 pub const SIDECAR_EXTS: &[&str] = &[".xml", ".xmp", ".edl", ".thm", ".acr"];
 
-/// Tên thư mục tạm của nút "Dời vào Trash": thư mục con `Trash` nằm cạnh từng file được dời (các bản trước gọi nó là
-/// `To_Delete`; thư mục `To_Delete` cũ không bị đụng tới và vẫn được quét như thư mục thường).
-pub const TRASH_DIR: &str = "Trash";
+/// Thư mục (ở gốc dự án) chứa các file đã dời khi dọn dẹp.
+pub const TRASH_DIR: &str = "TO_DELETE";
+
+/// Thư mục chứa file đã dời, gồm cả `Trash` do bản egui tạo ra: không quét lại.
+pub fn is_trash_dir(name: &str) -> bool {
+    name.eq_ignore_ascii_case(TRASH_DIR) || name.eq_ignore_ascii_case("Trash")
+}
 
 /// `ext in SET` với `ext` đã là chữ thường kèm dấu chấm.
 pub fn has_ext(set: &[&str], ext: &str) -> bool {
