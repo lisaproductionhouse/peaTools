@@ -1,5 +1,5 @@
 //! Màn hình Dung lượng — tìm tổ hợp file/folder gần hạn mức nhất để copy sang USB/Drive.
-//! Bước quét ra danh sách + dung lượng là mock; thuật toán chọn (`domain::capacity`) là logic thật.
+//! Quét và thuật toán chọn (`domain::capacity` → `peatools-core`) là logic thật; tổ hợp được tính ở luồng nền.
 //!
 //! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thư mục nguồn (ô thả + danh sách ≤ 2
 //! dòng hiện sẵn), loại quét + đuôi file một hàng, thuật toán + giới hạn hai hàng; bảng kết quả
@@ -22,7 +22,7 @@ use gpui_kit::*;
 
 use crate::domain::{
     CapacityKind, CapacityMode, CapacityPlan, CapacityScanRequest, JobPayload, JobReport,
-    JobRequest, SizedItem, parse_extensions, parse_gb, plan_capacity,
+    JobRequest, LimitError, SizedItem, effective_limit, parse_extensions, plan_capacity,
 };
 use crate::i18n::{self, Strings, fill, format_size};
 use crate::jobs::{JobController, JobStatus};
@@ -47,9 +47,11 @@ const SOURCE_ROW_STEP: f32 = 35.;
 /// Chiều cao vùng cuộn của bảng kết quả khi chỉ có một dòng thư mục nguồn (px).
 const RESULTS_BASE_HEIGHT: f32 = 128.;
 
+/// (chế độ, hạn mức byte, điều kiện "Từ", phiên bản danh sách quét)
+type PlanKey = (CapacityMode, u64, String, u64);
+
 struct CachedPlan {
-    /// (chế độ, hạn mức byte, điều kiện "Từ", phiên bản danh sách quét)
-    key: (CapacityMode, u64, String, u64),
+    key: PlanKey,
     plan: CapacityPlan,
 }
 
@@ -58,11 +60,17 @@ pub struct CapacityView {
     processor: Arc<dyn Processor>,
     job: Entity<JobController>,
     sources: Vec<PathBuf>,
-    kind: CapacityKind,
+    /// Loại đang tick (theo `CapacityKind::ALL`), tick được nhiều loại.
+    kinds: [bool; CapacityKind::ALL.len()],
+    /// Đuôi quét thêm ngoài các loại đã tick.
     types: Entity<InputState>,
     mode: CapacityMode,
     from: Entity<InputState>,
     limit: Entity<InputState>,
+    /// "Dùng:" — phần đã dùng, trừ vào giới hạn (GB).
+    used: Entity<InputState>,
+    /// Phép tính tổ hợp đang chạy nền.
+    pending_plan: Option<PlanKey>,
     /// Danh sách mục đã quét (`JobPayload::Items`).
     items: Option<Arc<JobPayload>>,
     items_version: u64,
@@ -79,7 +87,7 @@ impl CapacityView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor.clone()));
-        let types = cx.new(|cx| InputState::new(window, cx).placeholder("mp4, mov, jpg, png"));
+        let types = cx.new(|cx| InputState::new(window, cx).placeholder("braw, r3d, insv"));
         let from = cx.new(|cx| InputState::new(window, cx).placeholder("01_Wedding_Ceremony"));
         let limit = cx.new(|cx| {
             InputState::new(window, cx)
@@ -91,12 +99,23 @@ impl CapacityView {
                 })
                 .min(0.5)
         });
+        let used = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0")
+                .placeholder("0")
+                .mask_pattern(MaskPattern::Number {
+                    separator: None,
+                    fraction: Some(2),
+                })
+                .min(0.)
+        });
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&types, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&from, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&limit, |_, _, _: &InputEvent, cx| cx.notify()),
+            cx.subscribe(&used, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.observe(&job, |this, job, cx| {
                 let finished = match job.read(cx).status() {
                     JobStatus::Done(report) if !this.consumed => Some(report.clone()),
@@ -115,11 +134,14 @@ impl CapacityView {
             processor,
             job,
             sources: Vec::new(),
-            kind: CapacityKind::default(),
+            // Mặc định chỉ tick Thư mục (như bản cũ).
+            kinds: [true, false, false, false],
             types,
             mode: CapacityMode::default(),
             from,
             limit,
+            used,
+            pending_plan: None,
             items: None,
             items_version: 0,
             cached_plan: None,
@@ -138,20 +160,58 @@ impl CapacityView {
     }
 
     /// Kết quả chọn cho hạn mức / chế độ / điều kiện "Từ" hiện tại; tính lại khi đầu vào đổi.
-    fn plan(&mut self, limit: Option<u64>, from: &str) -> Option<CapacityPlan> {
+    /// `None` khi chưa quét, hạn mức sai, hoặc tổ hợp đang tính ở luồng nền.
+    fn plan(
+        &mut self,
+        limit: Option<u64>,
+        from: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<CapacityPlan> {
         let limit = limit?;
-        self.items.as_ref()?;
-
-        let key = (self.mode, limit, from.to_owned(), self.items_version);
-        if self
-            .cached_plan
-            .as_ref()
-            .is_none_or(|cached| cached.key != key)
+        let Some(JobPayload::Items(_)) = self.items.as_deref() else {
+            return None;
+        };
+        let key: PlanKey = (self.mode, limit, from.to_owned(), self.items_version);
+        if let Some(cached) = &self.cached_plan
+            && cached.key == key
         {
-            let plan = plan_capacity(self.items(), self.mode, limit, from);
-            self.cached_plan = Some(CachedPlan { key, plan });
+            return Some(cached.plan.clone());
         }
-        self.cached_plan.as_ref().map(|cached| cached.plan.clone())
+        if self.mode == CapacityMode::Sequential {
+            let plan = plan_capacity(self.items(), self.mode, limit, from);
+            self.cached_plan = Some(CachedPlan {
+                key,
+                plan: plan.clone(),
+            });
+            return Some(plan);
+        }
+        if self.pending_plan.as_ref() != Some(&key) {
+            self.pending_plan = Some(key.clone());
+            let payload = self.items.clone();
+            cx.spawn(async move |this, cx| {
+                let job_key = key.clone();
+                let plan = cx
+                    .background_spawn(async move {
+                        let Some(JobPayload::Items(items)) = payload.as_deref() else {
+                            return None;
+                        };
+                        Some(plan_capacity(items, job_key.0, job_key.1, &job_key.2))
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.pending_plan.as_ref() == Some(&key)
+                        && let Some(plan) = plan
+                    {
+                        this.pending_plan = None;
+                        this.cached_plan = Some(CachedPlan { key, plan });
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        None
     }
 
     fn finish(&mut self, report: &JobReport) {
@@ -177,30 +237,20 @@ impl CapacityView {
         }
     }
 
-    /// Đổi loại quét. Ô đuôi đang trống hoặc đang là mặc định của loại cũ thì đổi sang mặc định của
-    /// loại mới (thấy ngay các đuôi sẽ quét, không cần dòng gợi ý); đuôi tự nhập được giữ nguyên.
-    fn set_kind(&mut self, kind: CapacityKind, window: &mut Window, cx: &mut Context<Self>) {
-        let previous = self.kind;
-        self.kind = kind;
-
-        let defaults = kind.default_extensions();
-        if !defaults.is_empty() {
-            let current = self.types.read(cx).value();
-            let untouched = current.trim().is_empty()
-                || &*current == previous.default_extensions().join(", ").as_str();
-            if untouched {
-                let text = defaults.join(", ");
-                self.types
-                    .update(cx, |input, cx| input.set_value(text, window, cx));
-            }
+    /// Tick / bỏ tick một loại.
+    fn toggle_kind(&mut self, kind: CapacityKind, cx: &mut Context<Self>) {
+        if !self.job.read(cx).is_running() {
+            let index = kind.index();
+            self.kinds[index] = !self.kinds[index];
+            self.invalidate(cx);
         }
-        self.invalidate(cx);
     }
 
     /// Nguồn hoặc loại quét đổi → danh sách đã quét không còn đúng.
     fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.items = None;
         self.cached_plan = None;
+        self.pending_plan = None;
         self.job.update(cx, |job, cx| job.reset(cx));
         cx.notify();
     }
@@ -217,47 +267,85 @@ impl CapacityView {
             .update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
+    fn selected_kinds(&self) -> Vec<CapacityKind> {
+        CapacityKind::ALL
+            .into_iter()
+            .filter(|kind| self.kinds[kind.index()])
+            .collect()
+    }
+
+    fn limit_bytes(&self, cx: &App) -> Result<u64, LimitError> {
+        effective_limit(&self.limit.read(cx).value(), &self.used.read(cx).value())
+    }
+
+    /// "Bắt đầu từ" chỉ áp ở chế độ Lần lượt (ô này chỉ hiện ở chế độ đó).
+    fn start_from(&self, cx: &App) -> String {
+        match self.mode {
+            CapacityMode::Sequential => self.from.read(cx).value().to_string(),
+            CapacityMode::Combination => String::new(),
+        }
+    }
+
     fn scan(&mut self, cx: &mut Context<Self>) {
-        if self.sources.is_empty() {
+        let kinds = self.selected_kinds();
+        let extensions = parse_extensions(&self.types.read(cx).value());
+        let Ok(limit) = self.limit_bytes(cx) else {
+            return;
+        };
+        if self.sources.is_empty() || (kinds.is_empty() && extensions.is_empty()) {
             return;
         }
-        let extensions = if self.kind == CapacityKind::Folder {
-            Vec::new()
-        } else {
-            parse_extensions(&self.types.read(cx).value())
-        };
-
         self.consumed = false;
         let request = JobRequest::ScanCapacity(CapacityScanRequest {
             sources: self.sources.clone(),
-            kind: self.kind,
+            kinds,
             extensions,
+            mode: self.mode,
+            limit,
+            limit_text: self.limit.read(cx).value().to_string(),
+            from: self.start_from(cx),
         });
         self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
-    /// Nhờ Explorer chọn sẵn các mục trong tổ hợp để kéo-thả / copy sang USB.
+    /// Nhờ Explorer chọn sẵn các mục trong tổ hợp (kèm sidecar) để kéo-thả / copy sang USB.
     fn select_in_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let limit = parse_gb(&self.limit.read(cx).value());
-        let from = self.from.read(cx).value().to_string();
-        let Some(plan) = self.plan(limit, &from) else {
+        let limit = self.limit_bytes(cx).ok();
+        let from = self.start_from(cx);
+        let Some(plan) = self.plan(limit, &from, cx) else {
             return;
         };
-
         let paths: Vec<PathBuf> = plan
             .selected
             .iter()
             .filter_map(|&index| self.items().get(index))
-            .map(|item| item.path.clone())
+            .flat_map(|item| std::iter::once(item.path.clone()).chain(item.extra.iter().cloned()))
             .collect();
         if paths.is_empty() {
             return;
         }
-
-        let t = i18n::strings(self.state.read(cx).lang());
-        let _ = self.processor.reveal_in_explorer(&paths);
-        let message = fill(t.cap_explorer_done, &[("n", paths.len().to_string())]);
-        window.push_notification(Notification::success(message), cx);
+        let count = plan.selected.len();
+        let processor = self.processor.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { processor.reveal_in_explorer(&paths) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                let t = i18n::strings(this.state.read(cx).lang());
+                let note = match result {
+                    Ok(()) => Notification::success(fill(
+                        t.cap_explorer_done,
+                        &[("n", count.to_string())],
+                    )),
+                    Err(error) => {
+                        Notification::error(format!("{}: {error}", t.cap_explorer_failed))
+                    }
+                };
+                window.push_notification(note, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
@@ -353,35 +441,45 @@ impl CapacityView {
             .into_any_element()
     }
 
-    /// Loại quét: icon, công tắc Thư mục / Video / Ảnh và ô đuôi file chung một hàng (ô đuôi mờ đi
-    /// và khoá khi quét thư mục vì không dùng đuôi).
+    /// Loại quét: tick nhiều loại (Thư mục / Video / RAW / Ảnh) và ô đuôi thêm chung một hàng.
     fn scan_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        let uses_types = self.kind != CapacityKind::Folder;
-
-        Card::with_lead(
-            h_flex().child(
-                TabBar::new("cap-kind")
-                    .segmented()
-                    .small()
-                    .selected_index(self.kind.index())
-                    .on_click(cx.listener(|this, index: &usize, window, cx| {
-                        if let Some(&kind) = CapacityKind::ALL.get(*index) {
-                            this.set_kind(kind, window, cx);
-                        }
-                    }))
-                    .child(Tab::new().icon(Lucide::Folder).label(t.cap_kind_folder))
-                    .child(Tab::new().icon(Lucide::Film).label(t.cap_kind_video))
-                    .child(Tab::new().icon(Lucide::Image).label(t.cap_kind_photo)),
-            ),
-        )
-        .icon(Lucide::ScanSearch)
-        .inline(
-            div()
-                .w_full()
-                .when(!uses_types, |this| this.opacity(0.5))
-                .child(Input::new(&self.types).disabled(running || !uses_types)),
-        )
-        .into_any_element()
+        let chips = h_flex().gap_1().children(CapacityKind::ALL.map(|kind| {
+            let (icon, label) = match kind {
+                CapacityKind::Folder => (Lucide::Folder, t.cap_kind_folder),
+                CapacityKind::Video => (Lucide::Film, t.cap_kind_video),
+                CapacityKind::Raw => (Lucide::Aperture, "RAW"),
+                CapacityKind::Image => (Lucide::Image, t.cap_kind_photo),
+            };
+            Button::new(("cap-kind", kind.index()))
+                .outline()
+                .small()
+                .icon(icon)
+                .label(label)
+                .selected(self.kinds[kind.index()])
+                .disabled(running)
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_kind(kind, cx)))
+        }));
+        Card::with_lead(chips)
+            .icon(Lucide::ScanSearch)
+            .inline(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t.cap_extra_ext),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.types).disabled(running)),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// Thuật toán: hàng 1 là công tắc Lần lượt / Tổ hợp kèm ô "Bắt đầu từ" (chỉ Lần lượt dùng; Tổ
@@ -390,11 +488,11 @@ impl CapacityView {
         &self,
         t: &'static Strings,
         running: bool,
-        limit_valid: bool,
+        limit_error: Option<LimitError>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let current = parse_gb(&self.limit.read(cx).value());
+        let current = effective_limit(&self.limit.read(cx).value(), "0").ok();
         let sequential = self.mode == CapacityMode::Sequential;
 
         let mode_switch = h_flex().when(running, |this| this.opacity(0.5)).child(
@@ -445,7 +543,7 @@ impl CapacityView {
             .flex_wrap()
             .gap_1p5()
             .children(QUICK_LIMITS.iter().enumerate().map(|(index, &text)| {
-                let selected = current.is_some_and(|bytes| parse_gb(text) == Some(bytes));
+                let selected = current.is_some_and(|bytes| effective_limit(text, "0") == Ok(bytes));
                 Button::new(("cap-limit-chip", index))
                     .outline()
                     .xsmall()
@@ -471,15 +569,27 @@ impl CapacityView {
             )
             .child(
                 div()
-                    .w(px(128.))
+                    .w(px(112.))
                     .child(NumberInput::new(&self.limit).disabled(running)),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(t.cap_used),
+            )
+            .child(
+                div()
+                    .w(px(96.))
+                    .child(NumberInput::new(&self.used).disabled(running)),
+            )
             .child(chips)
-            .children((!limit_valid).then(|| {
+            .children(limit_error.map(|error| {
                 div()
                     .text_xs()
                     .text_color(theme.danger)
-                    .child(t.cap_limit_invalid)
+                    .child(limit_message(error, t))
             }));
 
         Card::with_lead(mode_switch)
@@ -518,6 +628,14 @@ impl CapacityView {
             return Some(note(
                 Lucide::TriangleAlert,
                 fill(t.cap_start_missing, &[("name", from)]),
+                Tone::Warning,
+                cx,
+            ));
+        }
+        if plan.too_big {
+            return Some(note(
+                Lucide::TriangleAlert,
+                t.cap_too_big,
                 Tone::Warning,
                 cx,
             ));
@@ -609,6 +727,13 @@ impl CapacityView {
     }
 }
 
+fn limit_message(error: LimitError, t: &'static Strings) -> &'static str {
+    match error {
+        LimitError::Invalid => t.cap_limit_invalid,
+        LimitError::TooLarge => t.cap_limit_too_large,
+    }
+}
+
 /// Một dòng kết quả: số thứ tự · tên · đường dẫn · dung lượng, gọn trong một dòng.
 fn result_row(position: usize, item: &SizedItem, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -659,15 +784,26 @@ impl Render for CapacityView {
             (job.is_running(), job.status().clone())
         };
 
-        let limit = parse_gb(&self.limit.read(cx).value());
-        let from = self.from.read(cx).value().to_string();
-        let plan = self.plan(limit, &from);
+        let limit_result = self.limit_bytes(cx);
+        let limit = limit_result.ok();
+        let from = self.start_from(cx);
+        let plan = self.plan(limit, &from, cx);
+        let computing = plan.is_none() && limit.is_some() && self.pending_plan.is_some();
+        let nothing_picked = self.selected_kinds().is_empty()
+            && parse_extensions(&self.types.read(cx).value()).is_empty();
+        let blocker = if self.sources.is_empty() {
+            Some(t.hint_add_source)
+        } else if nothing_picked {
+            Some(t.hint_pick_kind)
+        } else {
+            limit_result.err().map(|error| limit_message(error, t))
+        };
         let has_selection = plan.as_ref().is_some_and(|plan| !plan.selected.is_empty());
 
         let panel = RunPanel::new(t.cap_scan, lang, status)
             .primary_icon(Lucide::ScanSearch)
             .compact(true)
-            .blocker(self.sources.is_empty().then_some(t.hint_add_source))
+            .blocker(blocker)
             .on_run(cx.listener(|this, _, _, cx| this.scan(cx)))
             .on_cancel(cx.listener(|this, _, _, cx| {
                 this.job.update(cx, |job, _| job.cancel());
@@ -691,8 +827,9 @@ impl Render for CapacityView {
             .gap(layout::SECTION_GAP)
             .child(self.sources_card(t, running, cx))
             .child(self.scan_card(t, running, cx))
-            .child(self.algo_card(t, running, limit.is_some(), cx))
+            .child(self.algo_card(t, running, limit_result.err(), cx))
             .child(panel)
+            .children(computing.then(|| note(Lucide::ScanSearch, t.cap_computing, Tone::Info, cx)))
             .children(self.results_block(t, plan.as_ref(), limit, cx))
     }
 }

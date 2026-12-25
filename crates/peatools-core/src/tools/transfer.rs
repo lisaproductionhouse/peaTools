@@ -26,6 +26,7 @@
 //! khi đích đã có file cùng tên. File trùng tên với một file vừa được đặt vào đích CHÍNH TRONG LẦN CHẠY NÀY thì không bao
 //! giờ bị ghi đè (chọn Ghi đè cũng đổi tên), để một file nguồn không xoá mất file nguồn khác.
 
+use std::ops::ControlFlow;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fmt, fs, io,
@@ -649,6 +650,21 @@ pub fn run(
     on_conflict: OnConflict,
     mut progress: impl FnMut(usize, usize, &str),
 ) -> io::Result<Summary> {
+    run_with(files, dest, action, on_conflict, |done, total, src, _| {
+        progress(done, total, &file_name(src));
+        ControlFlow::Continue(())
+    })
+}
+
+/// Như [`run`] nhưng báo kết quả của từng file, và dừng sau file hiện tại khi `on_file` trả `Break` (người dùng
+/// bấm Huỷ). Các file đã xử lý vẫn giữ nguyên kết quả; `Summary::total` là tổng số file được giao.
+pub fn run_with(
+    files: &[PathBuf],
+    dest: &Path,
+    action: Action,
+    on_conflict: OnConflict,
+    mut on_file: impl FnMut(usize, usize, &Path, &Outcome) -> ControlFlow<()>,
+) -> io::Result<Summary> {
     fs::create_dir_all(dest)?;
     let total = files.len();
     let mut summary = Summary { total, ..Summary::default() };
@@ -656,8 +672,11 @@ pub fn run(
     for (i, src) in files.iter().enumerate() {
         let name = file_name(src);
         let outcome = transfer_one(src, dest, &name, action, on_conflict, &mut claimed);
+        let stop = on_file(i + 1, total, src, &outcome).is_break();
         summary.record(&name, outcome);
-        progress(i + 1, total, &name);
+        if stop {
+            break;
+        }
     }
     Ok(summary)
 }

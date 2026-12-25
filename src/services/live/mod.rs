@@ -4,6 +4,10 @@
 //! trong lúc gọi mạng (lấy dữ liệu cần gửi, thả khoá, gọi, khoá lại để áp kết quả).
 
 mod backend;
+mod capacity;
+mod cleanup;
+mod convert;
+mod files;
 mod processor;
 
 use std::collections::hash_map::DefaultHasher;
@@ -15,7 +19,9 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use peatools_core::api::ApiClient;
 use peatools_core::models::Notification;
 use peatools_core::service::{PayError, Service, SyncEvent, SyncRequest};
-use peatools_core::session::{BalanceSync, ConfigOutcome, LoginRequest, RunBlocked, Session};
+use peatools_core::session::{
+    BalanceSync, ConfigOutcome, Deduction, LoginRequest, RunBlocked, Session,
+};
 use peatools_core::{diag, lang::Lang as CoreLang, session, system};
 use serde_json::Value;
 
@@ -225,21 +231,7 @@ impl LiveCore {
             });
         }
         match self.service.charge(&token, tool_key) {
-            Ok(deduction) => {
-                {
-                    let mut session = self.session();
-                    // Đã đăng xuất / đổi tài khoản trong lúc chờ thì không áp số dư cũ.
-                    if session.token() == token {
-                        session.apply_deduction(&deduction);
-                    }
-                }
-                self.notify_changed();
-                Ok(Charge {
-                    token,
-                    gold: deduction.gold_deducted,
-                    coin: deduction.coin_deducted,
-                })
-            }
+            Ok(deduction) => Ok(self.apply_deduction(&token, &deduction)),
             Err(PayError::Rejected(message)) => {
                 let t = self.strings();
                 let reason = message.unwrap_or_else(|| t.err_unknown.to_string());
@@ -252,6 +244,23 @@ impl LiveCore {
                 "{}: {e}",
                 self.strings().err_network
             ))),
+        }
+    }
+
+    /// Áp số dư server vừa trả (kể cả khi server tự trừ trong request chuyển đổi).
+    fn apply_deduction(&self, token: &str, deduction: &Deduction) -> Charge {
+        {
+            let mut session = self.session();
+            // Đã đăng xuất / đổi tài khoản trong lúc chờ thì không áp số dư cũ.
+            if session.token() == token {
+                session.apply_deduction(deduction);
+            }
+        }
+        self.notify_changed();
+        Charge {
+            token: token.to_owned(),
+            gold: deduction.gold_deducted,
+            coin: deduction.coin_deducted,
         }
     }
 

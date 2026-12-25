@@ -1,5 +1,7 @@
 //! 6 thông số bù trừ dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
 
+use peatools_core::tools::convert::{self, Stepper};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Param {
     Exposure,
@@ -36,11 +38,25 @@ impl Param {
     pub const fn slot(self) -> usize {
         self as usize
     }
+
+    /// Bước và khoảng của thông số theo thang đo thật (bản cũ). WB là nhiệt độ màu Kelvin.
+    fn scale(self) -> Stepper {
+        match self {
+            Param::Exposure => convert::STEP_EXPOSURE,
+            Param::Brightness => convert::STEP_BRIGHTNESS,
+            Param::Wb => convert::STEP_TEMP,
+            Param::Tint => convert::STEP_TINT,
+            Param::Shadows => convert::STEP_SHADOWS,
+            Param::Sat => convert::STEP_SATURATION,
+        }
+    }
+
+    /// Số nấc tối đa theo mỗi chiều.
+    fn max_steps(self) -> i32 {
+        (self.scale().max / self.scale().step).round() as i32
+    }
 }
 
-/// Số nấc tối đa theo mỗi chiều (Exposure: 100 nấc × 0.1 = ±10.0; còn lại ±100).
-/// Đây là giới hạn tạm — chỉnh lại theo thang đo thật của từng thông số.
-const MAX_STEPS: i32 = 100;
 /// Giữ Shift khi bấm − / + để nhảy nhiều nấc một lúc.
 const BIG_STEP: i32 = 10;
 
@@ -71,35 +87,32 @@ impl Adjustments {
     pub fn nudge(&mut self, param: Param, direction: i32, big: bool) {
         let unit = if big { BIG_STEP } else { 1 };
         let item = &mut self.items[param.slot()];
-        item.steps = (item.steps + direction.signum() * unit).clamp(-MAX_STEPS, MAX_STEPS);
+        item.steps =
+            (item.steps + direction.signum() * unit).clamp(-param.max_steps(), param.max_steps());
     }
 
-    /// Giá trị thực: Exposure = nấc × 0.1; các thông số còn lại là số nguyên.
+    /// Giá trị thực = số nấc × bước (làm tròn 2 số lẻ để không sinh `0.30000000000000004`).
     pub fn value(&self, param: Param) -> f64 {
         let steps = f64::from(self.items[param.slot()].steps);
-        if param == Param::Exposure {
-            steps / 10.0
-        } else {
-            steps
-        }
+        (steps * param.scale().step * 100.0).round() / 100.0
     }
 
     /// Chuỗi hiển thị: `+0.3`, `-2`, `0.0`, `0`.
     pub fn display(&self, param: Param) -> String {
-        let steps = self.items[param.slot()].steps;
-        match (param, steps) {
-            (Param::Exposure, 0) => "0.0".to_owned(),
-            (Param::Exposure, s) => format!("{:+.1}", f64::from(s) / 10.0),
-            (_, 0) => "0".to_owned(),
-            (_, s) => format!("{s:+}"),
+        let value = self.value(param);
+        match param {
+            Param::Exposure if value == 0.0 => "0.0".to_owned(),
+            Param::Exposure => format!("{value:+.1}"),
+            _ if value == 0.0 => "0".to_owned(),
+            _ => format!("{value:+}"),
         }
     }
 
     /// Các thông số đang bật (trừ thông số bị khoá) kèm giá trị bù trừ.
-    pub fn active(&self, locked: Option<Param>) -> Vec<(Param, f64)> {
+    pub fn active(&self, locked: &[Param]) -> Vec<(Param, f64)> {
         Param::ALL
             .into_iter()
-            .filter(|param| Some(*param) != locked && self.is_enabled(*param))
+            .filter(|param| !locked.contains(param) && self.is_enabled(*param))
             .map(|param| (param, self.value(param)))
             .collect()
     }
@@ -136,7 +149,21 @@ mod tests {
         for _ in 0..30 {
             adjustments.nudge(Param::Tint, 1, true);
         }
-        assert_eq!(adjustments.display(Param::Tint), "+100");
+        assert_eq!(adjustments.display(Param::Tint), "+150");
+    }
+
+    #[test]
+    fn scales_follow_the_real_sliders() {
+        let mut adjustments = Adjustments::default();
+        // WB là nhiệt độ màu: mỗi nấc 50 K.
+        adjustments.nudge(Param::Wb, 1, false);
+        assert_eq!(adjustments.display(Param::Wb), "+50");
+        for _ in 0..100 {
+            adjustments.nudge(Param::Exposure, -1, true);
+            adjustments.nudge(Param::Brightness, 1, true);
+        }
+        assert_eq!(adjustments.display(Param::Exposure), "-5.0");
+        assert_eq!(adjustments.display(Param::Brightness), "+50");
     }
 
     #[test]
@@ -146,8 +173,8 @@ mod tests {
         adjustments.set_enabled(Param::Wb, true);
         adjustments.nudge(Param::Wb, 1, false);
 
-        let active = adjustments.active(Some(Param::Wb));
+        let active = adjustments.active(&[Param::Wb]);
         assert_eq!(active, vec![(Param::Exposure, 0.0)]);
-        assert_eq!(adjustments.active(None).len(), 2);
+        assert_eq!(adjustments.active(&[]).len(), 2);
     }
 }

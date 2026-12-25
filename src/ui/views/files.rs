@@ -91,7 +91,8 @@ impl FilesView {
             source_dir: None,
             filter: None,
             filter_invalid: false,
-            exact_ext: false,
+            // Mặc định khớp cả tên lẫn đuôi (như bản cũ).
+            exact_ext: true,
             on_conflict: ConflictPolicy::default(),
             mode: TransferMode::default(),
             results: None,
@@ -417,6 +418,7 @@ fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
         LogStatus::Renamed => (Lucide::Pencil, theme.info, t.log_renamed),
         LogStatus::Skipped => (Lucide::SkipForward, theme.muted_foreground, t.log_skipped),
         LogStatus::Failed => (Lucide::CircleX, theme.danger, t.log_failed),
+        LogStatus::Missing => (Lucide::SearchX, theme.warning, t.log_missing),
     };
     let detail_color = if entry.status == LogStatus::Failed {
         theme.danger
@@ -461,7 +463,9 @@ fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
                 .text_right()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format_size(entry.size)),
+                .when(entry.status != LogStatus::Missing, |this| {
+                    this.child(format_size(entry.size))
+                }),
         )
         .into_any_element()
 }

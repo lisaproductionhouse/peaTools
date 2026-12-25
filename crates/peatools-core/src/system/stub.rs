@@ -21,3 +21,8 @@ pub fn autostart_enabled() -> bool {
 pub fn set_autostart(_enable: bool) -> Result<(), String> {
     Err("Khởi động cùng Windows chỉ hỗ trợ trên Windows.".into())
 }
+
+/// Mở và chọn file trong Explorer chỉ có trên Windows.
+pub fn reveal_in_explorer(_folders: &[(std::path::PathBuf, Vec<String>)]) -> Result<(), String> {
+    Err("Chọn trong Explorer chỉ hỗ trợ trên Windows.".into())
+}

@@ -114,6 +114,8 @@ impl AppShell {
         let nle_view =
             cx.new(|cx| NleConvertView::new(state.clone(), processor.clone(), window, cx));
         let preset_view = cx.new(|cx| PresetView::new(state.clone(), processor.clone(), cx));
+        // Giá ở đầu trang đổi theo chế độ Preset đang chọn.
+        let observe_preset = cx.observe(&preset_view, |_, _, cx| cx.notify());
         let mix_view = cx.new(|cx| C1XmpMixView::new(state.clone(), processor.clone(), cx));
         let list_view = cx.new(|cx| ListView::new(state.clone(), processor.clone(), window, cx));
         let files_view = cx.new(|cx| FilesView::new(state.clone(), processor.clone(), window, cx));
@@ -140,7 +142,12 @@ impl AppShell {
             settings_view,
             notice_panel,
             _subscriptions: {
-                let mut subscriptions = vec![observe_state, on_state_event, sync_login_form];
+                let mut subscriptions = vec![
+                    observe_state,
+                    on_state_event,
+                    sync_login_form,
+                    observe_preset,
+                ];
                 subscriptions.extend(submit_on_enter);
                 subscriptions
             },

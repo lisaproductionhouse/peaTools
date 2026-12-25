@@ -76,6 +76,8 @@ pub enum LogStatus {
     Renamed,
     Skipped,
     Failed,
+    /// Tên có trong danh sách lọc nhưng không có file nào khớp.
+    Missing,
 }
 
 /// Một dòng trong "Nhật ký / Danh sách file kết quả".

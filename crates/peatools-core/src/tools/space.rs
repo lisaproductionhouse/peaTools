@@ -90,6 +90,8 @@ pub struct SpaceScan {
     pub include_image: bool,
     /// Tên file (không đuôi) bắt đầu quét; rỗng là từ đầu.
     pub start_stem: String,
+    /// Đuôi quét thêm ngoài các loại trên (chữ thường, kèm dấu chấm, như ".braw").
+    pub extra_exts: Vec<String>,
 }
 
 /// `get_opt_dirs`: giữ các ô đường dẫn tồn tại (file cũng được tính là tồn tại, như `os.path.exists`), chuẩn hoá.
@@ -179,7 +181,8 @@ pub fn scan_pool(scan: &SpaceScan) -> Vec<PoolItem> {
             let valid = (scan.include_dirs && e.is_dir)
                 || (scan.include_video && has_ext(VIDEO_EXTS, &ext))
                 || (scan.include_raw && has_ext(RAW_EXTS, &ext))
-                || (scan.include_image && is_image_ext(&ext));
+                || (scan.include_image && is_image_ext(&ext))
+                || (!e.is_dir && scan.extra_exts.contains(&ext));
             if !valid {
                 continue;
             }
@@ -235,13 +238,13 @@ pub enum SelectError {
 }
 
 /// Chế độ "Lần lượt": lấy từ trên xuống cho tới khi gặp mục đầu tiên không còn vừa thì dừng hẳn.
-fn select_sequential(pool: &[PoolItem], limit_bytes: u64) -> Selection {
+fn select_sequential(sizes: &[u64], limit_bytes: u64) -> Selection {
     let mut picked = Vec::new();
     let mut total = 0u64;
-    for (i, item) in pool.iter().enumerate() {
-        if total + item.size <= limit_bytes {
+    for (i, &size) in sizes.iter().enumerate() {
+        if total + size <= limit_bytes {
             picked.push(i);
-            total += item.size;
+            total += size;
         } else {
             break;
         }
@@ -271,13 +274,13 @@ pub fn check_select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Re
 
 /// Chế độ "Tổ hợp": bài toán cái túi tính theo MiB (làm tròn lên) để vừa đầy hạn mức nhất, rồi nhét thêm các mục còn
 /// lại từ lớn tới nhỏ nếu còn chỗ. Cách phá thế hòa và thứ tự kết quả giữ đúng như Python (xem chú thích từng bước).
-fn select_knapsack(pool: &[PoolItem], limit_bytes: u64) -> Result<Selection, SelectError> {
+fn select_knapsack(sizes: &[u64], limit_bytes: u64) -> Result<Selection, SelectError> {
     let capacity = (limit_bytes / MIB) as usize;
-    let candidates: Vec<(usize, usize)> = pool
+    let candidates: Vec<(usize, usize)> = sizes
         .iter()
         .enumerate()
-        .filter_map(|(i, it)| {
-            let weight = it.size.div_ceil(MIB) as usize;
+        .filter_map(|(i, &size)| {
+            let weight = size.div_ceil(MIB) as usize;
             (weight <= capacity).then_some((weight, i))
         })
         .collect();
@@ -312,14 +315,14 @@ fn select_knapsack(pool: &[PoolItem], limit_bytes: u64) -> Result<Selection, Sel
         }
     }
     picked.reverse();
-    let mut total: u64 = picked.iter().map(|&i| pool[i].size).sum();
+    let mut total: u64 = picked.iter().map(|&i| sizes[i]).sum();
 
-    let mut remaining: Vec<usize> = (0..pool.len()).filter(|i| !picked.contains(i)).collect();
-    remaining.sort_by(|&a, &b| pool[b].size.cmp(&pool[a].size)); // ổn định: bằng nhau thì giữ thứ tự quét
+    let mut remaining: Vec<usize> = (0..sizes.len()).filter(|i| !picked.contains(i)).collect();
+    remaining.sort_by(|&a, &b| sizes[b].cmp(&sizes[a])); // ổn định: bằng nhau thì giữ thứ tự quét
     for i in remaining {
-        if total + pool[i].size <= limit_bytes {
+        if total + sizes[i] <= limit_bytes {
             picked.push(i);
-            total += pool[i].size;
+            total += sizes[i];
         }
     }
     Ok(Selection { picked, total })
@@ -327,7 +330,12 @@ fn select_knapsack(pool: &[PoolItem], limit_bytes: u64) -> Result<Selection, Sel
 
 /// Chọn mục theo chế độ. `limit_bytes` lấy từ `parse_limit`.
 pub fn select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Result<Selection, SelectError> {
-    if sequential { Ok(select_sequential(pool, limit_bytes)) } else { select_knapsack(pool, limit_bytes) }
+    select_sizes(&pool.iter().map(|it| it.size).collect::<Vec<_>>(), limit_bytes, sequential)
+}
+
+/// Như [`select`] nhưng chỉ cần kích thước (giao diện tính lại khi người dùng đổi hạn mức mà không quét lại).
+pub fn select_sizes(sizes: &[u64], limit_bytes: u64, sequential: bool) -> Result<Selection, SelectError> {
+    if sequential { Ok(select_sequential(sizes, limit_bytes)) } else { select_knapsack(sizes, limit_bytes) }
 }
 
 /// "x.xxxx GB" như `f"{size / (1024**3):.4f} GB"`.
@@ -387,6 +395,7 @@ mod tests {
 
     fn scan_all(dir: &Path) -> SpaceScan {
         SpaceScan {
+            extra_exts: Vec::new(),
             dirs: vec![dir.to_path_buf()],
             include_dirs: true,
             include_video: true,

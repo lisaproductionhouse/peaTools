@@ -21,15 +21,16 @@ mod tree;
 
 pub use account::{Account, Session, Wallet, XuExpiry};
 pub use capacity::{
-    CapacityKind, CapacityMode, CapacityPlan, SizedItem, parse_gb, plan as plan_capacity,
+    CapacityKind, CapacityMode, CapacityPlan, LimitError, SizedItem, effective_limit,
+    plan as plan_capacity,
 };
-pub use cleanup::{CleanAction, JunkItem, JunkKind};
-pub use ext::{ALL_RAW_EXTENSIONS, RAW_EXTENSIONS, merge_extensions, parse_extensions};
+pub use cleanup::{CleanAction, CleanOptions, JunkItem, JunkKind, KEEP_TYPES};
+pub use ext::{RAW_EXTENSIONS, merge_extensions, parse_extensions};
 pub use files::{ConflictPolicy, FilterSource, LogEntry, LogStatus, TransferMode};
 pub use jobs::{
-    CapacityScanRequest, CleanRequest, JobError, JobKind, JobPayload, JobProgress, JobReport,
-    JobRequest, ListRequest, MixRequest, NleRequest, PresetRequest, ScanJunkRequest,
-    TransferRequest,
+    CapacityScanRequest, CleanRequest, ConversionResult, FileFailure, JobError, JobKind,
+    JobPayload, JobProgress, JobReport, JobRequest, ListRequest, MixRequest, NleRequest,
+    PresetRequest, ScanJunkRequest, TransferRequest, UnsavedFile,
 };
 pub use list::{ExtensionFilter, ListFormat, ListMode};
 pub use nle::{COMMON_FPS, FrameFormat, NleFormat, parse_fps};

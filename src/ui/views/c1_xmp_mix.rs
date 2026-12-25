@@ -10,13 +10,13 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, MixRequest};
+use crate::domain::{ConversionResult, JobPayload, JobRequest, MixRequest};
 use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, failure_list, hint, pick_path};
 
 pub struct C1XmpMixView {
     state: Entity<AppState>,
@@ -26,6 +26,8 @@ pub struct C1XmpMixView {
     template: Option<PathBuf>,
     /// File vừa chọn không phải `.xmp`.
     template_invalid: bool,
+    /// File lỗi của lượt chạy gần nhất.
+    result: ConversionResult,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -36,13 +38,24 @@ impl C1XmpMixView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let table = cx.new(|cx| ParamTable::new(state.clone(), cx).columns(2));
+        let table = cx.new(|cx| {
+            ParamTable::new(state.clone(), cx)
+                .columns(2)
+                .with_rotation()
+        });
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&table, |_, _, cx| cx.notify()),
             // Đang chạy thì khoá luôn bảng thông số.
             cx.observe(&job, |this, job, cx| {
+                this.result = match job.read(cx).status() {
+                    JobStatus::Done(report) => match &*report.payload {
+                        JobPayload::Conversion(result) => result.clone(),
+                        _ => ConversionResult::default(),
+                    },
+                    _ => ConversionResult::default(),
+                };
                 let running = job.read(cx).is_running();
                 this.table
                     .update(cx, |table, cx| table.set_disabled(running, cx));
@@ -57,6 +70,7 @@ impl C1XmpMixView {
             cos_dir: None,
             template: None,
             template_invalid: false,
+            result: ConversionResult::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -84,22 +98,30 @@ impl C1XmpMixView {
         });
     }
 
+    /// Hỏi thư mục lưu `.xmp` (như bản cũ) rồi chạy.
     fn run(&mut self, cx: &mut Context<Self>) {
         let (Some(cos_dir), Some(template_xmp)) = (self.cos_dir.clone(), self.template.clone())
         else {
             return;
         };
-        let params = self.table.read(cx).active();
-        if params.is_empty() {
+        let (params, rotation) = {
+            let table = self.table.read(cx);
+            (table.active(), table.rotation())
+        };
+        if params.is_empty() && !rotation {
             return;
         }
-
-        let request = JobRequest::C1XmpMix(MixRequest {
-            cos_dir,
-            template_xmp,
-            params,
+        let prompt = i18n::strings(self.state.read(cx).lang()).mix_choose_output;
+        pick_path(true, prompt, cx, move |this: &mut Self, output_dir, cx| {
+            let request = JobRequest::C1XmpMix(MixRequest {
+                cos_dir,
+                template_xmp,
+                params,
+                rotation,
+                output_dir,
+            });
+            this.job.update(cx, |job, cx| job.start(request, cx));
         });
-        self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
     /// Lý do chưa chạy được (`None` = sẵn sàng).
@@ -108,7 +130,7 @@ impl C1XmpMixView {
             Some(t.hint_pick_cos)
         } else if self.template.is_none() {
             Some(t.hint_pick_template)
-        } else if self.table.read(cx).active().is_empty() {
+        } else if self.table.read(cx).active().is_empty() && !self.table.read(cx).rotation() {
             Some(t.hint_pick_param)
         } else {
             None
@@ -189,6 +211,7 @@ impl Render for C1XmpMixView {
             (job.is_running(), job.status().clone())
         };
         let blocker = self.blocker(t, cx);
+        let failures = failure_list(t, &self.result.failures, None, cx);
 
         v_flex()
             .w_full()
@@ -208,6 +231,7 @@ impl Render for C1XmpMixView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(failures)
     }
 }
 

@@ -7,17 +7,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::domain::{JobRequest, PresetMode, PresetRequest};
-use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::domain::{ConversionResult, JobPayload, JobRequest, PresetMode, PresetRequest};
+use crate::i18n::{self, Strings, fill};
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, hint, pick_path};
+use crate::ui::widgets::{Card, ParamTable, PathPicker, RunPanel, failure_list, hint, pick_path};
 
 pub struct PresetView {
     state: Entity<AppState>,
@@ -25,6 +27,9 @@ pub struct PresetView {
     table: Entity<ParamTable>,
     mode: PresetMode,
     source_dir: Option<PathBuf>,
+    processor: Arc<dyn Processor>,
+    /// File lỗi / chưa ghi được của lượt chạy gần nhất.
+    result: ConversionResult,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -34,7 +39,7 @@ impl PresetView {
         processor: Arc<dyn Processor>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let job = cx.new(|_| JobController::new(processor));
+        let job = cx.new(|_| JobController::new(processor.clone()));
         let table = cx.new(|cx| ParamTable::new(state.clone(), cx).columns(2));
 
         let subscriptions = vec![
@@ -42,6 +47,13 @@ impl PresetView {
             cx.observe(&table, |_, _, cx| cx.notify()),
             // Đang chạy thì khoá luôn bảng thông số.
             cx.observe(&job, |this, job, cx| {
+                this.result = match job.read(cx).status() {
+                    JobStatus::Done(report) => match &*report.payload {
+                        JobPayload::Conversion(result) => result.clone(),
+                        _ => ConversionResult::default(),
+                    },
+                    _ => ConversionResult::default(),
+                };
                 let running = job.read(cx).is_running();
                 this.table
                     .update(cx, |table, cx| table.set_disabled(running, cx));
@@ -55,8 +67,14 @@ impl PresetView {
             table,
             mode: PresetMode::default(),
             source_dir: None,
+            processor,
+            result: ConversionResult::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn mode(&self) -> PresetMode {
+        self.mode
     }
 
     // ── Hành động ────────────────────────────────────────────────────────
@@ -65,7 +83,7 @@ impl PresetView {
         self.mode = mode;
         // C1→C1 tự khoá WB, LR→LR tự khoá Brightness.
         self.table
-            .update(cx, |table, cx| table.set_locked(mode.locked_param(), cx));
+            .update(cx, |table, cx| table.set_locked(mode.locked_params(), cx));
         cx.notify();
     }
 
@@ -96,6 +114,22 @@ impl PresetView {
             offsets,
         });
         self.job.update(cx, |job, cx| job.start(request, cx));
+    }
+
+    /// Ghi lại các file đã trả phí nhưng chưa ghi được (không gọi server lần nữa).
+    fn save_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let files = std::mem::take(&mut self.result.unsaved);
+        let total = files.len();
+        self.result.unsaved = self.processor.save_unsaved(files);
+        let saved = total - self.result.unsaved.len();
+        let t = i18n::strings(self.state.read(cx).lang());
+        let note = if self.result.unsaved.is_empty() {
+            Notification::success(fill(t.conv_saved_again, &[("n", saved.to_string())]))
+        } else {
+            Notification::error(t.conv_unsaved_note)
+        };
+        window.push_notification(note, cx);
+        cx.notify();
     }
 
     /// Lý do chưa chạy được (`None` = sẵn sàng).
@@ -180,6 +214,16 @@ impl Render for PresetView {
             (job.is_running(), job.status().clone())
         };
         let blocker = self.blocker(t, cx);
+        let save_again = (!self.result.unsaved.is_empty()).then(|| {
+            Button::new("save-unsaved")
+                .primary()
+                .small()
+                .icon(Lucide::Save)
+                .label(t.conv_save_again)
+                .on_click(cx.listener(|this, _, window, cx| this.save_again(window, cx)))
+                .into_any_element()
+        });
+        let failures = failure_list(t, &self.result.failures, save_again, cx);
 
         v_flex()
             .w_full()
@@ -200,5 +244,6 @@ impl Render for PresetView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(failures)
     }
 }

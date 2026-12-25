@@ -13,8 +13,10 @@ use tempfile::TempDir;
 
 use super::{LiveBackend, LiveCore, LiveProcessor};
 use crate::domain::{
-    Cost, ExtensionFilter, JobError, JobPayload, JobRequest, ListMode, ListRequest, NoticeLevel,
-    Screen,
+    CapacityKind, CapacityMode, CapacityScanRequest, CleanAction, CleanOptions, CleanRequest,
+    ConflictPolicy, Cost, ExtensionFilter, FilterSource, JobError, JobPayload, JobReport,
+    JobRequest, JunkKind, ListMode, ListRequest, LogStatus, MixRequest, NoticeLevel, Param,
+    PresetMode, PresetRequest, ScanJunkRequest, Screen, TransferMode, TransferRequest,
 };
 use crate::services::{Backend, LoginError, MockProcessor, Processor, ProgressHandle};
 
@@ -27,7 +29,7 @@ struct Flags {
 }
 
 const CONFIG: &str = r#"{
-    "costs": {"tools": 2, "nle": "1.5"},
+    "costs": {"tools": 2, "nle": "1.5", "clean": 2, "opt": 3, "c1_xmp": 4},
     "costs_mode": {"tools": "gold", "nle": "mixed"},
     "notifications": [
         {"is_active": 1, "text": "Bảo trì tối nay\nTừ 23h", "link": "https://peamark.com/tin"},
@@ -61,6 +63,18 @@ fn handle(flags: &Flags, request: &Recorded) -> Reply {
             r#"{"status": "success", "new_gold": 8, "new_coin": 7, "gold_deducted": 2, "coin_deducted": 0}"#,
         ),
         "/log_usage.php" => Reply::json(200, r#"{"status": "success"}"#),
+        "/lr_xmp_to_c1.php" if request.body.contains("b.lrtemplate") => {
+            Reply::json(200, r#"{"status": "error", "message": "File preset lỗi"}"#)
+        }
+        "/lr_xmp_to_c1.php" => Reply::json(
+            200,
+            r#"{"status": "success", "costyle_content": "<SL/>", "new_gold": 9, "gold_deducted": 1}"#,
+        ),
+        "/c1_to_xmp.php" => Reply::json(
+            200,
+            r#"{"status": "success", "new_gold": 6, "gold_deducted": 4, "results": [{"filename": "x.cos", "status": "success",
+                "xmp_content": "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\" crs:WhiteBalance=\"Custom\" crs:Temperature=\"6100\" crs:Tint=\"+7\"/></rdf:RDF></x:xmpmeta>"}]}"#,
+        ),
         _ => Reply::json(404, "{}"),
     }
 }
@@ -340,4 +354,389 @@ fn settings_are_saved_in_the_config_file() {
     assert_eq!(preferences.lang, crate::domain::Lang::Zh);
     assert_eq!(preferences.appearance, crate::domain::Appearance::Light);
     assert!(preferences.minimize_to_tray);
+}
+
+impl Harness {
+    fn run(&self, request: JobRequest) -> Result<JobReport, JobError> {
+        self.processor.run(request, &ProgressHandle::default())
+    }
+
+    fn write(&self, relative: &str, size: usize) -> PathBuf {
+        let path = self.dir.path().join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, vec![b'x'; size]).unwrap();
+        path
+    }
+}
+
+#[test]
+fn transfer_copies_matches_from_subfolders_and_lists_missing_names() {
+    let h = harness();
+    h.login();
+    h.write("src/a.ARW", 10);
+    h.write("src/day2/b.ARW", 20);
+    h.write("src/day2/c.jpg", 30);
+    let list = h.write("chon.txt", 0);
+    fs::write(&list, "a.ARW\nb.arw\nzz.ARW\nb\n").unwrap();
+    let dest = h.dir.path().join("out");
+
+    let request = |mode| {
+        JobRequest::Transfer(TransferRequest {
+            source_dir: h.dir.path().join("src"),
+            dest_dir: dest.clone(),
+            filter: Some(FilterSource::TextFile(list.clone())),
+            exact_ext: true,
+            extensions: ExtensionFilter::Only(vec!["arw".into()]),
+            on_conflict: ConflictPolicy::Rename,
+            mode,
+        })
+    };
+    let report = h.run(request(TransferMode::Copy)).unwrap();
+    assert_eq!((report.processed, report.skipped), (2, 0));
+    let JobPayload::Log(entries) = &*report.payload else {
+        panic!("phải trả nhật ký");
+    };
+    // Tên không tìm thấy lên đầu; tên không đuôi kèm gợi ý.
+    assert_eq!(entries[0].status, LogStatus::Missing);
+    assert!(
+        entries
+            .iter()
+            .filter(|e| e.status == LogStatus::Missing)
+            .any(|e| !e.detail.is_empty())
+    );
+    assert!(dest.join("a.ARW").exists() && dest.join("b.ARW").exists());
+    assert!(
+        h.server.requests_to("/deduct_balance.php").is_empty(),
+        "miễn phí"
+    );
+
+    // Chạy lại ở chế độ di chuyển: trùng tên thì đổi tên, file gốc không còn.
+    let report = h.run(request(TransferMode::Move)).unwrap();
+    assert_eq!(report.processed, 2);
+    assert!(dest.join("a_1.ARW").exists() && !h.dir.path().join("src/a.ARW").exists());
+}
+
+#[test]
+fn transfer_refuses_same_folder_and_reports_when_nothing_has_the_extension() {
+    let h = harness();
+    h.login();
+    h.write("src/a.jpg", 1);
+    let src = h.dir.path().join("src");
+    let request = |dest: PathBuf| {
+        JobRequest::Transfer(TransferRequest {
+            source_dir: src.clone(),
+            dest_dir: dest,
+            filter: None,
+            exact_ext: true,
+            extensions: ExtensionFilter::Only(vec!["arw".into()]),
+            on_conflict: ConflictPolicy::Skip,
+            mode: TransferMode::Copy,
+        })
+    };
+    assert!(matches!(
+        h.run(request(src.clone())),
+        Err(JobError::Failed(_))
+    ));
+    assert!(matches!(
+        h.run(request(h.dir.path().join("out"))),
+        Err(JobError::Failed(_))
+    ));
+}
+
+#[test]
+fn cleanup_charges_the_scan_only_then_moves_into_to_delete_and_renames_the_kept_copy() {
+    let h = harness();
+    h.login();
+    let project = h.dir.path().join("P");
+    let kept = h.write("P/sub/IMG(1).jpg", 100);
+    h.write("P/sub/IMG.jpg", 100);
+    // Bản "(1)" mới hơn → được giữ.
+    fs::File::options()
+        .write(true)
+        .open(&kept)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .unwrap();
+
+    let report = h
+        .run(JobRequest::ScanJunk(ScanJunkRequest {
+            project_dir: project.clone(),
+            kind: JunkKind::Duplicate,
+            options: CleanOptions {
+                strip_suffix: true,
+                ..CleanOptions::default()
+            },
+        }))
+        .unwrap();
+    let JobPayload::Junk(items) = &*report.payload else {
+        panic!("phải trả danh sách rác");
+    };
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        PathBuf::from(&items[0].path),
+        PathBuf::from("sub").join("IMG.jpg")
+    );
+    assert_eq!(items[0].rename_kept_to.as_deref(), Some("IMG.jpg"));
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
+    assert!(
+        h.server.requests_to("/log_usage.php")[0]
+            .body
+            .contains("DUPLICATE")
+    );
+
+    let report = h
+        .run(JobRequest::Clean(CleanRequest {
+            project_dir: project.clone(),
+            action: CleanAction::MoveToDelete,
+            items: items.clone(),
+        }))
+        .unwrap();
+    assert_eq!((report.processed, report.skipped), (1, 0));
+    assert_eq!(report.backup_dir, Some(project.join("TO_DELETE")));
+    assert!(
+        project
+            .join("TO_DELETE")
+            .join("sub")
+            .join("IMG.jpg")
+            .exists()
+    );
+    assert!(
+        project.join("sub").join("IMG.jpg").exists(),
+        "bản giữ lấy lại tên gọn"
+    );
+    assert!(!kept.exists());
+    assert_eq!(
+        h.server.requests_to("/deduct_balance.php").len(),
+        1,
+        "dời không tính phí"
+    );
+}
+
+#[test]
+fn cleanup_keeps_the_ticked_types() {
+    let h = harness();
+    h.login();
+    // Ảnh non-RAW chỉ tính khi có file RAW gốc cùng tên.
+    h.write("P/a.arw", 2);
+    h.write("P/a.jpg", 1);
+    h.write("P/b.arw", 2);
+    h.write("P/b.psd", 1);
+    h.write("P/lone.jpg", 1);
+    let mut options = CleanOptions::default();
+    options.keep[1] = true; // JPG
+    let report = h
+        .run(JobRequest::ScanJunk(ScanJunkRequest {
+            project_dir: h.dir.path().join("P"),
+            kind: JunkKind::NonRaw,
+            options,
+        }))
+        .unwrap();
+    let JobPayload::Junk(items) = &*report.payload else {
+        panic!("phải trả danh sách rác");
+    };
+    assert_eq!(
+        items.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(),
+        ["b.psd"]
+    );
+}
+
+#[test]
+fn capacity_scans_every_ticked_type_and_logs_the_choice() {
+    let h = harness();
+    h.login();
+    h.write("S/b_folder/x.bin", 3000);
+    h.write("S/IMG_1.ARW", 1000);
+    h.write("S/IMG_1.xmp", 10);
+    h.write("S/clip.mp4", 500);
+    h.write("S/notes.braw", 7);
+    let request = |kinds: Vec<CapacityKind>, extensions: Vec<String>| {
+        JobRequest::ScanCapacity(CapacityScanRequest {
+            sources: vec![h.dir.path().join("S")],
+            kinds,
+            extensions,
+            mode: CapacityMode::Sequential,
+            limit: 1 << 30,
+            limit_text: "1".into(),
+            from: String::new(),
+        })
+    };
+    let report = h
+        .run(request(
+            vec![CapacityKind::Folder, CapacityKind::Raw],
+            vec!["braw".into()],
+        ))
+        .unwrap();
+    let JobPayload::Items(items) = &*report.payload else {
+        panic!("phải trả danh sách");
+    };
+    let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["b_folder", "IMG_1.ARW", "notes.braw"]);
+    assert_eq!(items[0].size, 3000);
+    assert_eq!(items[1].size, 1010, "tính cả sidecar");
+    assert_eq!(items[1].extra.len(), 1);
+    let logged = h.server.requests_to("/log_usage.php");
+    assert!(logged[0].body.contains("optimize"), "{}", logged[0].body);
+    assert!(
+        logged[0].body.contains("files_selected"),
+        "{}",
+        logged[0].body
+    );
+
+    // Không có file hợp lệ thì không trừ phí.
+    let paid = h.server.requests_to("/deduct_balance.php").len();
+    assert!(
+        h.run(request(vec![CapacityKind::Image], Vec::new()))
+            .is_err()
+    );
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), paid);
+}
+
+const SAMPLE_COS: &str = r#"<?xml version="1.0"?>
+<IMG>
+	<VAR Engine="1300">
+		<DL>
+			<E K="Brightness" V="0" />
+			<E K="Exposure" V="0.2" />
+			<E K="Rotation" V="90" />
+			<E K="Saturation" V="5" />
+		</DL>
+		<AL>
+			<E K="Exposure" V="-0.3" />
+		</AL>
+	</VAR>
+</IMG>
+"#;
+
+const TEMPLATE_XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    tiff:Orientation="1" crs:WhiteBalance="Custom" crs:Temperature="5500" crs:Tint="+0" crs:Exposure2012="+0.50">
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+
+fn subfolders(dir: &std::path::Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+#[test]
+fn preset_lr_to_c1_is_converted_and_billed_by_the_server_file_by_file() {
+    let h = harness();
+    h.login();
+    h.write("LR/a.xmp", 0);
+    h.write("LR/b.lrtemplate", 0);
+    let folder = h.dir.path().join("LR");
+    let report = h
+        .run(JobRequest::Preset(PresetRequest {
+            mode: PresetMode::LrToC1,
+            source_dir: folder.clone(),
+            offsets: Vec::new(),
+        }))
+        .unwrap();
+    assert_eq!((report.processed, report.skipped), (1, 1));
+    assert_eq!(
+        fs::read_to_string(folder.join("a_Converted.costyle")).unwrap(),
+        "<SL/>"
+    );
+    let JobPayload::Conversion(result) = &*report.payload else {
+        panic!("phải trả kết quả chuyển đổi");
+    };
+    assert_eq!(result.failures[0].name, "b.lrtemplate");
+    assert_eq!(result.failures[0].reason, "File preset lỗi");
+    assert_eq!(h.server.requests_to("/lr_xmp_to_c1.php").len(), 2);
+    assert!(
+        h.server.requests_to("/deduct_balance.php").is_empty(),
+        "server tự trừ phí"
+    );
+    assert_eq!(h.backend.snapshot().account.unwrap().wallet.gold, 9);
+    assert_eq!(h.server.requests_to("/log_usage.php").len(), 1);
+}
+
+#[test]
+fn preset_c1_offsets_are_applied_in_place_after_a_backup() {
+    let h = harness();
+    h.login();
+    let folder = h.dir.path().join("C1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("x.cos"), SAMPLE_COS).unwrap();
+    let report = h
+        .run(JobRequest::Preset(PresetRequest {
+            mode: PresetMode::C1ToC1,
+            source_dir: folder.clone(),
+            offsets: vec![(Param::Exposure, 0.5)],
+        }))
+        .unwrap();
+    assert_eq!((report.processed, report.skipped), (1, 0));
+    let paid = h.server.requests_to("/deduct_balance.php");
+    assert!(paid[0].body.contains("tool_key=c1_xmp"), "{}", paid[0].body);
+    assert_ne!(
+        fs::read_to_string(folder.join("x.cos")).unwrap(),
+        SAMPLE_COS
+    );
+    let backups = subfolders(&folder);
+    assert_eq!(backups.len(), 1);
+    assert_eq!(report.backup_dir.as_ref(), Some(&backups[0]));
+    assert_eq!(
+        fs::read_to_string(backups[0].join("x.cos")).unwrap(),
+        SAMPLE_COS
+    );
+    assert!(
+        h.server.requests_to("/log_usage.php")[0]
+            .body
+            .contains("c1_to_c1")
+    );
+}
+
+#[test]
+fn mix_asks_the_server_only_when_white_balance_is_wanted() {
+    let h = harness();
+    h.login();
+    let folder = h.dir.path().join("cos");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("x.cos"), SAMPLE_COS).unwrap();
+    let template = h.dir.path().join("mau.xmp");
+    fs::write(&template, TEMPLATE_XMP).unwrap();
+    let out = h.dir.path().join("out");
+    let request = |params: Vec<(Param, f64)>, rotation| {
+        JobRequest::C1XmpMix(MixRequest {
+            cos_dir: folder.clone(),
+            template_xmp: template.clone(),
+            params,
+            rotation,
+            output_dir: out.clone(),
+        })
+    };
+
+    // Chỉ Exposure + Rotation: xử lý tại máy, trừ phí qua deduct_balance.
+    let report = h.run(request(vec![(Param::Exposure, 0.0)], true)).unwrap();
+    assert_eq!(report.processed, 1);
+    let xmp = fs::read_to_string(out.join("x.xmp")).unwrap();
+    assert!(xmp.contains("crs:Exposure2012=\"-0.30\""), "{xmp}");
+    assert!(
+        !xmp.contains("tiff:Orientation=\"1\""),
+        "đã xoay theo C1: {xmp}"
+    );
+    assert_eq!(h.server.requests_to("/deduct_balance.php").len(), 1);
+    assert!(h.server.requests_to("/c1_to_xmp.php").is_empty());
+
+    // Bật Tint (thuộc White Balance): hỏi server, server trừ phí cho cả lô.
+    let report = h.run(request(vec![(Param::Tint, 3.0)], false)).unwrap();
+    assert_eq!((report.processed, report.skipped), (1, 0));
+    assert_eq!(h.server.requests_to("/c1_to_xmp.php").len(), 1);
+    assert_eq!(
+        h.server.requests_to("/deduct_balance.php").len(),
+        1,
+        "không trừ hai lần"
+    );
+    let xmp = fs::read_to_string(out.join("x.xmp")).unwrap();
+    assert!(xmp.contains("crs:Temperature=\"6100\""), "{xmp}");
+    assert!(
+        report.backup_dir.is_some(),
+        "file .xmp cũ ở thư mục xuất được sao lưu"
+    );
 }

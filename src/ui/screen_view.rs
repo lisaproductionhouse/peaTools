@@ -45,7 +45,14 @@ impl AppShell {
         let screen = self.current;
         let (lang, cost) = {
             let state = self.state.read(cx);
-            (state.lang(), state.cost_of(screen))
+            // C1→C1 / LR→LR tính theo khoá `c1_xmp` (trùng khoá của màn Mix), khác giá LR→C1.
+            let priced =
+                if screen == Screen::Preset && self.preset_view.read(cx).mode().has_offsets() {
+                    Screen::C1XmpMix
+                } else {
+                    screen
+                };
+            (state.lang(), state.cost_of(priced))
         };
 
         let body = match screen {

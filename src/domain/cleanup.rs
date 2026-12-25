@@ -31,6 +31,33 @@ pub struct JunkItem {
     pub size: u64,
     /// Với ảnh trùng: bản gốc được giữ lại.
     pub duplicate_of: Option<String>,
+    /// Với "Xóa đuôi thừa": tên mới của bản được giữ, đổi sau khi dời / xóa bản trùng.
+    pub rename_kept_to: Option<String>,
+}
+
+/// Đuôi có thể giữ lại ở chế độ ảnh non-RAW.
+pub const KEEP_TYPES: [&str; 6] = ["DNG", "JPG", "PNG", "PSD", "TIFF", "WEBP"];
+
+/// Tuỳ chọn của từng loại quét (mặc định như bản cũ, trừ `strip_suffix`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CleanOptions {
+    /// Theo thứ tự `KEEP_TYPES`: đuôi được giữ, không tính là rác.
+    pub keep: [bool; KEEP_TYPES.len()],
+    /// Ảnh trùng: giữ bản sửa cuối; tắt thì giữ bản có tên "sạch" và ngắn nhất.
+    pub keep_newest: bool,
+    /// Ảnh trùng: bỏ hậu tố bản sao khỏi tên bản được giữ (quy tắc của bản cũ: `_1`, `-2`, `(3)`, ` copy`).
+    /// Mặc định TẮT vì quy tắc này cắt cả số máy ảnh (`DSC_0001` → `DSC`).
+    pub strip_suffix: bool,
+}
+
+impl Default for CleanOptions {
+    fn default() -> Self {
+        Self {
+            keep: [false; KEEP_TYPES.len()],
+            keep_newest: true,
+            strip_suffix: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

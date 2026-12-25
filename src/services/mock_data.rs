@@ -122,6 +122,7 @@ pub fn scan_junk(kind: JunkKind) -> Vec<JunkItem> {
                     path: (*path).to_owned(),
                     size: rng.between(24 * MB, 48 * MB),
                     duplicate_of: Some((*original).to_owned()),
+                    rename_kept_to: None,
                 })
                 .collect()
         }
@@ -136,6 +137,7 @@ fn sized_paths(paths: &[&str], seed: u64, low: u64, high: u64) -> Vec<JunkItem> 
             path: (*path).to_owned(),
             size: rng.between(low, high),
             duplicate_of: None,
+            rename_kept_to: None,
         })
         .collect()
 }
@@ -156,7 +158,7 @@ pub fn capacity_items(kind: CapacityKind, sources: &[PathBuf]) -> Vec<SizedItem>
     let (count, low, high, seed) = match kind {
         CapacityKind::Folder => (16usize, GB + GB / 5, 18 * GB, 5),
         CapacityKind::Video => (36, 300 * MB, 6 * GB, 6),
-        CapacityKind::Photo => (150, 8 * MB, 80 * MB, 7),
+        CapacityKind::Raw | CapacityKind::Image => (150, 8 * MB, 80 * MB, 7),
     };
     let mut rng = Lcg(seed);
 
@@ -171,7 +173,7 @@ pub fn capacity_items(kind: CapacityKind, sources: &[PathBuf]) -> Vec<SizedItem>
                     )
                 }
                 CapacityKind::Video => format!("C{:04}.MP4", index + 1),
-                CapacityKind::Photo => format!("DSC_{:04}.JPG", index + 1),
+                CapacityKind::Raw | CapacityKind::Image => format!("DSC_{:04}.JPG", index + 1),
             };
             let path = match sources.get(index % sources.len().max(1)) {
                 Some(source) => source.join(&name),
@@ -181,6 +183,7 @@ pub fn capacity_items(kind: CapacityKind, sources: &[PathBuf]) -> Vec<SizedItem>
                 name,
                 path,
                 size: rng.between(low, high),
+                extra: Vec::new(),
             }
         })
         .collect()

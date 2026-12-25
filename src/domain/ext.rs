@@ -4,11 +4,6 @@
 /// khác nhập ở ô "đuôi khác".
 pub const RAW_EXTENSIONS: [&str; 6] = ["arw", "cr2", "cr3", "nef", "raf", "dng"];
 
-/// Toàn bộ đuôi RAW thường gặp (kể cả loại ít dùng) — làm đuôi mặc định khi quét dung lượng ảnh.
-pub const ALL_RAW_EXTENSIONS: [&str; 10] = [
-    "arw", "cr2", "cr3", "nef", "raf", "dng", "orf", "rw2", "pef", "srw",
-];
-
 /// `"jpg, .PNG; *.mp4  mov"` → `["jpg", "png", "mp4", "mov"]`.
 /// Chấp nhận dấu phẩy / chấm phẩy / khoảng trắng, bỏ dấu chấm và `*` đầu, bỏ trùng, bỏ ký tự lạ.
 pub fn parse_extensions(text: &str) -> Vec<String> {

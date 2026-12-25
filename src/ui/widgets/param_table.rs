@@ -17,9 +17,11 @@ use super::stepper::{Step, Stepper};
 pub struct ParamTable {
     state: Entity<AppState>,
     adjustments: Adjustments,
-    locked: Option<Param>,
+    locked: &'static [Param],
     disabled: bool,
     columns: u16,
+    /// `Some` = có thêm ô "Rotation" (chỉ màn C1 → XMP Mix): giá trị đang tick.
+    rotation: Option<bool>,
     _subscription: Subscription,
 }
 
@@ -40,9 +42,10 @@ impl ParamTable {
         Self {
             state,
             adjustments: Adjustments::default(),
-            locked: None,
+            locked: &[],
             disabled: false,
             columns: 1,
+            rotation: None,
             _subscription: subscription,
         }
     }
@@ -54,12 +57,22 @@ impl ParamTable {
     }
 
     /// Các thông số đang bật (trừ thông số bị khoá) kèm giá trị bù trừ.
+    /// Thêm ô "Rotation" (lấy góc xoay từ Capture One), mặc định không tick.
+    pub fn with_rotation(mut self) -> Self {
+        self.rotation = Some(false);
+        self
+    }
+
     pub fn active(&self) -> Vec<(Param, f64)> {
         self.adjustments.active(self.locked)
     }
 
+    pub fn rotation(&self) -> bool {
+        self.rotation == Some(true)
+    }
+
     /// Khoá một thông số không áp dụng được (tự động disable).
-    pub fn set_locked(&mut self, locked: Option<Param>, cx: &mut Context<Self>) {
+    pub fn set_locked(&mut self, locked: &'static [Param], cx: &mut Context<Self>) {
         if self.locked != locked {
             self.locked = locked;
             cx.notify();
@@ -75,7 +88,7 @@ impl ParamTable {
     }
 
     fn state_of(&self, param: Param) -> ParamState {
-        let locked = self.locked == Some(param);
+        let locked = self.locked.contains(&param);
         ParamState {
             locked,
             enabled: self.adjustments.is_enabled(param) && !locked,
@@ -159,13 +172,42 @@ impl ParamTable {
     }
 }
 
+impl ParamTable {
+    /// Ô "Rotation": chỉ có tick, không có giá trị bù trừ.
+    fn rotation_cell(&self, checked: bool, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        h_flex()
+            .w_full()
+            .px_3()
+            .py_1p5()
+            .items_center()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Checkbox::new("param-rotation")
+                    .label("Rotation")
+                    .checked(checked)
+                    .disabled(self.disabled)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.rotation = Some(*checked);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for ParamTable {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = i18n::strings(self.state.read(cx).lang());
-        let cells: Vec<AnyElement> = Param::ALL
+        let mut cells: Vec<AnyElement> = Param::ALL
             .into_iter()
             .map(|param| self.render_cell(param, t, cx))
             .collect();
+        if let Some(checked) = self.rotation {
+            cells.push(self.rotation_cell(checked, cx));
+        }
 
         div()
             .w_full()

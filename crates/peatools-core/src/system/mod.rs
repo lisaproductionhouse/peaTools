@@ -8,12 +8,17 @@ mod windows;
 pub use windows::{
     AlreadyRunning, InstanceGuard, acquire_single_instance, autostart_enabled, set_autostart, show_message_box,
 };
+#[cfg(any(windows, feature = "check-windows"))]
+mod explorer;
+#[cfg(any(windows, feature = "check-windows"))]
+pub use explorer::reveal_in_explorer;
 
 #[cfg(not(any(windows, feature = "check-windows")))]
 mod stub;
 #[cfg(not(any(windows, feature = "check-windows")))]
 pub use stub::{
-    AlreadyRunning, InstanceGuard, acquire_single_instance, autostart_enabled, set_autostart, show_message_box,
+    AlreadyRunning, InstanceGuard, acquire_single_instance, autostart_enabled, reveal_in_explorer, set_autostart,
+    show_message_box,
 };
 
 /// Chỉ mở liên kết web: liên kết do server gửi không được kích hoạt `file:`, `ms-msdt:`… trên máy người dùng.

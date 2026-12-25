@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{ProgressHandle, mock_data};
 use crate::domain::{
-    CleanAction, JobError, JobKind, JobPayload, JobReport, JobRequest, ListMode, LogStatus,
-    PresetMode, file_names, render_tree,
+    CapacityKind, CleanAction, JobError, JobKind, JobPayload, JobReport, JobRequest, ListMode,
+    LogStatus, PresetMode, UnsavedFile, file_names, render_tree,
 };
 
 pub trait Processor: Send + Sync + 'static {
@@ -19,6 +19,9 @@ pub trait Processor: Send + Sync + 'static {
 
     /// Chọn các mục trong Windows Explorer (mock: không làm gì).
     fn reveal_in_explorer(&self, paths: &[PathBuf]) -> Result<(), JobError>;
+
+    /// Ghi lại các file đã trả phí nhưng chưa ghi được; trả về những file vẫn chưa ghi được.
+    fn save_unsaved(&self, files: Vec<UnsavedFile>) -> Vec<UnsavedFile>;
 }
 
 pub struct MockProcessor {
@@ -78,6 +81,10 @@ impl Processor for MockProcessor {
 
     fn reveal_in_explorer(&self, _paths: &[PathBuf]) -> Result<(), JobError> {
         Ok(())
+    }
+
+    fn save_unsaved(&self, _files: Vec<UnsavedFile>) -> Vec<UnsavedFile> {
+        Vec::new()
     }
 }
 
@@ -197,13 +204,15 @@ impl MockPlan {
             JobRequest::Clean(r) => {
                 let backup = (r.action == CleanAction::MoveToDelete)
                     .then(|| r.project_dir.join("TO_DELETE"));
-                Self::new(kind, sample_steps(r.items.clone(), 40))
+                let paths = r.items.iter().map(|item| item.path.clone()).collect();
+                Self::new(kind, sample_steps(paths, 40))
                     .processed(r.items.len())
                     .output(r.project_dir.clone())
                     .backup(backup)
             }
             JobRequest::ScanCapacity(r) => {
-                let items = mock_data::capacity_items(r.kind, &r.sources);
+                let kind_of = r.kinds.first().copied().unwrap_or(CapacityKind::Folder);
+                let items = mock_data::capacity_items(kind_of, &r.sources);
                 let labels = sample_steps(items.iter().map(|item| item.name.clone()).collect(), 24);
                 Self::new(kind, labels)
                     .processed(items.len())
@@ -246,9 +255,9 @@ fn root_label(dir: &Path) -> String {
 mod tests {
     use super::*;
     use crate::domain::{
-        CapacityKind, CapacityScanRequest, CleanRequest, ConflictPolicy, ExtensionFilter,
-        FrameFormat, JunkKind, ListRequest, MixRequest, NleFormat, NleRequest, PresetRequest,
-        ScanJunkRequest, TransferMode, TransferRequest,
+        CapacityKind, CapacityMode, CapacityScanRequest, CleanOptions, CleanRequest,
+        ConflictPolicy, ExtensionFilter, FrameFormat, JunkItem, JunkKind, ListRequest, MixRequest,
+        NleFormat, NleRequest, PresetRequest, ScanJunkRequest, TransferMode, TransferRequest,
     };
 
     fn fast() -> MockProcessor {
@@ -313,6 +322,8 @@ mod tests {
             cos_dir: PathBuf::from("cos"),
             template_xmp: PathBuf::from("template.xmp"),
             params: Vec::new(),
+            rotation: false,
+            output_dir: PathBuf::from("out"),
         });
         assert_eq!(
             fast().run(request, &progress).unwrap_err(),
@@ -395,14 +406,19 @@ mod tests {
         let junk = JobRequest::ScanJunk(ScanJunkRequest {
             project_dir: PathBuf::from("p"),
             kind: JunkKind::OrphanSidecar,
+            options: CleanOptions::default(),
         });
         let report = fast().run(junk, &ProgressHandle::new()).unwrap();
         assert!(matches!(&*report.payload, JobPayload::Junk(items) if items.len() == 7));
 
         let capacity = JobRequest::ScanCapacity(CapacityScanRequest {
             sources: vec![PathBuf::from("a")],
-            kind: CapacityKind::Folder,
+            kinds: vec![CapacityKind::Folder],
             extensions: Vec::new(),
+            mode: CapacityMode::Sequential,
+            limit: 1,
+            limit_text: "1".into(),
+            from: String::new(),
         });
         let report = fast().run(capacity, &ProgressHandle::new()).unwrap();
         assert!(matches!(&*report.payload, JobPayload::Items(items) if items.len() == 16));
@@ -410,7 +426,14 @@ mod tests {
         let clean = JobRequest::Clean(CleanRequest {
             project_dir: PathBuf::from("p"),
             action: CleanAction::MoveToDelete,
-            items: vec!["a.xmp".into(), "b.xmp".into()],
+            items: ["a.xmp", "b.xmp"]
+                .map(|path| JunkItem {
+                    path: path.into(),
+                    size: 1,
+                    duplicate_of: None,
+                    rename_kept_to: None,
+                })
+                .to_vec(),
         });
         let report = fast().run(clean, &ProgressHandle::new()).unwrap();
         assert_eq!(report.processed, 2);

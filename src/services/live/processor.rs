@@ -12,12 +12,12 @@ use serde_json::json;
 
 use crate::domain::{
     ExtensionFilter, JobError, JobKind, JobPayload, JobReport, JobRequest, Lang, ListMode,
-    ListRequest, TreeEntry, render_tree,
+    ListRequest, TreeEntry, UnsavedFile, render_tree,
 };
 use crate::i18n;
 use crate::services::{Processor, ProgressHandle};
 
-use super::LiveCore;
+use super::{LiveCore, capacity, cleanup, convert, files};
 
 pub struct LiveProcessor {
     core: Arc<LiveCore>,
@@ -94,17 +94,27 @@ impl Processor for LiveProcessor {
         self.core.ensure_can_run()?;
         match request {
             JobRequest::ListFiles(request) => self.list_files(request, progress),
+            JobRequest::Preset(request) => convert::preset(&self.core, request, progress),
+            JobRequest::C1XmpMix(request) => convert::mix(&self.core, request, progress),
+            JobRequest::Transfer(request) => files::run(self.core.strings(), request, progress),
+            JobRequest::ScanJunk(request) => cleanup::scan(&self.core, request, progress),
+            JobRequest::Clean(request) => cleanup::run(request, progress),
+            JobRequest::ScanCapacity(request) => capacity::scan(&self.core, request, progress),
             other => self.pending.run(other, progress),
         }
     }
 
     fn reveal_in_explorer(&self, paths: &[PathBuf]) -> Result<(), JobError> {
-        self.pending.reveal_in_explorer(paths)
+        capacity::reveal(paths)
+    }
+
+    fn save_unsaved(&self, files: Vec<UnsavedFile>) -> Vec<UnsavedFile> {
+        convert::save_unsaved(files)
     }
 }
 
 /// Đuôi của giao diện (`"arw"`) sang dạng của lõi (`".ARW"`).
-fn ext_filter(filter: &ExtensionFilter) -> ExtFilter {
+pub(super) fn ext_filter(filter: &ExtensionFilter) -> ExtFilter {
     match filter {
         ExtensionFilter::All => ExtFilter::Any,
         ExtensionFilter::Only(extensions) => ExtFilter::Only(

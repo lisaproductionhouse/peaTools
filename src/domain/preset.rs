@@ -34,11 +34,12 @@ impl PresetMode {
     }
 
     /// Thông số không áp dụng được ở chế độ này (tự động khoá).
-    pub const fn locked_param(self) -> Option<Param> {
+    pub const fn locked_params(self) -> &'static [Param] {
         match self {
-            PresetMode::LrToC1 => None,
-            PresetMode::C1ToC1 => Some(Param::Wb),
-            PresetMode::LrToLr => Some(Param::Brightness),
+            PresetMode::LrToC1 => &[],
+            // File `.cos` không bao giờ bị sửa White Balance (cả nhiệt độ màu lẫn tint).
+            PresetMode::C1ToC1 => &[Param::Wb, Param::Tint],
+            PresetMode::LrToLr => &[Param::Brightness],
         }
     }
 }
@@ -56,8 +57,8 @@ mod tests {
 
     #[test]
     fn locks_wb_for_c1_and_brightness_for_lr() {
-        assert_eq!(PresetMode::LrToC1.locked_param(), None);
-        assert_eq!(PresetMode::C1ToC1.locked_param(), Some(Param::Wb));
-        assert_eq!(PresetMode::LrToLr.locked_param(), Some(Param::Brightness));
+        assert!(PresetMode::LrToC1.locked_params().is_empty());
+        assert_eq!(PresetMode::C1ToC1.locked_params(), [Param::Wb, Param::Tint]);
+        assert_eq!(PresetMode::LrToLr.locked_params(), [Param::Brightness]);
     }
 }

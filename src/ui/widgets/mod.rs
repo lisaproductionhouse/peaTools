@@ -3,6 +3,7 @@
 
 mod card;
 mod extension_picker;
+mod failure_list;
 mod field;
 mod list_box;
 mod param_table;
@@ -14,6 +15,7 @@ use gpui_kit::{App, ClickEvent, Window};
 
 pub use card::Card;
 pub use extension_picker::ExtensionPicker;
+pub use failure_list::failure_list;
 pub use field::{Tone, hint, inline_field, note};
 pub use list_box::{empty_state, list_frame, list_header, list_row};
 pub use param_table::ParamTable;
