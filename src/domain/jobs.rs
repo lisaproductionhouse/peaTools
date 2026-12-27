@@ -19,11 +19,27 @@ use super::{
 pub struct NleRequest {
     pub source: NleFormat,
     pub target: NleFormat,
-    pub project_dir: PathBuf,
-    pub fps: f64,
+    /// CapCut: thư mục project. FCP7 / Premiere: file `.xml`.
+    pub source_path: PathBuf,
+    /// Nơi lưu chọn trước khi chạy: file `.xml` (CapCut → FCP7) hoặc thư mục chứa project CapCut mới.
+    pub output: PathBuf,
+    /// FPS như người dùng nhập (gửi nguyên văn lên server).
+    pub fps: String,
     pub frame_format: FrameFormat,
     pub relink_video: bool,
+    /// Kênh hỏi người dùng khi thiếu file media (`None` = không hỏi).
+    pub ask: Option<RelinkSender>,
 }
+
+/// Hỏi vị trí một file media bị thiếu; luồng xử lý chờ câu trả lời (bỏ `reply` = bỏ qua).
+#[derive(Debug)]
+pub struct RelinkQuestion {
+    pub file_name: String,
+    pub original: String,
+    pub reply: std::sync::mpsc::Sender<Option<PathBuf>>,
+}
+
+pub type RelinkSender = futures::channel::mpsc::UnboundedSender<RelinkQuestion>;
 
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
@@ -67,7 +83,24 @@ pub struct UnsavedFile {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConversionResult {
     pub failures: Vec<FileFailure>,
+    /// Không phải lỗi nhưng cần người dùng kiểm tra lại (NLE: clip dùng timecode mặc định).
+    pub warnings: Vec<FileFailure>,
     pub unsaved: Vec<UnsavedFile>,
+    /// NLE: kết quả đã trả phí nhưng chưa lưu được.
+    pub unsaved_project: Option<UnsavedProject>,
+}
+
+/// Kết quả NLE Convert chưa lưu được, giữ lại để lưu lại mà không gọi server lần nữa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnsavedProject {
+    /// File XML (chiều CapCut → FCP7).
+    Xml { path: PathBuf, text: String },
+    /// Project CapCut: thư mục gốc, tên timeline và nội dung server trả về (chiều FCP7 → CapCut).
+    CapCut {
+        root: PathBuf,
+        timeline: String,
+        result: String,
+    },
 }
 
 /// Liệt kê tên file hoặc vẽ cây thư mục (màn hình List).
@@ -160,25 +193,6 @@ pub enum JobKind {
     ScanCapacity,
 }
 
-impl JobRequest {
-    pub fn kind(&self) -> JobKind {
-        match self {
-            JobRequest::NleConvert(_) => JobKind::NleConvert,
-            JobRequest::Preset(request) if request.mode.has_offsets() => JobKind::PresetAdjust,
-            JobRequest::Preset(_) => JobKind::PresetConvert,
-            JobRequest::C1XmpMix(_) => JobKind::C1XmpMix,
-            JobRequest::ListFiles(_) => JobKind::ListFiles,
-            JobRequest::Transfer(_) => JobKind::Transfer,
-            JobRequest::ScanJunk(_) => JobKind::ScanJunk,
-            JobRequest::Clean(request) => match request.action {
-                CleanAction::MoveToDelete => JobKind::CleanMove,
-                CleanAction::DeletePermanently => JobKind::CleanDelete,
-            },
-            JobRequest::ScanCapacity(_) => JobKind::ScanCapacity,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobProgress {
     pub done: u32,
@@ -255,31 +269,5 @@ mod tests {
             message: String::new(),
         };
         assert_eq!(progress.percent(), 25.0);
-    }
-
-    #[test]
-    fn kind_depends_on_mode_and_action() {
-        let preset = |mode| {
-            JobRequest::Preset(PresetRequest {
-                mode,
-                source_dir: PathBuf::from("."),
-                offsets: Vec::new(),
-            })
-        };
-        assert_eq!(preset(PresetMode::LrToC1).kind(), JobKind::PresetConvert);
-        assert_eq!(preset(PresetMode::C1ToC1).kind(), JobKind::PresetAdjust);
-
-        let clean = |action| {
-            JobRequest::Clean(CleanRequest {
-                project_dir: PathBuf::from("."),
-                action,
-                items: Vec::new(),
-            })
-        };
-        assert_eq!(clean(CleanAction::MoveToDelete).kind(), JobKind::CleanMove);
-        assert_eq!(
-            clean(CleanAction::DeletePermanently).kind(),
-            JobKind::CleanDelete
-        );
     }
 }

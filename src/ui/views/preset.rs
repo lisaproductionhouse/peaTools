@@ -223,7 +223,13 @@ impl Render for PresetView {
                 .on_click(cx.listener(|this, _, window, cx| this.save_again(window, cx)))
                 .into_any_element()
         });
-        let failures = failure_list(t, &self.result.failures, save_again, cx);
+        let failures = failure_list(
+            "preset-failures",
+            t.conv_failed_title,
+            &self.result.failures,
+            save_again,
+            cx,
+        );
 
         v_flex()
             .w_full()

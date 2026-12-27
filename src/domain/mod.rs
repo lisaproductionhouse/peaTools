@@ -30,7 +30,8 @@ pub use files::{ConflictPolicy, FilterSource, LogEntry, LogStatus, TransferMode}
 pub use jobs::{
     CapacityScanRequest, CleanRequest, ConversionResult, FileFailure, JobError, JobKind,
     JobPayload, JobProgress, JobReport, JobRequest, ListRequest, MixRequest, NleRequest,
-    PresetRequest, ScanJunkRequest, TransferRequest, UnsavedFile,
+    PresetRequest, RelinkQuestion, RelinkSender, ScanJunkRequest, TransferRequest, UnsavedFile,
+    UnsavedProject,
 };
 pub use list::{ExtensionFilter, ListFormat, ListMode};
 pub use nle::{COMMON_FPS, FrameFormat, NleFormat, parse_fps};
@@ -40,4 +41,4 @@ pub use prefs::{Appearance, Lang};
 pub use preset::PresetMode;
 pub use pricing::{Cost, Pricing};
 pub use screen::Screen;
-pub use tree::{TreeEntry, file_names, render_tree};
+pub use tree::{TreeEntry, render_tree};

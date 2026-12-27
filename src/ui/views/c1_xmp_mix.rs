@@ -211,7 +211,13 @@ impl Render for C1XmpMixView {
             (job.is_running(), job.status().clone())
         };
         let blocker = self.blocker(t, cx);
-        let failures = failure_list(t, &self.result.failures, None, cx);
+        let failures = failure_list(
+            "mix-failures",
+            t.conv_failed_title,
+            &self.result.failures,
+            None,
+            cx,
+        );
 
         v_flex()
             .w_full()

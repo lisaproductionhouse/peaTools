@@ -1,11 +1,10 @@
-//! File không xử lý được (Preset, C1 → XMP Mix): tên và lý do, kèm nút phụ ở hàng tiêu đề nếu cần.
+//! Danh sách lỗi / cảnh báo sau khi chạy (Preset, C1 → XMP Mix, NLE): tên và lý do, kèm nút phụ nếu cần.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable};
 use gpui_kit::*;
 
 use crate::domain::FileFailure;
-use crate::i18n::Strings;
 
 use super::{Card, list_frame, list_row};
 
@@ -13,9 +12,10 @@ use super::{Card, list_frame, list_row};
 const MAX_ROWS: usize = 200;
 const LIST_HEIGHT: Pixels = px(150.);
 
-/// `None` nếu không có lỗi nào.
+/// `None` nếu không có dòng nào và không có nút.
 pub fn failure_list(
-    t: &'static Strings,
+    id: &'static str,
+    title: &'static str,
     failures: &[FileFailure],
     action: Option<AnyElement>,
     cx: &App,
@@ -49,9 +49,9 @@ pub fn failure_list(
                 .into_any_element()
         })
         .collect();
-    let card = Card::new(t.conv_failed_title)
+    let card = Card::new(title)
         .icon(Lucide::TriangleAlert)
-        .child(list_frame("failure-list", LIST_HEIGHT, None, rows, cx));
+        .child(list_frame(id, LIST_HEIGHT, None, rows, cx));
     Some(match action {
         Some(action) => card.aside(action).into_any_element(),
         None => card.into_any_element(),

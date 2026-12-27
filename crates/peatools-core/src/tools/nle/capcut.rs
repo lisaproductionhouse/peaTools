@@ -103,6 +103,12 @@ pub fn autofill(folder: &str) -> Option<Autofill> {
 // Dựng nội dung gửi lên server
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Tên gợi ý cho file XML kết quả, đọc từ `draft_meta_info.json` của project; `None` nếu không đọc được.
+pub fn read_project_name(folder: &str) -> Option<String> {
+    let meta = load_json(folder, META_FILE).ok()?;
+    project_name(&meta).ok()
+}
+
 /// `meta.get("draft_name") or meta.get("projectName") or "CapCut_Converted"` rồi bỏ các ký tự Windows cấm trong tên file.
 pub fn project_name(meta: &Value) -> Result<String, String> {
     let object = meta.as_object().ok_or_else(|| attribute_error(meta))?;

@@ -14,11 +14,12 @@ use tempfile::TempDir;
 use super::{LiveBackend, LiveCore, LiveProcessor};
 use crate::domain::{
     CapacityKind, CapacityMode, CapacityScanRequest, CleanAction, CleanOptions, CleanRequest,
-    ConflictPolicy, Cost, ExtensionFilter, FilterSource, JobError, JobPayload, JobReport,
-    JobRequest, JunkKind, ListMode, ListRequest, LogStatus, MixRequest, NoticeLevel, Param,
-    PresetMode, PresetRequest, ScanJunkRequest, Screen, TransferMode, TransferRequest,
+    ConflictPolicy, Cost, ExtensionFilter, FilterSource, FrameFormat, JobError, JobPayload,
+    JobReport, JobRequest, JunkKind, ListMode, ListRequest, LogStatus, MixRequest, NleFormat,
+    NleRequest, NoticeLevel, Param, PresetMode, PresetRequest, RelinkQuestion, ScanJunkRequest,
+    Screen, TransferMode, TransferRequest,
 };
-use crate::services::{Backend, LoginError, MockProcessor, Processor, ProgressHandle};
+use crate::services::{Backend, LoginError, Processor, ProgressHandle};
 
 /// Trạng thái máy chủ giả đổi được giữa chừng.
 #[derive(Default)]
@@ -63,6 +64,15 @@ fn handle(flags: &Flags, request: &Recorded) -> Reply {
             r#"{"status": "success", "new_gold": 8, "new_coin": 7, "gold_deducted": 2, "coin_deducted": 0}"#,
         ),
         "/log_usage.php" => Reply::json(200, r#"{"status": "success"}"#),
+        "/capcut_to_fcp7.php" => Reply::json(
+            200,
+            r#"{"status": "success", "new_gold": 7, "gold_deducted": 3, "result_file": "<xmeml/>"}"#,
+        ),
+        "/fcp7_to_capcut.php" => Reply::json(
+            200,
+            r#"{"status": "success", "new_gold": 4, "gold_deducted": 3,
+                "result_file": "{\"draft_content\": {\"ok\": 1}, \"draft_meta_info\": {\"draft_name\": \"x\"}}"}"#,
+        ),
         "/lr_xmp_to_c1.php" if request.body.contains("b.lrtemplate") => {
             Reply::json(200, r#"{"status": "error", "message": "File preset lỗi"}"#)
         }
@@ -99,10 +109,7 @@ fn harness() -> Harness {
         server,
         flags,
         backend: LiveBackend::new(core.clone()),
-        processor: LiveProcessor::new(
-            core.clone(),
-            Arc::new(MockProcessor::with_delay(Duration::ZERO)),
-        ),
+        processor: LiveProcessor::new(core.clone()),
         core,
         dir,
     }
@@ -317,13 +324,17 @@ fn a_new_version_locks_every_tool_and_shows_only_the_update_notice() {
     assert_eq!(snapshot.notices.len(), 1);
     assert_eq!(snapshot.notices[0].level, NoticeLevel::Critical);
     assert!(h.core.ensure_can_run().is_err());
-    // Công cụ chưa ghép (mock) cũng bị khoá như công cụ thật.
-    let mock = JobRequest::ListFiles(ListRequest {
+    // Mọi công cụ đều bị khoá, kể cả khi đang đăng nhập.
+    let blocked = JobRequest::ListFiles(ListRequest {
         project_dir: h.project(),
         filter: ExtensionFilter::All,
         mode: ListMode::Files,
     });
-    assert!(h.processor.run(mock, &ProgressHandle::default()).is_err());
+    assert!(
+        h.processor
+            .run(blocked, &ProgressHandle::default())
+            .is_err()
+    );
     assert!(h.server.requests_to("/deduct_balance.php").is_empty());
 }
 
@@ -739,4 +750,157 @@ fn mix_asks_the_server_only_when_white_balance_is_wanted() {
         report.backup_dir.is_some(),
         "file .xmp cũ ở thư mục xuất được sao lưu"
     );
+}
+
+impl Harness {
+    /// Project CapCut có một video đã bị chuyển đi nơi khác.
+    fn capcut_project(&self) -> PathBuf {
+        let project = self.dir.path().join("Cưới");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(
+            project.join("draft_meta_info.json"),
+            r#"{"draft_name": "Cưới"}"#,
+        )
+        .unwrap();
+        fs::write(
+            project.join("draft_content.json"),
+            r#"{"fps": 25, "materials": {"videos": [{"id": "1", "path": "Z:/cu/clip.mp4"}], "audios": []}}"#,
+        )
+        .unwrap();
+        project
+    }
+
+    fn nle(&self, request: NleRequest) -> Result<JobReport, JobError> {
+        self.run(JobRequest::NleConvert(request))
+    }
+}
+
+fn nle_request(source: NleFormat, source_path: PathBuf, output: PathBuf) -> NleRequest {
+    let target = match source {
+        NleFormat::CapCut => NleFormat::Fcp7Premiere,
+        NleFormat::Fcp7Premiere => NleFormat::CapCut,
+    };
+    NleRequest {
+        source,
+        target,
+        source_path,
+        output,
+        fps: "25".into(),
+        frame_format: FrameFormat::Ndf,
+        relink_video: true,
+        ask: None,
+    }
+}
+
+#[test]
+fn capcut_project_asks_for_missing_media_then_saves_the_xml_where_chosen() {
+    let h = harness();
+    h.login();
+    let project = h.capcut_project();
+    let found = h.write("moi/clip.mp4", 3);
+    assert_eq!(
+        h.processor.nle_autofill(&project),
+        Some(("25".into(), FrameFormat::Ndf))
+    );
+    let (folder, name) = h.processor.nle_suggest_xml(&project);
+    assert_eq!(folder, h.dir.path());
+    assert!(name.starts_with("Cưới") && name.ends_with(".xml"), "{name}");
+
+    let (ask, mut questions) = futures::channel::mpsc::unbounded::<RelinkQuestion>();
+    let answer = found.clone();
+    let asked = std::thread::spawn(move || {
+        for _ in 0..1000 {
+            if let Ok(question) = questions.try_recv() {
+                question.reply.send(Some(answer)).unwrap();
+                return Some(question.file_name);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    });
+    let output = h.dir.path().join(&name);
+    let report = h
+        .nle(NleRequest {
+            ask: Some(ask),
+            ..nle_request(NleFormat::CapCut, project, output.clone())
+        })
+        .unwrap();
+    assert_eq!(asked.join().unwrap().as_deref(), Some("clip.mp4"));
+    assert_eq!(report.processed, 1);
+    assert_eq!(fs::read_to_string(&output).unwrap(), "<xmeml/>");
+    assert_eq!(report.output_dir.as_deref(), Some(h.dir.path()));
+    let JobPayload::Conversion(result) = &*report.payload else {
+        panic!("phải trả kết quả chuyển đổi");
+    };
+    assert!(result.failures.is_empty());
+    assert_eq!(
+        result.warnings.len(),
+        1,
+        "video không có metadata → timecode mặc định"
+    );
+    assert_eq!(h.backend.snapshot().account.unwrap().wallet.gold, 7);
+    assert!(
+        h.server.requests_to("/log_usage.php")[0]
+            .body
+            .contains("capcut_to_fcp7")
+    );
+}
+
+#[test]
+fn an_xml_becomes_a_capcut_project_and_a_failed_save_can_be_retried() {
+    let h = harness();
+    h.login();
+    let xml = h.write("phim.xml", 0);
+    fs::write(
+        &xml,
+        "<xmeml><sequence><name>Phim</name></sequence></xmeml>",
+    )
+    .unwrap();
+    let root = h.dir.path().join("out");
+    fs::create_dir_all(&root).unwrap();
+    let report = h
+        .nle(nle_request(
+            NleFormat::Fcp7Premiere,
+            xml.clone(),
+            root.clone(),
+        ))
+        .unwrap();
+    let project = report.output_dir.clone().unwrap();
+    assert!(project.starts_with(&root));
+    assert!(project.join("draft_content.json").exists());
+
+    // Nơi lưu là một file nên không tạo được thư mục project: giữ kết quả để lưu lại.
+    let blocked = h.write("chan", 1);
+    let report = h
+        .nle(nle_request(NleFormat::Fcp7Premiere, xml, blocked.clone()))
+        .unwrap();
+    assert_eq!(report.processed, 0);
+    let JobPayload::Conversion(result) = &*report.payload else {
+        panic!("phải trả kết quả chuyển đổi");
+    };
+    assert_eq!(result.failures.len(), 1);
+    let unsaved = result.unsaved_project.clone().unwrap();
+    assert!(h.processor.save_project(&unsaved).is_err());
+    fs::remove_file(&blocked).unwrap();
+    fs::create_dir_all(&blocked).unwrap();
+    let saved = h.processor.save_project(&unsaved).unwrap();
+    assert!(saved.join("draft_content.json").exists());
+    assert_eq!(
+        h.server.requests_to("/fcp7_to_capcut.php").len(),
+        2,
+        "lưu lại không gọi server"
+    );
+}
+
+#[test]
+fn a_missing_source_is_refused_before_anything_is_sent() {
+    let h = harness();
+    h.login();
+    let request = nle_request(
+        NleFormat::Fcp7Premiere,
+        h.dir.path().join("khong-co.xml"),
+        h.dir.path().to_path_buf(),
+    );
+    assert!(matches!(h.nle(request), Err(JobError::Failed(_))));
+    assert!(h.server.requests_to("/fcp7_to_capcut.php").is_empty());
 }

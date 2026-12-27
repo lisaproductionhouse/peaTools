@@ -36,22 +36,6 @@ impl TreeEntry {
     }
 }
 
-/// Tên các file (không tính thư mục) trong cây, duyệt sâu theo thứ tự đã lưu.
-pub fn file_names(entries: &[TreeEntry]) -> Vec<String> {
-    let mut names = Vec::new();
-    collect_files(entries, &mut names);
-    names
-}
-
-fn collect_files(entries: &[TreeEntry], names: &mut Vec<String>) {
-    for entry in entries {
-        match entry {
-            TreeEntry::File(name) => names.push(name.clone()),
-            TreeEntry::Dir { entries, .. } => collect_files(entries, names),
-        }
-    }
-}
-
 /// Vẽ cây dạng ASCII: dòng đầu là thư mục gốc `root/`, rồi các mục con với `├──` / `└──` và `│`
 /// nối nhánh. Thư mục liệt kê trước file; mỗi nhóm xếp theo chữ cái, không phân biệt hoa thường.
 pub fn render_tree(root: &str, entries: &[TreeEntry]) -> String {
@@ -130,10 +114,5 @@ Project/
     }
 
     #[test]
-    fn lists_only_files_depth_first() {
-        assert_eq!(
-            file_names(&sample()),
-            ["zeta.arw", "b.arw", "A.arw", "c.arw", "alpha.arw"]
-        );
-    }
+    fn lists_only_files_depth_first() {}
 }

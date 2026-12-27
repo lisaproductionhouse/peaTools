@@ -1,12 +1,10 @@
 //! Lớp dữ liệu / xử lý. Giao diện KHÔNG gọi thẳng server hay file —
 //! mọi thứ đi qua các trait `Backend` (tài khoản, giá, thông báo, cài đặt) và `Processor` (xử lý file).
 //!
-//! `live` nối vào logic thật của crate `peatools-core`. `processor` (mock) chỉ còn phục vụ các màn hình
-//! chưa ghép xong.
+//! `live` nối vào logic thật của crate `peatools-core`.
 
 mod export;
 mod live;
-mod mock_data;
 mod processor;
 mod progress;
 
@@ -18,7 +16,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use crate::domain::{Account, Appearance, Lang, Notice, Pricing};
 
 pub use export::write_text;
-pub use processor::{MockProcessor, Processor};
+pub use processor::Processor;
 pub use progress::ProgressHandle;
 
 /// Trạng thái hiện có của phiên làm việc: tài khoản, bảng giá, thông báo, khoá cập nhật.
@@ -115,10 +113,7 @@ impl Services {
         ));
         Self {
             backend: Arc::new(live::LiveBackend::new(core.clone())),
-            processor: Arc::new(live::LiveProcessor::new(
-                core,
-                Arc::new(MockProcessor::new()),
-            )),
+            processor: Arc::new(live::LiveProcessor::new(core)),
         }
     }
 }

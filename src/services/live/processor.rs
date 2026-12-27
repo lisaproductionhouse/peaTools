@@ -1,32 +1,37 @@
-//! `Processor` thật. Công cụ đã ghép: **Tạo list**. Các công cụ còn lại tạm chuyển sang `pending` (mock)
-//! cho tới các chặng sau — nhưng vẫn phải đăng nhập và không bị khoá cập nhật như công cụ thật.
+//! `Processor` thật: điều phối tới từng công cụ. Mọi công cụ đều cần đăng nhập và không bị khoá cập nhật.
 
 use std::io;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use peatools_core::tools::filter::{self, TreeDir};
+use peatools_core::tools::nle::relink::Relink;
+use peatools_core::tools::nle::{capcut, save};
 use peatools_core::tools::transfer::ExtFilter;
 use serde_json::json;
 
 use crate::domain::{
-    ExtensionFilter, JobError, JobKind, JobPayload, JobReport, JobRequest, Lang, ListMode,
-    ListRequest, TreeEntry, UnsavedFile, render_tree,
+    ExtensionFilter, FrameFormat, JobError, JobKind, JobPayload, JobReport, JobRequest, Lang,
+    ListMode, ListRequest, TreeEntry, UnsavedFile, UnsavedProject, render_tree,
 };
 use crate::i18n;
 use crate::services::{Processor, ProgressHandle};
 
-use super::{LiveCore, capacity, cleanup, convert, files};
+use super::{LiveCore, capacity, cleanup, convert, files, nle};
 
 pub struct LiveProcessor {
     core: Arc<LiveCore>,
-    pending: Arc<dyn Processor>,
+    /// Vị trí media người dùng đã chỉ khi NLE Convert báo thiếu file; nhớ suốt phiên chạy.
+    relink: Mutex<Relink>,
 }
 
 impl LiveProcessor {
-    pub fn new(core: Arc<LiveCore>, pending: Arc<dyn Processor>) -> Self {
-        Self { core, pending }
+    pub fn new(core: Arc<LiveCore>) -> Self {
+        Self {
+            core,
+            relink: Mutex::new(Relink::new()),
+        }
     }
 
     /// Liệt kê tên file (hoặc cây thư mục). Trừ phí `tools` trước khi quét, kể cả khi không có file nào khớp,
@@ -93,6 +98,9 @@ impl Processor for LiveProcessor {
     fn run(&self, request: JobRequest, progress: &ProgressHandle) -> Result<JobReport, JobError> {
         self.core.ensure_can_run()?;
         match request {
+            JobRequest::NleConvert(request) => {
+                nle::run(&self.core, &self.relink, request, progress)
+            }
             JobRequest::ListFiles(request) => self.list_files(request, progress),
             JobRequest::Preset(request) => convert::preset(&self.core, request, progress),
             JobRequest::C1XmpMix(request) => convert::mix(&self.core, request, progress),
@@ -100,7 +108,6 @@ impl Processor for LiveProcessor {
             JobRequest::ScanJunk(request) => cleanup::scan(&self.core, request, progress),
             JobRequest::Clean(request) => cleanup::run(request, progress),
             JobRequest::ScanCapacity(request) => capacity::scan(&self.core, request, progress),
-            other => self.pending.run(other, progress),
         }
     }
 
@@ -110,6 +117,29 @@ impl Processor for LiveProcessor {
 
     fn save_unsaved(&self, files: Vec<UnsavedFile>) -> Vec<UnsavedFile> {
         convert::save_unsaved(files)
+    }
+
+    fn nle_autofill(&self, capcut_folder: &Path) -> Option<(String, FrameFormat)> {
+        let fill = capcut::autofill(&capcut_folder.to_string_lossy())?;
+        let format = if fill.df_ndf == peatools_core::tools::nle::DF {
+            FrameFormat::Df
+        } else {
+            FrameFormat::Ndf
+        };
+        Some((fill.fps, format))
+    }
+
+    fn nle_suggest_xml(&self, capcut_folder: &Path) -> (PathBuf, String) {
+        let folder = capcut_folder.to_string_lossy();
+        // Hộp "Lưu" mở ở thư mục chứa project (như bản cũ), tên theo project, không trùng file đã có.
+        let parent = save::xml_parent_dir(&folder);
+        let base = capcut::read_project_name(&folder).unwrap_or_else(|| root_label(capcut_folder));
+        let name = save::suggest_xml_name(&parent, &base);
+        (PathBuf::from(parent), name)
+    }
+
+    fn save_project(&self, project: &UnsavedProject) -> Result<PathBuf, String> {
+        nle::save_project(project)
     }
 }
 

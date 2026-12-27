@@ -3,28 +3,37 @@
 //! Bố cục dàn ngang để cả tab (kể cả thanh hành động ở mọi trạng thái) vừa khung hình thấp mà
 //! không phải cuộn: mỗi thẻ chỉ một hàng điều khiển ngay cạnh tiêu đề, cấu hình xếp 2 hàng,
 //! thanh hành động dùng chế độ gọn (`RunPanel::compact`).
+//!
+//! Nguồn CapCut chọn thư mục project, nguồn FCP7 chọn file XML. Bấm chạy thì chọn nơi lưu TRƯỚC (chưa trừ
+//! phí); thiếu file media thì hỏi người dùng ngay trong lúc đọc project.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+
+use futures::StreamExt;
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState, MaskPattern, NumberInput};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme, Disableable, IndexPath, Selectable, Sizable, h_flex, v_flex,
+    ActiveTheme, Disableable, IndexPath, Selectable, Sizable, WindowExt, h_flex, v_flex,
 };
 use gpui_kit::*;
 
-use crate::domain::{COMMON_FPS, FrameFormat, JobRequest, NleFormat, NleRequest, parse_fps};
-use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::domain::{
+    COMMON_FPS, ConversionResult, FrameFormat, JobPayload, JobRequest, NleFormat, NleRequest,
+    RelinkQuestion, RelinkSender, parse_fps,
+};
+use crate::i18n::{self, Strings, fill};
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, PathPicker, RunPanel, pick_path};
+use crate::ui::widgets::{Card, PathPicker, RunPanel, failure_list, pick_new_path, pick_path};
 
 type FormatItems = Vec<SharedString>;
 
@@ -36,7 +45,11 @@ pub struct NleConvertView {
     fps_input: Entity<InputState>,
     source: NleFormat,
     target: NleFormat,
-    project_dir: Option<PathBuf>,
+    /// Thư mục project CapCut hoặc file XML, tuỳ nguồn.
+    source_path: Option<PathBuf>,
+    processor: Arc<dyn Processor>,
+    /// Lỗi / cảnh báo của lượt chạy gần nhất.
+    result: ConversionResult,
     frame_format: FrameFormat,
     relink_video: bool,
     _subscriptions: Vec<Subscription>,
@@ -56,7 +69,7 @@ impl NleConvertView {
             .map(|format| SharedString::from(format.label()))
             .collect();
 
-        let job = cx.new(|_| JobController::new(processor));
+        let job = cx.new(|_| JobController::new(processor.clone()));
         let source_select = cx.new(|cx| {
             SelectState::new(
                 labels.clone(),
@@ -87,7 +100,16 @@ impl NleConvertView {
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.observe(&job, |_, _, cx| cx.notify()),
+            cx.observe(&job, |this, job, cx| {
+                this.result = match job.read(cx).status() {
+                    JobStatus::Done(report) => match &*report.payload {
+                        JobPayload::Conversion(result) => result.clone(),
+                        _ => ConversionResult::default(),
+                    },
+                    _ => ConversionResult::default(),
+                };
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &source_select,
                 window,
@@ -95,8 +117,7 @@ impl NleConvertView {
                     if let SelectEvent::Confirm(Some(label)) = event
                         && let Some(format) = format_from_label(label)
                     {
-                        this.source = format;
-                        cx.notify();
+                        this.set_source_format(format, cx);
                     }
                 },
             ),
@@ -123,7 +144,9 @@ impl NleConvertView {
             fps_input,
             source,
             target,
-            project_dir: None,
+            source_path: None,
+            processor,
+            result: ConversionResult::default(),
             frame_format: FrameFormat::default(),
             relink_video: true,
             _subscriptions: subscriptions,
@@ -133,8 +156,9 @@ impl NleConvertView {
     // ── Hành động ────────────────────────────────────────────────────────
 
     fn swap_formats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        std::mem::swap(&mut self.source, &mut self.target);
-        let (source, target) = (self.source, self.target);
+        let (source, target) = (self.target, self.source);
+        self.target = target;
+        self.set_source_format(source, cx);
         self.source_select.update(cx, |select, cx| {
             select.set_selected_index(Some(IndexPath::default().row(source.index())), window, cx);
         });
@@ -144,12 +168,52 @@ impl NleConvertView {
         cx.notify();
     }
 
-    fn pick_project(&mut self, cx: &mut Context<Self>) {
-        let prompt = i18n::strings(self.state.read(cx).lang()).pick_folder_prompt;
-        pick_path(true, prompt, cx, |this: &mut Self, path, cx| {
-            this.project_dir = Some(path);
-            cx.notify();
+    /// Đổi định dạng nguồn thì đường dẫn đã chọn không còn đúng loại (thư mục / file).
+    fn set_source_format(&mut self, source: NleFormat, cx: &mut Context<Self>) {
+        if self.source != source {
+            self.source = source;
+            self.source_path = None;
+            self.result = ConversionResult::default();
+        }
+        cx.notify();
+    }
+
+    fn pick_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let t = i18n::strings(self.state.read(cx).lang());
+        let folder = self.source == NleFormat::CapCut;
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: Some(t.pick_folder_prompt.into()),
         });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                this.set_source_path(path, window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Chọn xong project CapCut thì điền sẵn FPS và NDF/DF đọc từ project (như bản cũ).
+    fn set_source_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.source == NleFormat::CapCut
+            && let Some((fps, frame_format)) = self.processor.nle_autofill(&path)
+        {
+            self.fps_input
+                .update(cx, |input, cx| input.set_value(fps, window, cx));
+            self.frame_format = frame_format;
+        }
+        self.source_path = Some(path);
+        self.result = ConversionResult::default();
+        cx.notify();
     }
 
     fn set_fps(&mut self, text: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,34 +221,130 @@ impl NleConvertView {
             .update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
-    fn run(&mut self, cx: &mut Context<Self>) {
-        let Some(project_dir) = self.project_dir.clone() else {
+    /// Chọn nơi lưu rồi mới chạy, để không trừ phí khi người dùng huỷ.
+    fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(source_path) = self.source_path.clone() else {
             return;
         };
-        let Some(fps) = parse_fps(&self.fps_input.read(cx).value()) else {
-            return;
-        };
-        if self.source == self.target {
+        let fps = self.fps_input.read(cx).value().trim().replace(',', ".");
+        if parse_fps(&fps).is_none() || self.source == self.target {
             return;
         }
-
-        let request = JobRequest::NleConvert(NleRequest {
+        let ask = (self.relink_video && self.source == NleFormat::CapCut)
+            .then(|| self.listen_relink(window, cx));
+        let request = NleRequest {
             source: self.source,
             target: self.target,
-            project_dir,
+            source_path: source_path.clone(),
+            output: PathBuf::new(),
             fps,
             frame_format: self.frame_format,
             relink_video: self.relink_video,
-        });
-        self.job.update(cx, |job, cx| job.start(request, cx));
+            ask,
+        };
+        match self.source {
+            NleFormat::CapCut => {
+                let (folder, name) = self.processor.nle_suggest_xml(&source_path);
+                pick_new_path(&folder, &name, cx, move |this: &mut Self, output, cx| {
+                    this.start(NleRequest { output, ..request }, cx)
+                });
+            }
+            NleFormat::Fcp7Premiere => {
+                let prompt = i18n::strings(self.state.read(cx).lang()).nle_pick_output_dir;
+                pick_path(true, prompt, cx, move |this: &mut Self, output, cx| {
+                    this.start(NleRequest { output, ..request }, cx)
+                });
+            }
+        }
     }
 
-    /// Lý do chưa chạy được (`None` = sẵn sàng).
+    fn start(&mut self, request: NleRequest, cx: &mut Context<Self>) {
+        self.result = ConversionResult::default();
+        self.job
+            .update(cx, |job, cx| job.start(JobRequest::NleConvert(request), cx));
+    }
+
+    /// Kênh nhận câu hỏi "file này ở đâu?" từ luồng xử lý.
+    fn listen_relink(&mut self, window: &mut Window, cx: &mut Context<Self>) -> RelinkSender {
+        let (sender, mut questions) = futures::channel::mpsc::unbounded::<RelinkQuestion>();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(question) = questions.next().await {
+                if this
+                    .update_in(cx, |this, window, cx| this.ask_relink(question, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        sender
+    }
+
+    /// Báo file bị thiếu rồi mở hộp chọn file; bỏ qua thì luồng xử lý dùng đường dẫn cũ.
+    fn ask_relink(
+        &mut self,
+        question: RelinkQuestion,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let t = i18n::strings(self.state.read(cx).lang());
+        let RelinkQuestion {
+            file_name,
+            original,
+            reply,
+        } = question;
+        let title = format!("{}: {file_name}", t.nle_relink_title);
+        let body = fill(t.nle_relink_original, &[("path", original)]);
+        window.open_alert_dialog(cx, move |alert, _window, _cx| {
+            let pick = reply.clone();
+            let skip = reply.clone();
+            alert
+                .title(title.clone())
+                .description(body.clone())
+                .confirm()
+                .ok_text(t.nle_relink_pick)
+                .cancel_text(t.nle_relink_skip)
+                .on_ok(move |_, _window, cx| {
+                    ask_file(pick.clone(), t.nle_relink_pick, cx);
+                    true
+                })
+                .on_cancel(move |_, _window, _cx| {
+                    skip.send(None).ok();
+                    true
+                })
+        });
+    }
+
+    /// Lưu lại kết quả đã trả phí mà chưa ghi được.
+    fn save_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.result.unsaved_project.clone() else {
+            return;
+        };
+        let t = i18n::strings(self.state.read(cx).lang());
+        let note = match self.processor.save_project(&project) {
+            Ok(path) => {
+                self.result.unsaved_project = None;
+                self.result.failures.clear();
+                Notification::success(fill(
+                    t.nle_saved_to,
+                    &[("path", path.display().to_string())],
+                ))
+            }
+            Err(e) => Notification::error(fill(t.nle_save_failed, &[("e", e)])),
+        };
+        window.push_notification(note, cx);
+        cx.notify();
+    }
+
     fn blocker(&self, fps: Option<f64>, t: &'static Strings) -> Option<&'static str> {
         if self.source == self.target {
             Some(t.hint_same_format)
-        } else if self.project_dir.is_none() {
-            Some(t.hint_pick_project)
+        } else if self.source_path.is_none() {
+            Some(match self.source {
+                NleFormat::CapCut => t.hint_pick_project,
+                NleFormat::Fcp7Premiere => t.hint_pick_xml,
+            })
         } else if fps.is_none() {
             Some(t.nle_fps_invalid)
         } else {
@@ -233,31 +393,28 @@ impl NleConvertView {
     /// Thư mục dự án: ô chọn nằm ngay trên hàng tiêu đề. Gợi ý "chọn thư mục nào" nằm trong chính
     /// ô (placeholder) nên tự biến mất khi đã chọn xong — không cần dòng ghi chú riêng.
     fn project_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        let guide = if self.source == NleFormat::CapCut {
-            t.nle_hint_capcut
-        } else {
-            t.nle_hint_xml
+        let (title, guide, icon) = match self.source {
+            NleFormat::CapCut => (t.nle_card_project, t.nle_hint_capcut, Lucide::Folder),
+            NleFormat::Fcp7Premiere => (t.nle_card_xml, t.nle_hint_xml, Lucide::FileText),
         };
-
-        Card::new(t.nle_card_project)
+        Card::new(title)
             .icon(Lucide::FolderOpen)
             .inline(
-                PathPicker::new("nle-project", Lucide::Folder, self.project_dir.clone())
+                PathPicker::new("nle-project", icon, self.source_path.clone())
                     .placeholder(guide)
                     .browse_label(t.btn_browse)
                     .clear_tooltip(t.path_clear)
                     .disabled(running)
-                    .on_pick(cx.listener(|this, _, _, cx| this.pick_project(cx)))
+                    .on_pick(cx.listener(|this, _, window, cx| this.pick_source(window, cx)))
                     .on_clear(cx.listener(|this, _, _, cx| {
-                        this.project_dir = None;
+                        this.source_path = None;
+                        this.result = ConversionResult::default();
                         cx.notify();
                     })),
             )
             .into_any_element()
     }
 
-    /// Cấu hình: hàng 1 là FPS (nhãn + ô nhập + giá trị hay dùng), hàng 2 là Frame format và
-    /// Relink đặt cạnh nhau. Chỉ giữ thông báo FPS không hợp lệ, bỏ các dòng chú thích còn lại.
     fn config_card(
         &self,
         t: &'static Strings,
@@ -383,6 +540,29 @@ impl Render for NleConvertView {
         };
         let fps = parse_fps(&self.fps_input.read(cx).value());
         let blocker = self.blocker(fps, t);
+        let save_again = self.result.unsaved_project.is_some().then(|| {
+            Button::new("nle-save-again")
+                .primary()
+                .small()
+                .icon(Lucide::Save)
+                .label(t.conv_save_again)
+                .on_click(cx.listener(|this, _, window, cx| this.save_again(window, cx)))
+                .into_any_element()
+        });
+        let failures = failure_list(
+            "nle-failures",
+            t.conv_unsaved_note,
+            &self.result.failures,
+            save_again,
+            cx,
+        );
+        let warnings = failure_list(
+            "nle-warnings",
+            t.nle_warnings_title,
+            &self.result.warnings,
+            None,
+            cx,
+        );
 
         v_flex()
             .w_full()
@@ -394,7 +574,7 @@ impl Render for NleConvertView {
                 RunPanel::new(t.nle_run, lang, status)
                     .compact(true)
                     .blocker(blocker)
-                    .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
+                    .on_run(cx.listener(|this, _, window, cx| this.run(window, cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {
                         this.job.update(cx, |job, _| job.cancel());
                     }))
@@ -402,5 +582,25 @@ impl Render for NleConvertView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(failures)
+            .children(warnings)
     }
+}
+
+/// Hộp chọn file cho một media bị thiếu, gửi câu trả lời về luồng xử lý.
+fn ask_file(reply: mpsc::Sender<Option<PathBuf>>, prompt: &'static str, cx: &mut App) {
+    let receiver = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(prompt.into()),
+    });
+    cx.spawn(async move |_| {
+        let picked = match receiver.await {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            _ => None,
+        };
+        reply.send(picked).ok();
+    })
+    .detach();
 }

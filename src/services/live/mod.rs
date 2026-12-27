@@ -8,6 +8,7 @@ mod capacity;
 mod cleanup;
 mod convert;
 mod files;
+mod nle;
 mod processor;
 
 use std::collections::hash_map::DefaultHasher;
