@@ -1,0 +1,185 @@
+/* ==========================================================================
+   modals.css — Tầng 3: Core Components / Modals
+   Phụ thuộc: tokens.css, utilities.css, buttons.css, forms.css (import trước).
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới:
+     modal-backdrop / admin-modal-backdrop / gs-modal-overlay / auth-overlay
+       → .modal-overlay
+     modal-modern / admin-modal / gs-modal / auth-box
+       → .modal
+     modal-header / admin-modal-title + admin-modal-subtitle
+       → .modal__header / .modal__title / .modal__subtitle
+     modal-grid-modern / admin-modal-body / gs-modal-body
+       → .modal__body (+ .modal__body--grid cho layout 2 cột)
+     modal-col
+       → dùng utility "d-flex flex-col gap-4" thẳng trong markup,
+         không cần class riêng (đây là lý do utilities.css tồn tại)
+     modal-actions-modern / admin-modal-footer / auth-box__actions
+       → .modal__footer
+     gs-modal-warning
+       → dùng lại .form-error (đã có ở forms.css), không tạo class trùng
+     auth-box__icon
+       → .modal__icon (+ modifier --danger / --warning / --success)
+     auth-box (khối icon + title + desc, không chia header/body/footer)
+       → .modal--centered
+     btn-close-icon / btn-cancel / btn-save / admin-btn--primary trong modal
+       → .btn-close / .btn--cancel / .btn--primary (đã có ở buttons.css)
+
+   FIX: z-index gốc lệch nhau giữa các file (gs-modal-overlay:50,
+   admin-modal-backdrop:1000, modal-backdrop:1200, auth-overlay:9999)
+   → chuẩn hóa về MỘT giá trị 1000 cho mọi modal.
+
+   NÂNG CẤP UX (theo yêu cầu "chấp nhận thay đổi để hiện đại hơn"):
+   trên mobile, mọi .modal tự chuyển thành bottom-sheet (trượt lên từ đáy,
+   bo góc trên) thay vì hộp thoại giữa màn hình — pattern phổ biến ở các
+   app hiện đại, trước đây admin-modal/gs-modal hoàn toàn không có xử lý
+   responsive nào.
+
+   Dark mode: phần lớn .modal/.modal__header/.modal__footer KHÔNG cần
+   override thủ công — surface/border/text đã tự đổi màu qua token kế thừa
+   từ tokens.css (đúng như mục đích thiết kế hệ token).
+   ========================================================================== */
+
+
+/* ── 1. MODAL OVERLAY ─────────────────────────────────────────────────────── */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-5);
+  background: rgba(2, 6, 23, .55);
+  backdrop-filter: blur(4px);
+}
+
+
+/* ── 2. MODAL SHELL ───────────────────────────────────────────────────────── */
+.modal {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg-primary);
+  border-radius: var(--radius-4xl);
+  box-shadow: var(--shadow-xl);
+}
+
+
+/* ── 3. SIZE MODIFIERS ────────────────────────────────────────────────────── */
+.modal--sm { max-width: 400px; }
+.modal--lg { max-width: 840px; }
+
+
+/* ── 4. MODAL HEADER ──────────────────────────────────────────────────────── */
+.modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-6) var(--spacing-6) var(--spacing-4);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.modal__title {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.modal__subtitle {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--font-size-base);
+  color: var(--color-text-secondary);
+}
+
+
+/* ── 5. MODAL BODY ────────────────────────────────────────────────────────── */
+.modal__body {
+  padding: var(--spacing-6);
+  overflow-y: auto;
+  flex: 1;
+  scrollbar-width: none;
+}
+.modal__body::-webkit-scrollbar { display: none; }
+
+.modal__body--grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--spacing-8);
+}
+@media (max-width: 768px) {
+  .modal__body--grid { grid-template-columns: 1fr; gap: var(--spacing-5); }
+}
+
+
+/* ── 6. MODAL FOOTER ──────────────────────────────────────────────────────── */
+.modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) var(--spacing-6);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  flex-shrink: 0;
+}
+/* Nút chia đều chiều ngang — hay dùng cho modal--centered trên mobile */
+.modal__footer--full .btn { flex: 1; }
+
+
+/* ── 7. MODAL ICON — huy hiệu tròn ở đầu modal xác nhận ──────────────────── */
+.modal__icon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--spacing-5);
+  background: rgba(107, 142, 35, .12);
+  color: var(--brand-olive);
+}
+.modal__icon--danger  { background: var(--palette-danger-tint); color: var(--palette-danger); }
+.modal__icon--warning { background: rgba(245, 158, 11, .12); color: var(--palette-warning); }
+.modal__icon--success { background: rgba(16, 185, 129, .12); color: var(--palette-success); }
+
+[data-theme="dark"] .modal__icon          { background: var(--brand-olive-vivid-tint); color: var(--brand-olive-vivid); }
+[data-theme="dark"] .modal__icon--danger  { background: rgba(248, 113, 113, .15); color: #f87171; }
+[data-theme="dark"] .modal__icon--warning { background: rgba(251, 191, 36, .15);  color: #fbbf24; }
+[data-theme="dark"] .modal__icon--success { background: rgba(74, 222, 128, .15);  color: #4ade80; }
+
+
+/* ── 8. MODAL — biến thể CENTERED (auth/confirm: icon + tiêu đề + mô tả) ──── */
+.modal--centered {
+  text-align: center;
+  padding: var(--spacing-8) var(--spacing-6);
+}
+.modal--centered .modal__title { margin-bottom: var(--spacing-2); }
+.modal--centered .modal__desc {
+  margin: 0 0 var(--spacing-6);
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-secondary);
+}
+.modal--centered .modal__footer {
+  padding: 0;
+  margin-top: 0;
+  border-top: none;
+  background: transparent;
+}
+
+
+/* ── 9. RESPONSIVE — bottom-sheet trên mobile ─────────────────────────────── */
+@media (max-width: 640px) {
+  .modal-overlay { align-items: flex-end; padding: 0; }
+  .modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 88vh;
+    border-radius: var(--radius-4xl) var(--radius-4xl) 0 0;
+  }
+  .modal--centered { padding: var(--spacing-6) var(--spacing-5); }
+}

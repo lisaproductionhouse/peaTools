@@ -1,0 +1,204 @@
+/* ==========================================================================
+   tokens.css — Design Tokens · Layer 1
+   Thứ tự: Primitive palette → Semantic aliases → Typography → Spacing → Radius → Shadow
+   Import ĐẦU TIÊN trong main.tsx, trước mọi file CSS khác.
+
+   MERGE LOG (8 cặp màu gần trùng → Slate scale):
+     #f9fafb  → --slate-50  (#f8fafc)
+     #e5e7eb  → --slate-200 (#e2e8f0)
+     #d1d5db  → --slate-300 (#cbd5e1)
+     #9ca3af  → --slate-400 (#94a3b8)
+     #6b7280  → --slate-500 (#64748b)
+     #4b5563  → --slate-600 (#475569)
+     #374151  → --slate-700 (#334155)
+     #111827  → --slate-900 (#0f172a)
+   ========================================================================== */
+
+:root {
+
+  /* ── 1. PRIMITIVE: Slate palette ────────────────────────────────────────── */
+  --slate-50:  #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+
+
+  /* ── 2. PRIMITIVE: Brand palette ────────────────────────────────────────── */
+  --brand-yellow:           #E8C15D;
+  --brand-olive:            #6B8E23;
+  --brand-olive-vivid:      #a3e635;   /* dark-mode vivid olive — override trong [data-theme="dark"] */
+  --brand-olive-vivid-tint: rgba(163, 230, 53, .15);   /* nền tint tương ứng trong dark mode */
+  --brand-brown:            #A0522D;
+  --brand-ivory:            #FFF8E7;
+
+
+  /* ── 3. PRIMITIVE: Status palette ───────────────────────────────────────── */
+  --palette-success:       #10b981;
+  --palette-success-vivid: #22c55e;   /* login button, active states */
+  --palette-success-dark:  #16a34a;   /* btn--success border — viền xanh đậm hơn nền */
+  --palette-danger:        #ef4444;
+  --palette-danger-dark:   #dc2626;
+  --palette-danger-vivid:  #E63946;   /* btn--dashboard: dashboard/urgent red — sắc hơn danger thường */
+  --palette-warning:       #f59e0b;
+  --palette-info:          #3b82f6;
+  --palette-indigo:        #4f46e5;   /* webbuilder accent */
+  --palette-purple:        #8b5cf6;   /* Album stat icon, admin charts */
+
+  --palette-danger-tint:   rgba(239, 68, 68, .12);   /* nền tint dùng chung: badge/alert/modal-icon danger */
+  --palette-purple-tint:   rgba(139, 92, 246, .12);
+  --brand-olive-tint:      rgba(107, 142, 35, .12);   /* nền tint olive: stat-card__icon, modal__icon,
+                                                           btn-icon.is-active, dropdown-menu__item.is-active
+                                                           — trước giờ 4 nơi tự viết lại cùng 1 giá trị rgba,
+                                                           giờ gộp về 1 token duy nhất */
+
+  /* Tier — hạng thành viên bronze/silver/gold. Dùng chung cho TierPill
+     (Referral/Voucher/Notifications, AdminPage.tsx) và .tier-badge (Users) —
+     trước đây 2 nơi tự chọn màu riêng, lệch tông nhau. */
+  --tier-bronze:      #cd7f32;
+  --tier-bronze-tint: rgba(205, 127, 50, .15);
+  --tier-silver:      #a8a9ad;
+  --tier-silver-tint: rgba(168, 169, 173, .15);
+  --tier-gold:        #d4a72c;
+  --tier-gold-tint:   rgba(212, 167, 44, .15);
+
+
+  /* ── 4. SEMANTIC: Surfaces ───────────────────────────────────────────────── */
+  --color-bg-primary:   #ffffff;
+  --color-bg-secondary: var(--slate-50);
+  --color-bg-tertiary:  var(--slate-100);
+  --color-bg-ivory:     var(--brand-ivory);
+
+
+  /* ── 5. SEMANTIC: Text ───────────────────────────────────────────────────── */
+  --color-text-primary:   var(--slate-900);   /* headings, labels */
+  --color-text-secondary: var(--slate-500);   /* meta, hints */
+  --color-text-main:      var(--slate-700);   /* body copy  — was #333333 */
+  --color-text-muted:     var(--slate-500);   /* placeholders — was #666666 */
+
+
+  /* ── 6. SEMANTIC: Brand aliases (backward-compat với codebase cũ) ─────── */
+  --color-pea-yellow: var(--brand-yellow);
+  --color-pea-olive:  var(--brand-olive);
+  --color-pea-brown:  var(--brand-brown);
+
+
+  /* ── 7. SEMANTIC: Borders ────────────────────────────────────────────────── */
+  --color-border:           var(--slate-200);
+  --color-border-secondary: var(--slate-200);
+  --color-border-tertiary:  var(--slate-100);
+
+
+  /* ── 8. SEMANTIC: Status aliases ─────────────────────────────────────────── */
+  --color-success: var(--palette-success);
+  --color-danger:  var(--palette-danger);
+  --color-warning: var(--palette-warning);
+  --color-info:    var(--palette-info);
+
+
+  /* ── 9. TYPOGRAPHY scale ─────────────────────────────────────────────────── */
+  --font-family-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-family-mono: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
+
+  --font-size-xs:   11px;   /* label uppercase, tiny badge */
+  --font-size-sm:   12px;   /* hint, caption, tag */
+  --font-size-md:   13px;   /* small button, meta text */
+  --font-size-base: 14px;   /* body, input — phổ biến nhất */
+  --font-size-lg:   15px;   /* body rộng hơn */
+  --font-size-xl:   18px;   /* modal heading */
+  --font-size-2xl:  20px;   /* subheading */
+  --font-size-3xl:  22px;   /* settings heading */
+  --font-size-4xl:  24px;   /* page heading */
+  --font-size-5xl:  32px;   /* hero title (fixed) */
+  --font-size-hero: clamp(28px, 6vw, 62px);  /* pub-hero__h1 */
+
+  --leading-tight:   1.2;
+  --leading-normal:  1.5;
+  --leading-relaxed: 1.65;
+
+
+  /* ── 10. SPACING scale (Tailwind-compatible, 1 unit = 4px) ──────────────── */
+  --spacing-1:   4px;
+  --spacing-1_5: 6px;
+  --spacing-2:   8px;
+  --spacing-2_5: 10px;
+  --spacing-3:   12px;
+  --spacing-3_5: 14px;
+  --spacing-4:   16px;
+  --spacing-5:   20px;
+  --spacing-6:   24px;
+  --spacing-7:   28px;
+  --spacing-8:   32px;
+  --spacing-10:  40px;
+  --spacing-12:  48px;
+  --spacing-14:  56px;
+  --spacing-16:  64px;
+
+
+  /* ── 11. BORDER-RADIUS scale ─────────────────────────────────────────────── */
+  --radius-sm:   4px;
+  --radius-md:   6px;
+  --radius-lg:   8px;
+  --radius-xl:   10px;
+  --radius-2xl:  12px;
+  --radius-3xl:  14px;
+  --radius-4xl:  16px;
+  --radius-full: 999px;
+
+
+  /* ── 12. SHADOWS ─────────────────────────────────────────────────────────── */
+  --shadow-sm:  0 1px 3px rgba(0,0,0,0.05);
+  --shadow-md:  0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -1px rgba(0,0,0,0.04);
+  --shadow-lg:  0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -2px rgba(0,0,0,0.04);
+  --shadow-xl:  0 20px 25px -5px rgba(0,0,0,0.10), 0 10px 10px -5px rgba(0,0,0,0.04);
+  --shadow-pop: 0 20px 50px -12px rgba(15,23,42,0.25);
+
+
+  /* ── 13. TRANSITIONS ─────────────────────────────────────────────────────── */
+  --transition-fast: 0.12s ease;
+  --transition-base: 0.2s ease;
+  --transition-slow: 0.3s ease;
+
+
+  /* ── 14. CONTAINER WIDTHS (max-width cho khung bọc nội dung trang) ───────── */
+  --container-sm:  640px;
+  --container-md:  768px;
+  --container-lg:  1024px;
+  --container-xl:  1280px;   /* trang Website Builder / public page — was max-w-screen-xl */
+  --container-2xl: 1536px;
+}
+
+
+/* ── Dark theme overrides ─────────────────────────────────────────────────── */
+/*    Chỉ override semantic aliases; primitives giữ nguyên.                   */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --color-bg-primary:   var(--slate-800);   /* #1e293b */
+  --color-bg-secondary: var(--slate-900);   /* #0f172a */
+  --color-bg-tertiary:  var(--slate-700);   /* #334155 */
+
+  /* Text */
+  --color-text-primary:   #f1f5f9;
+  --color-text-secondary: var(--slate-400); /* #94a3b8 */
+  --color-text-main:      #e2e8f0;
+  --color-text-muted:     var(--slate-500); /* #64748b */
+
+  /* Borders */
+  --color-border:           var(--slate-700); /* #334155 */
+  --color-border-secondary: var(--slate-700);
+  --color-border-tertiary:  var(--slate-700);
+
+  /* Shadows (tăng opacity trong dark) */
+  --shadow-sm:  0 1px 3px rgba(0,0,0,0.25);
+  --shadow-md:  0 4px 6px -1px rgba(0,0,0,0.35), 0 2px 4px -1px rgba(0,0,0,0.25);
+  --shadow-lg:  0 10px 15px -3px rgba(0,0,0,0.4), 0 4px 6px -2px rgba(0,0,0,0.3);
+  --shadow-xl:  0 20px 25px -5px rgba(0,0,0,0.45), 0 10px 10px -5px rgba(0,0,0,0.3);
+  --shadow-pop: 0 20px 50px -12px rgba(0,0,0,0.65);
+}

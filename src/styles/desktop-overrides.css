@@ -1,0 +1,16 @@
+/* ==========================================================================
+   desktop-overrides.css — CHỈ những điều chỉnh riêng cho bản desktop, tách
+   khỏi 11 file CSS gốc (giữ nguyên các file đó, không sửa trực tiếp) để dễ
+   thấy chỗ nào khác bản web và vì sao.
+
+   .tools-container (tools.css) đặt max-width: 860px — hợp lý cho bản web,
+   nơi trang này nằm lồng trong 1 site lớn hơn và người dùng xem qua tab
+   trình duyệt rộng hẹp tuỳ ý. Trên desktop, cửa sổ mặc định đã rộng 1280px
+   (đặt trong tauri.conf.json) và người dùng có xu hướng phóng to cửa sổ
+   luôn — giữ nguyên 860px khiến phần lớn cửa sổ chỉ toàn khoảng trắng 2
+   bên, không hợp cảm giác 1 app desktop. Nới rộng lên đây, giữ padding gốc.
+   ========================================================================== */
+
+.tools-container {
+  max-width: 1200px;
+}

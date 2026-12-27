@@ -1,0 +1,94 @@
+/* ==========================================================================
+   toast.css — Tầng 3: Core Components / Toast Notification
+   Phụ thuộc: tokens.css, utilities.css (phải import trước).
+
+   NGUỒN GỐC: settings-toast / settings-toast--success / --error /
+   settings-toast__close (SettingsPage.tsx) không được định nghĩa ở bất kỳ
+   đâu trong core.css/studio.css — component Toast hiện chạy nhưng KHÔNG có
+   style thật (không nổi lên góc màn hình, không nền, không đóng khung).
+   File này tạo lần đầu, đặt tên chung .toast (bỏ tiền tố settings-) để
+   dùng lại được ở mọi trang, không riêng Settings.
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới:
+     settings-toast              → .toast
+     settings-toast--success     → .toast--success
+     settings-toast--error       → .toast--error
+     settings-toast__close       → .toast__close
+
+   Vị trí: fixed góc dưới-phải màn hình — theo đúng quy ước phổ biến của
+   app hiện đại, khớp tinh thần "Lightroom-like" đã nêu ở 4_tier_structure.txt.
+   z-index: 1100 — CAO HƠN .modal-overlay (1000, modals.css) một bậc, vì
+   toast cần luôn hiển thị được kể cả khi đang mở modal (vd: lưu xong trong
+   1 modal thì toast xác nhận vẫn phải nổi lên trên).
+
+   Animation: dùng lại @keyframes fadeUp đã có sẵn ở utilities.css (mục 17)
+   — trước đây file đó ghi rõ "chưa có class .animate-* đi kèm, giữ làm hạ
+   tầng dùng chung"; đây là lần đầu có class thực sự dùng tới fadeUp.
+   KHÔNG khai báo lại @keyframes, cùng lý do với .btn-spinner ở buttons.css.
+   ========================================================================== */
+
+
+/* ── 1. TOAST SHELL ───────────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: var(--spacing-6);
+  right: var(--spacing-6);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2_5);
+  max-width: 380px;
+  padding: var(--spacing-3_5) var(--spacing-4);
+  background: var(--color-bg-primary);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  border-left: 3px solid var(--color-border);
+  font-size: var(--font-size-base);
+  color: var(--color-text-main);
+  animation: fadeUp 0.25s ease-out;
+}
+[data-theme="dark"] .toast { background: var(--slate-800); }
+
+.toast span {
+  flex: 1;
+  min-width: 0;
+}
+
+
+/* ── 2. VARIANTS — màu viền trái + icon theo loại ─────────────────────────── */
+.toast--success { border-left-color: var(--palette-success); }
+.toast--success svg { color: var(--palette-success); flex-shrink: 0; }
+
+.toast--error { border-left-color: var(--palette-danger); }
+.toast--error svg { color: var(--palette-danger); flex-shrink: 0; }
+
+
+/* ── 3. CLOSE BUTTON ──────────────────────────────────────────────────────── */
+.toast__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--slate-400);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.toast__close:hover { background: var(--color-bg-secondary); color: var(--color-text-primary); }
+[data-theme="dark"] .toast__close:hover { background: var(--slate-700); color: var(--slate-100); }
+
+
+/* ── 4. RESPONSIVE — full width, không dính sát mép trên mobile ──────────── */
+@media (max-width: 480px) {
+  .toast {
+    left: var(--spacing-4);
+    right: var(--spacing-4);
+    bottom: var(--spacing-4);
+    max-width: none;
+  }
+}

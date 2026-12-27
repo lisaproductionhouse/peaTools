@@ -1,0 +1,106 @@
+/* ==========================================================================
+   forms.css — CHƯA CÓ trong bộ CSS bạn gửi (tools.css có ghi chú phụ
+   thuộc "tokens.css, utilities.css, buttons.css, forms.css, cards.css").
+
+   Đây là bản TỐI GIẢN mình viết tạm — chỉ đủ các class mà ToolsPage.tsx
+   với tools.css thật sự dùng tới (.form-group, .label, .input, .input--sm,
+   .input-group, .dropzone + các phần con, .segmented + __btn) — để project
+   build và hiển thị được ngay. Đây KHÔNG phải file forms.css thật của bạn:
+   thay bằng file gốc để đúng 100% thiết kế ban đầu (đặc biệt nếu .input
+   hay .segmented bên đó có chi tiết khác bản đoán ở đây).
+   ========================================================================== */
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1_5);
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.input {
+  width: 100%;
+  padding: var(--spacing-2_5) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-primary);
+  color: var(--color-text-main);
+  font-size: var(--font-size-base);
+  font-family: inherit;
+  transition: border-color var(--transition-base), box-shadow var(--transition-base);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--brand-olive);
+  box-shadow: 0 0 0 3px var(--brand-olive-tint);
+}
+.input--sm { padding: var(--spacing-1_5) var(--spacing-2_5); font-size: var(--font-size-sm); }
+
+.input-group { position: relative; display: flex; align-items: center; }
+
+
+/* ── Dropzone — ô chọn file/thư mục dạng input giả (readOnly) ─────────── */
+.dropzone {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2_5);
+  padding: var(--spacing-3);
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-secondary);
+  cursor: pointer;
+  transition: border-color var(--transition-base), background var(--transition-base);
+}
+.dropzone.is-dragging { border-color: var(--brand-yellow); background: var(--brand-olive-tint); }
+.dropzone__icon { flex-shrink: 0; color: var(--color-text-secondary); }
+.dropzone__text {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: var(--font-size-base);
+  color: var(--color-text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dropzone__text:focus { outline: none; }
+.dropzone__clear {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  display: flex;
+}
+
+
+/* ── Segmented control ─────────────────────────────────────────────────── */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-lg);
+  gap: 2px;
+}
+.segmented__btn {
+  padding: var(--spacing-1_5) var(--spacing-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.segmented__btn.is-active {
+  background: var(--color-bg-primary);
+  color: var(--brand-olive);
+  box-shadow: var(--shadow-sm);
+}

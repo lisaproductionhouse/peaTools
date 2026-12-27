@@ -1,0 +1,169 @@
+/* ==========================================================================
+   auth.css — Tầng 4: Specific Layouts / Modules — Auth (Login / Register)
+   Phụ thuộc: tokens.css, typography.css, utilities.css, buttons.css,
+   forms.css, cards.css (phải import trước — đúng thứ tự 4 Tầng, xem
+   4_tier_structure.txt).
+
+   Dùng CHUNG cho LoginPage.tsx và RegisterPage.tsx — 2 trang chia sẻ 1 bố
+   cục: hero nền gradient → card trắng nổi giữa màn hình → logo mark →
+   banner thông báo → form → footer. Mọi thứ đã có sẵn ở Tầng 1-3 (màu,
+   spacing, button, input, card, dark mode…) KHÔNG lặp lại ở đây — file
+   này CHỈ chứa phần không nơi nào khác có.
+
+   Một vài rule chỉ 1 trong 2 trang dùng (.auth-success-banner chỉ
+   LoginPage, .auth-ref-banner chỉ RegisterPage) — vẫn để chung ở đây,
+   giống cách buttons.css/forms.css chứa nhiều class mà không phải trang
+   nào cũng dùng hết. Class .auth-page/.login-page/.register-page đặt
+   trực tiếp ở từng component (KHÔNG nằm trong file này) vì bản thân
+   .auth-page/.login-page/.register-page không mang style riêng — chỉ là
+   hook để scope rule ở mục 8 và để debug/test từng trang.
+
+   Ghi chú: .btn--google đặt ở đây thay vì buttons.css vì đây là màu
+   thương hiệu Google bắt buộc (không phải màu lõi của app), chỉ dùng
+   trong ngữ cảnh auth. Nếu sau này có nút Google ở nơi khác ngoài auth,
+   nên cân nhắc chuyển hẳn sang buttons.css.
+
+   [Hợp nhất từ register.css — bản trước tách riêng cho RegisterPage,
+   trùng ~90% nội dung với auth.css (hero gradient, card, mark, nút
+   Google, ô mật khẩu, banner lỗi) nên đã gộp lại 1 file duy nhất, đúng
+   tinh thần "giảm CSS trùng lặp" đã đề ra từ đầu. 2 điểm rút ra được từ
+   register.css và áp dụng NGƯỢC LẠI cho cả LoginPage:
+     1. Divider "hoặc đăng nhập/đăng ký bằng email" bỏ hẳn class riêng —
+        dùng thẳng utility (d-flex + 2 span .border-top + text-sm) như
+        RegisterPage đã làm, không cần ::before/::after nữa.
+     2. Nút ẩn/hiện mật khẩu bỏ class gắn riêng từng nút (trước đây là
+        .auth-pw-toggle) — dùng 1 rule chọn theo cấu trúc DOM ở mục 8, tự
+        động áp cho MỌI .btn-icon nằm trong .input-group, không cần thêm
+        class thủ công mỗi lần thêm ô mật khẩu mới (RegisterPage có tới
+        2 ô: password + confirm password).
+   register.css có tự thêm "@keyframes spin" dự phòng cho .btn-spinner —
+   KHÔNG cần nữa vì buttons.css (mục 8 của file đó) đã khai báo sẵn.]
+   ========================================================================== */
+
+
+/* ── 1. HERO — nền trang trí phía sau card ───────────────────────────────── */
+.auth-hero {
+  padding: var(--spacing-8) var(--spacing-5) var(--spacing-12);
+}
+.auth-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* rgba tay khớp brand-yellow/brand-olive ở độ mờ thấp — theo đúng quy
+     ước "tint" đã dùng ở modals.css/buttons.css, vì token màu ở tokens.css
+     là hex đặc, không tách alpha riêng được. */
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(232, 193, 93, .13) 0%, transparent 65%),
+    radial-gradient(ellipse 40% 35% at 15% 95%, rgba(107, 142, 35, .07) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+
+/* ── 2. CARD — kế thừa .card (cards.css), chỉ override phần vai trò "hero card" ─ */
+/* Viết dạng kép .card.auth-card để chắc chắn thắng .card gốc bất kể thứ
+   tự nạp CSS. Dùng CHUNG 1 kích cỡ cho cả Login/Register — card của
+   Register cao hơn là do nhiều field hơn, không phải do padding khác. */
+.card.auth-card {
+  max-width: 420px;
+  padding: var(--spacing-8) var(--spacing-8) var(--spacing-7);
+  box-shadow: var(--shadow-pop);
+  animation: authFadeUp .35s ease both;
+}
+@keyframes authFadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+
+/* ── 3. LOGO MARK — huy hiệu vuông bo góc, nền olive thương hiệu ─────────── */
+.auth-mark {
+  width: var(--spacing-10);
+  height: var(--spacing-10);
+  border-radius: var(--radius-2xl);
+  background: var(--brand-olive);
+}
+
+
+/* ── 4. SUCCESS BANNER — chỉ LoginPage dùng (vd: "Đăng ký thành công") ───── */
+/* Tint olive nhạt, cùng tông màu với biến thể tối của .btn--secondary
+   (buttons.css) ở cả light/dark — không phát minh cặp màu mới. */
+.auth-success-banner {
+  background: rgba(107, 142, 35, .1);
+  border: 1px solid rgba(107, 142, 35, .3);
+  color: var(--brand-olive);
+}
+[data-theme="dark"] .auth-success-banner {
+  background: rgba(107, 142, 35, .18);
+  border-color: rgba(163, 230, 53, .3);
+  color: #a3e635;
+}
+
+
+/* ── 5. REFERRAL BANNER — chỉ RegisterPage dùng (khi có mã giới thiệu) ───── */
+/* padding/gap giữ trong class vì không có utility khớp đúng --spacing-3_5
+   / --spacing-2_5 (utilities.css chỉ có nấc nguyên, không có nấc "_5" cho
+   gap/padding); phần còn lại (bo góc, margin) dùng utility ngay ở JSX. */
+.auth-ref-banner {
+  padding: var(--spacing-3) var(--spacing-3_5);
+  gap: var(--spacing-2_5);
+  background: linear-gradient(135deg, rgba(232, 193, 93, .15) 0%, rgba(107, 142, 35, .08) 100%);
+  border: 1px solid var(--brand-yellow);
+}
+[data-theme="dark"] .auth-ref-banner {
+  background: linear-gradient(135deg, rgba(232, 193, 93, .12) 0%, rgba(107, 142, 35, .12) 100%);
+  border-color: rgba(232, 193, 93, .4);
+}
+.auth-ref-banner__code { font-family: var(--font-family-mono); }
+
+
+/* ── 6. ERROR BANNER — lỗi submit chung cho form login/register ──────────── */
+.auth-error {
+  background: rgba(239, 68, 68, .08);
+  border: 1px solid rgba(239, 68, 68, .25);
+  color: var(--palette-danger);
+}
+[data-theme="dark"] .auth-error {
+  background: rgba(239, 68, 68, .12);
+  border-color: rgba(239, 68, 68, .3);
+  color: #f87171;
+}
+
+
+/* ── 7. NÚT GOOGLE OAUTH — màu thương hiệu bắt buộc (xem ghi chú đầu file) ─ */
+.btn--google { background: #4285F4; color: #fff; }
+.btn--google:hover:not(:disabled) { background: #3367d6; }
+
+
+/* ── 8. Ô MẬT KHẨU — chừa chỗ bên phải + tự định vị nút ẩn/hiện ──────────── */
+/* .auth-page .input-group .btn-icon áp dụng cho MỌI nút mắt nằm trong MỌI
+   input-group của trang, kể cả khi 1 trang có 2 ô mật khẩu (password +
+   confirm password ở RegisterPage) — không cần thêm class định vị riêng
+   cho từng nút như cách làm cũ (.auth-pw-toggle). */
+.input.auth-pw-input { padding-right: var(--spacing-8); }
+.auth-page .input-group .btn-icon {
+  position: absolute;
+  right: var(--spacing-2);
+}
+
+
+/* ── 9. FOCUS RING THƯƠNG HIỆU — áp riêng trong phạm vi .auth-card ───────── */
+/* Olive thay vì blue mặc định của .input, đồng bộ với các điểm nhấn olive
+   khác trên trang (mark, button, link). */
+.auth-card .input:focus {
+  border-color: var(--brand-olive);
+  box-shadow: 0 0 0 3px rgba(107, 142, 35, .12);
+}
+
+
+/* ── 10. FOOTER — link trung tính mặc định, chỉ lên màu khi hover ────────── */
+/* Khác với màu olive mặc định của thẻ a toàn cục ở typography.css, vì khu
+   vực footer (Terms/Privacy/Contact) cần độ tương phản thấp. */
+.auth-footer a { color: inherit; }
+.auth-footer a:hover { color: var(--brand-olive); }
+
+
+/* ── 11. RESPONSIVE ───────────────────────────────────────────────────────── */
+@media (max-width: 480px) {
+  .card.auth-card { padding: var(--spacing-6) var(--spacing-4) var(--spacing-5); }
+  .auth-card .page-title { font-size: var(--font-size-3xl); }
+}

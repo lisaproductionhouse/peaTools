@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Quyền mặc định cho cửa sổ chính",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "fs:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "https://peamark.com/*" },
+        { "url": "https://docs.google.com/*" }
+      ]
+    }
+  ]
+}

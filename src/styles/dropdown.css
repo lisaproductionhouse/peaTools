@@ -1,0 +1,250 @@
+/* ==========================================================================
+   dropdown.css — Tầng 3: Core Components / Dropdown Menu
+   Phụ thuộc: tokens.css, utilities.css, buttons.css (phải import trước).
+
+   [HỢP NHẤT 2 bản dropdown.css] — bản của bạn (kebab menu cho
+   AlbumTile/WebsiteTile/CompactRow/folder-card) và bản trước đó của tôi
+   (popover cho App Header: account/notification/language) hoá ra là CÙNG
+   1 loại component, chỉ khác ngữ cảnh dùng. Đã gộp làm một, có vài chỗ
+   phải chọn lại giữa 2 bản vì xung đột thật (không thể giữ cả hai):
+
+   1. Tên class: đổi theo bản của bạn — .dropdown-menu__item (BEM đúng
+      chuẩn __element đang dùng xuyên suốt cards.css/modals.css: .card__header,
+      .card-row__name, .stat-card__icon, .tile__cover...). Bản cũ của tôi
+      dùng .dropdown-item (thiếu chữ "menu", lệch chuẩn) — bỏ.
+   2. Layout item: đổi theo bản của bạn — menu có padding riêng
+      (var(--spacing-1_5)) và item bo góc riêng bên trong, thay vì item
+      tràn sát viền như cả 7 bản gốc từng làm. Đây là lựa chọn hiện đại hơn,
+      đúng tinh thần "hướng tới sự hiện đại" của dự án.
+   3. Animation: PHÁT HIỆN LỖI ở bản của bạn —
+      `animation: dropdownIn var(--transition-fast) ease both;` bị lặp
+      timing-function, vì --transition-fast tự nó đã là "0.12s ease" (xem
+      tokens.css), nên dòng trên thực chất thành
+      "dropdownIn 0.12s ease ease both" — khai 2 timing-function trong 1
+      shorthand là giá trị không hợp lệ, trình duyệt nhiều khả năng bỏ qua
+      toàn bộ animation. Đã sửa: bỏ "ease"/"ease-out" thừa, để token tự
+      cung cấp timing-function. Đồng thời dùng lại @keyframes slideDown có
+      sẵn ở utilities.css (chuyển động -10px→0, ĐÚNG chiều "rơi xuống từ
+      trên" cho menu mở bên dưới nút bấm) thay vì tạo @keyframes dropdownIn
+      mới gần như trùng lặp — cùng lý do "không tạo keyframe trùng" đã áp
+      dụng cho .btn-spinner (buttons.css) và .toast (toast.css).
+   4. z-index: bản của bạn dùng 100, bản tôi dùng 200 — chọn 200 vì đây
+      cũng là giá trị PHỔ BIẾN NHẤT trong 7 bản gốc (.app-header,
+      .studio-header__popover, .toolbar-dropdown-menu đều z-index:200),
+      và vẫn thấp hơn hẳn .modal-overlay (1000, modals.css).
+
+   HAI KIỂU NEO KHÁC NHAU, dùng chung 1 .dropdown-menu (giữ nguyên giải
+   thích gốc của bạn — vẫn đúng sau khi gộp):
+     - Tile có ảnh bìa (AlbumTile, WebsiteTile): dùng .tile__menu có sẵn
+       ở cards.css (position:absolute, góc phải ảnh bìa) — KHÔNG dùng
+       .menu-trigger.
+     - Hàng ngang không có ảnh bìa để phủ (CompactRow, folder-card) HOẶC
+       nút icon/text trong App Header (account, notification, ngôn ngữ):
+       dùng .menu-trigger (position:relative, flex-shrink:0).
+   Vì .dropdown-menu định vị theo containing block gần nhất, nó tự đúng ở
+   mọi nơi mà không cần viết CSS riêng cho từng nơi.
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới (gộp cả 2 nguồn):
+     album-tile__dropdown (AlbumTile, WebsiteTile, 3 CompactRow, folder-card)
+     hdr-popover / notif-dropdown / dropdown-menu (account cũ) /
+     studio-header__popover / ws-dropdown__menu
+       → .dropdown-menu
+     album-tile__menu-wrap / compact-row__menu / hdr-dropdown /
+     account-dropdown / lang-dropdown-wrapper / ws-dropdown (khung bọc)
+       → .menu-trigger (hoặc .tile__menu nếu tile có ảnh bìa — xem trên)
+     hdr-popover-item / dropdown-item / studio-header__langopt /
+     ws-dropdown__item / (nút trong album-tile__dropdown)
+       → .dropdown-menu__item
+     dropdown-item.danger / hdr-popover-item--active / ws-dropdown__item--active
+       → .dropdown-menu__item--danger / .dropdown-menu__item.is-active
+     notif-item (tiêu đề + nội dung + thời gian, nhiều dòng hơn item thường)
+       → .dropdown-menu__item--stacked
+     dropdown-divider
+       → .dropdown-menu__divider
+     hdr-account-info / dropdown-info (+ __name/email)
+       → .dropdown-menu__header (+ __header-name / __header-meta)
+     hdr-chevron / toolbar-chevron / ws-dropdown__chevron(--open)
+       → .dropdown-chevron (+ .is-open)
+
+   ĐÃ GỘP: toolbar-dropdown-wrap/menu/item (Sắp xếp/Bố cục, DashboardPage.tsx)
+   dùng chung .menu-trigger/.dropdown-menu/.dropdown-menu__item.is-active y
+   như các nơi khác — trạng thái "đang chọn" thể hiện bằng render có điều
+   kiện icon Check ở đầu item (giữ nguyên logic JSX cũ), không dùng cách
+   chừa padding-left cho dấu check ẩn. Trigger button giữ .btn.btn--ghost
+   (đúng thiết kế gốc của toolbar này) thay vì đổi sang .btn--outline.btn--sm.
+   Riêng chevron của trigger đã đổi sang .dropdown-chevron (mục 6) dùng
+   chung với App Header, không còn .toolbar-chevron riêng nữa.
+
+   Nút mở menu dạng text+chevron (hdr-lang-btn, ws-dropdown__btn...) KHÔNG
+   có class riêng — tái dùng .btn.btn--outline .btn--sm (buttons.css) đã
+   đúng hình "viền mảnh + nền nhạt khi hover".
+
+   CẬP NHẬT (phản hồi sau khi lên thực tế — dropdown tài khoản ở App Header
+   bị rộng thừa quá nhiều so với nội dung thật bên trong):
+   1. .dropdown-menu (mục 2) giờ có thêm max-width ngay ở rule gốc, áp dụng
+      cho MỌI dropdown kể cả khi không gắn modifier rộng nào (trước đây chỉ
+      .dropdown-menu--lg mới có max-width, dropdown trần như menu ngôn ngữ
+      không hề có giới hạn — vô hại vì nội dung ngắn, nhưng là lỗ hổng an
+      toàn tiềm ẩn nếu sau này có dropdown trần chứa nội dung dài). Giá trị
+      giữ nguyên y hệt .dropdown-menu--lg cũ (calc(100vw - spacing-6)) nên
+      dời hẳn xuống rule gốc, KHÔNG lặp lại ở --lg nữa (đúng tinh thần
+      "không tạo 2 nguồn sự thật" đã áp dụng cho @keyframes ở buttons.css).
+   2. Dropdown tài khoản (accountOpen, AppHeader.tsx) đã BỎ hẳn modifier
+      --lg — trước đây ép cứng 320px trong khi nội dung thật (tên, email,
+      3-4 dòng menu) hiếm khi cần quá 240px, tạo khoảng trắng 2 bên rất rõ.
+      Không gắn modifier nào → ăn theo hành vi mặc định của position:absolute
+      (co khít theo nội dung, "shrink-to-fit"), vẫn được min-width:170px
+      (mục 2) chặn dưới và max-width mới (mục 2) chặn trên, không cần CSS
+      riêng gì thêm. Dropdown thông báo (notifOpen) vẫn giữ --lg như cũ vì
+      cần bề rộng ổn định cho nội dung thông báo dài ngắn thất thường.
+   ========================================================================== */
+
+
+/* ── 1. MENU TRIGGER — điểm neo khi KHÔNG phủ lên ảnh bìa ─────────────────── */
+.menu-trigger {
+  position: relative;
+  flex-shrink: 0;
+}
+
+
+/* ── 2. DROPDOWN PANEL ─────────────────────────────────────────────────────── */
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + var(--spacing-1_5));
+  right: 0;
+  z-index: 200;
+  min-width: 170px;
+  max-width: calc(100vw - var(--spacing-6));
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--spacing-1_5);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  animation: slideDown var(--transition-fast) both;
+}
+[data-theme="dark"] .dropdown-menu { background: var(--slate-800); border-color: var(--slate-700); }
+
+.dropdown-menu--left { right: auto; left: 0; }
+.dropdown-menu--up   { top: auto; bottom: calc(100% + var(--spacing-1_5)); }
+.dropdown-menu--full { width: 100%; min-width: 0; }
+.dropdown-menu--lg {
+  width: 320px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+
+/* ── 3. DROPDOWN ITEM ──────────────────────────────────────────────────────── */
+.dropdown-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-main);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.dropdown-menu__item:hover { background: var(--color-bg-secondary); }
+.dropdown-menu__item svg   { flex-shrink: 0; }
+[data-theme="dark"] .dropdown-menu__item { color: var(--slate-200); }
+[data-theme="dark"] .dropdown-menu__item:hover { background: var(--slate-700); }
+
+/* Trạng thái đang chọn (vd: ngôn ngữ hiện tại, website đang chọn) — đồng bộ
+   olive-tint với .btn-icon.is-active / .segmented__btn.is-active */
+.dropdown-menu__item.is-active {
+  background: rgba(107, 142, 35, .1);
+  color: var(--brand-olive);
+  font-weight: 600;
+}
+[data-theme="dark"] .dropdown-menu__item.is-active { background: rgba(107, 142, 35, .18); color: #a3e635; }
+
+/* Hành động phá hủy (Xoá…) — tái dùng token danger, đồng bộ .form-error /
+   .modal__icon--danger, không phát minh màu mới */
+.dropdown-menu__item--danger { color: var(--palette-danger); }
+.dropdown-menu__item--danger:hover { background: var(--palette-danger-tint); }
+[data-theme="dark"] .dropdown-menu__item--danger { color: #f87171; }
+[data-theme="dark"] .dropdown-menu__item--danger:hover { background: rgba(248, 113, 113, .12); }
+
+/* Trạng thái "chờ xác nhận" của item nguy hiểm (double-confirm: bấm lần 1
+   vào trạng thái chờ, bấm lần 2 mới thực thi — vd: xoá album). Nền đỏ đặc +
+   chữ trắng, tương phản mạnh hơn hẳn --danger (chỉ đổi màu chữ) để không
+   thể nhầm là trạng thái thường. LƯU Ý: không ghép class .btn--danger
+   (buttons.css) vào đây — buttons.css nạp TRƯỚC dropdown.css nên 2 rule
+   rời cùng specificity 0-1-0 sẽ để .dropdown-menu__item (khai sau, nền
+   transparent) thắng, .btn--danger sẽ KHÔNG thắng. Khai riêng ngay tại đây,
+   SAU .dropdown-menu__item gốc trong CÙNG file, đảm bảo thắng chắc chắn
+   qua source-order mà không cần compound selector. */
+.dropdown-menu__item--danger-confirm {
+  background: var(--palette-danger);
+  color: #fff;
+  font-weight: 700;
+}
+.dropdown-menu__item--danger-confirm:hover { background: var(--palette-danger-dark); }
+[data-theme="dark"] .dropdown-menu__item--danger-confirm { color: #fff; }
+
+/* Item nhiều dòng (vd: thông báo: tiêu đề + nội dung + thời gian) */
+.dropdown-menu__item--stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-1);
+  cursor: default;
+}
+.dropdown-menu__item--stacked:hover { background: var(--color-bg-secondary); }
+
+
+/* ── 4. DIVIDER — ngăn nhóm item ───────────────────────────────────────────── */
+.dropdown-menu__divider {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: var(--spacing-1) 0;
+}
+[data-theme="dark"] .dropdown-menu__divider { border-top-color: var(--slate-700); }
+
+
+/* ── 5. HEADER — khối info đầu menu (vd: tên + email account) ─────────────── */
+.dropdown-menu__header {
+  padding: var(--spacing-3_5) var(--spacing-3) var(--spacing-2_5);
+  margin-bottom: var(--spacing-1);
+  border-bottom: 1px solid var(--color-border);
+}
+[data-theme="dark"] .dropdown-menu__header { border-bottom-color: var(--slate-700); }
+
+.dropdown-menu__header-name {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-theme="dark"] .dropdown-menu__header-name { color: var(--slate-100); }
+
+.dropdown-menu__header-meta {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-theme="dark"] .dropdown-menu__header-meta { color: var(--slate-400); }
+
+
+/* ── 6. CHEVRON — mũi tên xoay khi menu mở (đặt trên nút trigger) ─────────── */
+.dropdown-chevron {
+  transition: transform var(--transition-base);
+  opacity: .6;
+  flex-shrink: 0;
+}
+.dropdown-chevron.is-open { transform: rotate(180deg); }

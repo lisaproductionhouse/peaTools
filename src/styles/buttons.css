@@ -1,0 +1,493 @@
+/* ==========================================================================
+   buttons.css — Tầng 3: Core Components / Buttons
+   Phụ thuộc: tokens.css, utilities.css (phải import trước).
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới:
+     btn-primary / pub-btn--primary / btn-save / builder-publish-btn
+       → .btn.btn--primary
+     btn-outline / pub-btn--outline / builder-preview-btn / webbuilder__btn-exit
+       → .btn.btn--outline
+     btn-cancel / btn-cancel (modal)
+       → .btn.btn--cancel
+     btn-ghost / btn-reward
+       → .btn.btn--ghost
+     admin-btn--danger / webbuilder__btn-del / gs-modal-btn--confirm
+       → .btn.btn--danger
+     header-login-btn / studio-header__login
+       → .btn.btn--success
+     hdr-icon-btn / icon-btn / studio-header__iconbtn
+       → .btn-icon
+     btn-close-icon
+       → .btn-close
+   ========================================================================== */
+
+
+/* ── 1. BASE ─────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  padding: 9px var(--spacing-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background  var(--transition-base),
+    border-color var(--transition-base),
+    box-shadow  var(--transition-base),
+    transform   var(--transition-fast),
+    opacity     var(--transition-fast);
+}
+.btn:hover  { transform: translateY(-1px); }
+.btn:active { transform: scale(0.97); }
+/* Icon bên trong .btn không bị bóp nhỏ khi label bên cạnh dài/co giãn
+   (vd: nút trigger dropdown rộng hết cỡ, label là tên domain dài) */
+.btn svg { flex-shrink: 0; }
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+
+/* ── 2. VARIANTS ─────────────────────────────────────────────────────────── */
+
+/* Primary — brand yellow gradient (main CTA) */
+.btn--primary {
+  background: linear-gradient(135deg, var(--brand-yellow), var(--brand-olive));
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(107, 142, 35, .28);
+}
+.btn--primary:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(107, 142, 35, .4);
+}
+
+/* Secondary — olive tint */
+.btn--secondary {
+  background: rgba(107, 142, 35, .1);
+  color: var(--brand-olive);
+  border-color: transparent;
+}
+.btn--secondary:hover:not(:disabled) { background: rgba(107, 142, 35, .18); }
+[data-theme="dark"] .btn--secondary  { background: rgba(107, 142, 35, .18); color: var(--brand-olive-vivid); }
+
+/* Outline — border only, transparent bg */
+.btn--outline {
+  background: var(--color-bg-primary);
+  color: var(--color-text-main);
+  border-color: var(--color-border);
+}
+.btn--outline:hover:not(:disabled)  { background: var(--color-bg-secondary); border-color: var(--slate-300); }
+[data-theme="dark"] .btn--outline   { background: transparent; color: var(--slate-300); border-color: var(--slate-600); }
+[data-theme="dark"] .btn--outline:hover:not(:disabled) { background: var(--slate-700); }
+
+/* Cancel — neutral, dùng trong modal/form */
+.btn--cancel {
+  background: var(--color-bg-primary);
+  color: var(--color-text-main);
+  border-color: var(--color-border);
+}
+.btn--cancel:hover:not(:disabled) { background: var(--color-bg-secondary); }
+[data-theme="dark"] .btn--cancel   { background: var(--slate-900); border-color: var(--slate-600); color: var(--slate-200); }
+[data-theme="dark"] .btn--cancel:hover:not(:disabled) { background: var(--slate-700); }
+
+/* Ghost — không viền, không nền */
+.btn--ghost {
+  background: transparent;
+  color: var(--color-text-secondary);
+  border-color: transparent;
+}
+.btn--ghost:hover:not(:disabled)  { background: var(--color-bg-secondary); color: var(--color-text-primary); }
+[data-theme="dark"] .btn--ghost   { color: var(--slate-400); }
+[data-theme="dark"] .btn--ghost:hover:not(:disabled) { background: var(--slate-800); color: var(--slate-100); }
+
+/* Danger — màu đỏ */
+.btn--danger {
+  background: var(--palette-danger);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, .25);
+}
+.btn--danger:hover:not(:disabled) { background: var(--palette-danger-dark); box-shadow: 0 6px 18px rgba(239, 68, 68, .35); }
+
+/* Success — màu xanh lá (login, highlight) */
+.btn--success {
+  background: var(--palette-success-vivid);
+  color: #fff;
+  border-color: var(--palette-success-dark);
+  box-shadow: 0 4px 14px rgba(34, 197, 94, .2);
+}
+.btn--success:hover:not(:disabled) { filter: brightness(1.06); }
+
+/* Dashboard/urgent — màu đỏ sáng (token: --palette-danger-vivid) */
+.btn--dashboard {
+  background: var(--palette-danger-vivid);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(153, 27, 27, .25);
+}
+.btn--dashboard:hover:not(:disabled) { background: var(--palette-danger-dark); box-shadow: 0 6px 18px rgba(153, 27, 27, .4); }
+
+
+/* ── 3. SIZES ────────────────────────────────────────────────────────────── */
+.btn--sm {
+  padding: 6px var(--spacing-3);
+  font-size: var(--font-size-md);
+  border-radius: var(--radius-md);
+}
+.btn--lg {
+  padding: 12px var(--spacing-6);
+  font-size: var(--font-size-lg);
+  border-radius: var(--radius-xl);
+}
+.btn--full { width: 100%; }   /* stretch trong modal / mobile */
+
+
+/* ── 4. ICON BUTTON — vuông, chỉ chứa icon ───────────────────────────────── */
+.btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  border: none;
+  background: transparent;
+  color: var(--slate-500);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition-base), color var(--transition-base);
+}
+.btn-icon:hover { background: var(--color-bg-secondary); color: var(--color-text-primary); }
+.btn-icon--sm   { width: 28px; height: 28px; border-radius: var(--radius-md); }
+.btn-icon--lg   { width: 40px; height: 40px; border-radius: var(--radius-xl); }
+.btn-icon--bordered { border: 1px solid var(--color-border); background: var(--color-bg-primary); }
+.btn-icon--bordered:hover { background: var(--color-bg-secondary); border-color: var(--slate-300); }
+
+[data-theme="dark"] .btn-icon          { color: var(--slate-400); }
+[data-theme="dark"] .btn-icon:hover    { background: var(--slate-700); color: var(--slate-100); }
+[data-theme="dark"] .btn-icon--bordered { background: var(--slate-900); border-color: var(--slate-600); }
+
+/* Disabled — .btn:disabled (mục 1) chỉ áp cho .btn, .btn-icon cần rule riêng */
+.btn-icon:disabled,
+.btn-icon[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Focus-visible — cùng lý do với Disabled ở trên: .btn:focus-visible (mục 1)
+   chỉ khớp class .btn, .btn-icon là class độc lập nên cần khai báo riêng,
+   dùng đúng token màu/độ dày viền như .btn:focus-visible để đồng nhất. */
+.btn-icon:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+
+/* Active — trạng thái "đang mở/đang chọn" (dropdown, toggle). Tái dùng đúng
+   cặp màu olive-tint của .btn--secondary (mục 2) để đồng nhất trong toàn bộ
+   hệ thống, không phát minh màu mới. */
+.btn-icon.is-active {
+  background: rgba(107, 142, 35, .1);
+  color: var(--brand-olive);
+}
+.btn-icon--bordered.is-active { border-color: var(--brand-olive); }
+[data-theme="dark"] .btn-icon.is-active { background: rgba(107, 142, 35, .18); color: var(--brand-olive-vivid); }
+
+/* Ghép variant màu (.btn--danger / --primary / --success) vào icon-button.
+   BẮT BUỘC viết dạng kép ".btn-icon.btn--*" (2 class = specificity 0-2-0)
+   để LUÔN thắng .btn-icon nền trong suốt (0-1-0, mục 4, định nghĩa sau
+   .btn--danger ở mục 2) — không phụ thuộc thứ tự khai báo trong file. */
+.btn-icon.btn--danger  { background: var(--palette-danger); color: #fff; }
+.btn-icon.btn--danger:hover:not(:disabled)  { background: var(--palette-danger-dark); }
+.btn-icon.btn--primary { background: linear-gradient(135deg, var(--brand-yellow), var(--brand-olive)); color: #fff; }
+.btn-icon.btn--primary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn-icon.btn--success { background: var(--palette-success-vivid); color: #fff; }
+.btn-icon.btn--success:hover:not(:disabled) { filter: brightness(1.06); }
+
+
+/* ── 5. CLOSE BUTTON — vòng tròn ✕ ─────────────────────────────────────── */
+.btn-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  border: none;
+  background: var(--color-bg-tertiary);
+  color: var(--slate-500);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition-base), color var(--transition-base);
+}
+.btn-close:hover { background: var(--color-border); color: var(--color-text-primary); }
+.btn-close:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+.btn-close:disabled,
+.btn-close[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+[data-theme="dark"] .btn-close       { background: var(--slate-700); color: var(--slate-400); }
+[data-theme="dark"] .btn-close:hover { background: var(--slate-600); color: var(--slate-100); }
+
+
+/* ── 6. ADD-DASHED / REMOVE-ROW — dùng trong form builder ───────────────── */
+.btn-add-dashed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  height: 38px;
+  width: 100%;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--color-text-main);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--transition-base), border-color var(--transition-base);
+}
+.btn-add-dashed:hover { background: var(--color-bg-secondary); border-color: var(--slate-400); }
+.btn-add-dashed:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+.btn-add-dashed:disabled,
+.btn-add-dashed[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+[data-theme="dark"] .btn-add-dashed  { border-color: var(--slate-600); color: var(--slate-300); }
+[data-theme="dark"] .btn-add-dashed:hover { background: var(--slate-800); }
+
+.btn-remove-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: var(--radius-lg);
+  border: none;
+  background: rgba(239, 68, 68, .12);
+  color: var(--palette-danger);
+  cursor: pointer;
+  transition: background var(--transition-base);
+}
+.btn-remove-row:hover:not(:disabled) { background: rgba(239, 68, 68, .2); }
+.btn-remove-row:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+.btn-remove-row:disabled,
+.btn-remove-row[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+
+/* ── 7. FEATURE PILL — decorative tag (landing page) ────────────────────── */
+.feature-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: 7px var(--spacing-3);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  cursor: default;
+  transition: transform var(--transition-base), box-shadow var(--transition-base), border-color var(--transition-base);
+}
+.feature-pill:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,.08); border-color: var(--brand-yellow); }
+.feature-pill svg   { color: var(--brand-olive); flex-shrink: 0; }
+
+[data-theme="dark"] .feature-pill       { background: var(--slate-800); border-color: var(--slate-700); color: var(--slate-300); }
+[data-theme="dark"] .feature-pill svg   { color: var(--brand-yellow); }
+[data-theme="dark"] .feature-pill:hover { border-color: var(--brand-yellow); }
+
+
+/* ── 8. SPINNER INLINE (dùng trong loading state của button) ─────────────── */
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, .3);
+  border-top-color: #fff;
+  border-radius: var(--radius-full);
+  animation: spin 0.6s linear infinite;
+  flex-shrink: 0;
+}
+.btn-spinner--dark {
+  border-color: rgba(15, 23, 42, .2);
+  border-top-color: var(--slate-900);
+}
+/* @keyframes spin: KHÔNG khai báo lại ở đây — đã có sẵn tại utilities.css
+   (mục 17 ANIMATIONS), nơi buttons.css bắt buộc phải import trước (xem
+   "Phụ thuộc" ở đầu file). Khai trùng tên sẽ tạo 2 nguồn sự thật và bản
+   sau (buttons.css, load sau utilities.css) sẽ âm thầm đè bản gốc cho
+   MỌI animation "spin" trong app, kể cả .animate-spin — không riêng
+   .btn-spinner. */
+
+/* ── 9. TIER BADGE — đã chuyển sang badges.css (Tầng 3) ────────────────────
+   .tier-badge / .tier-badge__dot / .tier-badge--active / --inactive /
+   .tier-badge__expired đều nằm ở badges.css — file chuyên biệt với đầy đủ
+   cursor, flex-shrink, transition và modifier --active mà bản cũ ở đây còn
+   thiếu. Import badges.css sau buttons.css để dùng. */
+
+/* ── 10. STAT PILL — icon + label + số, dùng làm nút lọc dạng pill (album
+   stats bar và các danh sách có thể lọc tương tự sau này). Thay thế toàn
+   bộ họ class rác album-shot-stat-pill* (AlbumStatsBar.tsx) — class đó
+   không được định nghĩa ở bất kỳ file CSS nào trong hệ thống, component
+   trước giờ chạy gần như không có style thật.
+
+   Padding/radius/font-size khớp .feature-pill (mục 7) — cùng là pill bo
+   tròn hết cỡ trong hệ thống — chỉ đổi font-weight 600 (thay vì 500) vì
+   đây là control tương tác cần rõ trạng thái hơn tag trang trí thuần.
+   KHÔNG ghép .btn.btn--sm + .rounded-full: bo góc cần tuyệt đối full, còn
+   .rounded-full (utilities.css, nạp TRƯỚC buttons.css) sẽ thua rule
+   border-radius của .btn--sm khi cùng specificity 1 class — cascade chọn
+   rule khai báo sau (buttons.css). Giống mọi class .btn-* khác (btn-icon,
+   btn-close, btn-add-dashed…), .btn-pill tự khai đủ thuộc tính, không phụ
+   thuộc .btn. */
+.btn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1_5);
+  padding: var(--spacing-1_5) var(--spacing-3);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-primary);
+  color: var(--color-text-main);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background   var(--transition-base),
+    border-color var(--transition-base),
+    color        var(--transition-base),
+    transform    var(--transition-fast);
+}
+.btn-pill:hover  { background: var(--color-bg-secondary); border-color: var(--slate-300); }
+.btn-pill:active { transform: scale(0.97); }
+.btn-pill:focus-visible {
+  outline: 2px solid var(--palette-info);
+  outline-offset: 2px;
+}
+.btn-pill:disabled,
+.btn-pill[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+/* .is-active khai báo SAU :hover — cùng specificity 0-2-0, rule sau thắng,
+   y hệt cách .btn-icon.is-active (mục 4) đã xử lý — để trạng thái "đang
+   lọc" không bị nền hover trung tính đè mất khi rê chuột vào 1 pill đang
+   active. */
+.btn-pill.is-active {
+  background: var(--brand-olive-tint);
+  border-color: var(--brand-olive);
+  color: var(--brand-olive);
+}
+[data-theme="dark"] .btn-pill { background: var(--slate-800); border-color: var(--slate-700); color: var(--slate-300); }
+[data-theme="dark"] .btn-pill:hover { background: var(--slate-700); }
+[data-theme="dark"] .btn-pill.is-active { background: rgba(107, 142, 35, .18); border-color: var(--brand-olive); color: var(--brand-olive-vivid); }
+
+.btn-pill__icon {
+  display: inline-flex;
+  align-items: center;
+}
+.btn-pill__num { font-variant-numeric: tabular-nums; }
+/* .btn-pill__label không cần rule riêng — kế thừa font-size/weight/màu từ
+   .btn-pill. */
+
+/* Ô màu (color-tag swatch) trong pill lọc theo màu — đặc thù riêng cho
+   tính năng gắn thẻ màu ảnh (TAG_COLORS), KHÔNG phải biến thể nút bấm nên
+   tách khỏi .btn-pill thay vì nhồi vào đó. Kích thước 10.5×14px giữ đúng
+   bản gốc. background-color VẪN phải để inline ngay trong component vì
+   đây là màu động lấy trực tiếp từ dữ liệu (tagObj.color) — không có tập
+   giá trị cố định để gói thành token. */
+.color-tag-swatch {
+  width: 10.5px;
+  height: 14px;
+  border-radius: 1px;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    transform    var(--transition-fast),
+    opacity      var(--transition-fast),
+    box-shadow   var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.color-tag-swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, .8);
+  transform: scale(1.15);
+}
+.color-tag-swatch.is-faded { opacity: .25; }
+
+/* Icon sao trong pill lọc theo số sao. is-filled dùng brand-yellow để khớp
+   đúng ngôn ngữ "vàng = đang active/nổi bật" đã dùng xuyên suốt app
+   (.tile.is-active, .btn--primary…), thay cho mã màu rời #eab308 ở bản
+   gốc (không nằm trong bất kỳ token nào). */
+.btn-pill__star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+.btn-pill__star.is-filled  { color: var(--brand-yellow); }
+.btn-pill__star.is-active  { transform: scale(1.25); }
+.btn-pill__star.is-preview { opacity: .4; }
+.btn-pill__star.is-dimmed  { opacity: .3; }
+
+
+/* ── 11. CONFIRM TOOLTIP — bong bóng nổi phía trên nút cho pattern
+   "double-confirm" (bấm lần 1 vào trạng thái chờ, bấm lần 2 mới thực thi —
+   vd: khoá album, xoá album…). Chỉ lo phần ĐỊNH VỊ (nổi, canh giữa phía
+   trên nút cha qua transform); màu nền/chữ/font-size ghép thêm bằng
+   Utilities (.bg-danger .text-white .text-xs .rounded-sm .py-1 .px-2…) tại
+   nơi dùng, đúng nguyên tắc 1 class lo 1 việc. Nút cha bắt buộc phải có
+   .relative (hoặc position khác != static) để làm containing block. ─────── */
+.btn-confirm-tip {
+  position: absolute;
+  top: calc(-1 * var(--spacing-6));
+  left: 50%;
+  transform: translateX(-50%);
+}

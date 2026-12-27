@@ -1,0 +1,515 @@
+/* ==========================================================================
+   tools.css — Tầng 4: Module / ToolsPage (NLE Sub-tools)
+   Phụ thuộc: tokens.css, utilities.css, buttons.css, forms.css, cards.css
+   (phải import TRƯỚC file này — dùng lại .btn, .label, .form-group,
+   .card, .card__title, .card__subtitle, .animate-fade-in từ các tầng dưới).
+
+   Phạm vi: các class ĐẶC THÙ cho ToolsPage.tsx — từ khung trang chính
+   (heading, banner đăng nhập, tab bar) đến từng tab công cụ con dạng NLE
+   (FCP7→CapCut, tab "Lọc File", tab "Dung lượng" và các phần khác cùng họ)
+   — không thể dùng lại nguyên vẹn Core Components vì cấu trúc/hành vi riêng:
+     - .dropzone là input giả (readOnly) + icon + badge trạng thái + nút,
+       gộp chung 1 hàng — khác với .input-group (forms.css) vốn thiết kế
+       cho input thật có icon prefix/suffix.
+     - .tool-hero cần accent màu ĐỘNG riêng theo từng tool qua biến
+       --tool-color (set inline per-instance, vd:
+       style={{"--tool-color": "#3b82f6"}}) — không phải màu cố định trong
+       palette nên không thể xử lý bằng token/utility có sẵn.
+     - .console-box / .chip / .summary-panel / .result-note (mục 4-7, bổ
+       sung khi rà soát tab "Lọc File" — TabFilter): khung log dạng
+       terminal, chip chọn đuôi file, dải tổng kết kết quả và dòng kết quả
+       dạng mono. 4 pattern này chưa có ở Core Components (forms/cards/
+       buttons.css) và không đặc thù riêng 1 tab, nên đặt ở đây để tab công
+       cụ khác dùng lại được nếu cần, thay vì mỗi tab tự viết CSS riêng.
+     - .limit-input (mục 8, bổ sung khi rà soát tab "Dung lượng" —
+       TabOptimize): chỉ 1 thuộc tính max-width, không đáng tạo file riêng
+       nhưng cũng không có utility rộng/hẹp nào trong utilities.css khớp
+       sẵn, nên gộp vào đây theo đúng tinh thần "module dùng chung" ở trên.
+     - .tab-btn (mục 10, bổ sung khi rà soát khung trang chính) là tab kiểu
+       gạch chân (underline) — khác hẳn .segmented__btn (forms.css) vốn là
+       pill nền đổi màu khi active; 2 pattern tab khác nhau nên không dùng
+       chung được.
+     - .tools-container / .beta-badge / .auth-notice (mục 9): 3 mảnh khung
+       trang không khớp bất kỳ token/utility/component sẵn có (max-width
+       riêng của trang, gradient badge, cặp màu banner cảnh báo) nên tách
+       riêng — nhưng tối giản hết mức: không tự đặt margin ngoài, margin
+       đặt ở nơi dùng qua utility (.mb-1/.mb-5...) để class vẫn dùng lại
+       được ở chỗ khác nếu cần.
+
+   MAP class cũ (pm-*) → class mới, dùng khi rà soát tiếp phần 2/3/4:
+     pm-tab-content                → utility "d-flex flex-col gap-5" (không
+                                      cần class riêng — xem TabNleFcp7ToCapCut)
+     pm-nle-tool-hero               → .tool-hero
+     pm-nle-tool-hero__badge        → .tool-hero__badge
+     pm-nle-tool-hero__title        → dùng lại .card__title (cards.css)
+     pm-nle-tool-hero__sub          → dùng lại .card__subtitle (cards.css)
+     pm-path-wrap                   → dùng lại .form-group (forms.css)
+     pm-field-label                  → dùng lại .label (forms.css)
+     pm-dropzone                     → .dropzone
+     pm-dropzone__icon               → .dropzone__icon
+     pm-dropzone__text               → .dropzone__text
+     pm-dropzone__clear              → .dropzone__clear
+     pm-dropzone__btn                → dùng lại .btn.btn--outline.btn--sm (buttons.css)
+     pm-btn-row                      → utility "d-flex items-center gap-3"
+     pm-cost-flash                    → .status-pill.status-pill--warning
+                                         (+ .animate-fade-in từ utilities.css)
+     badge inline-style (OK/lỗi, n file) → .status-pill (+ --success/--danger)
+
+     — Bổ sung khi rà soát tab "Lọc File" (TabFilter):
+     pm-terminal (+ __line, __line--type, __time)
+       → .console-box (+ __line, __line--info/success/error/warning/muted,
+         __time). Dùng CHUNG cho cả khối log lệnh (FilterTerminalBox) lẫn
+         khối preview danh sách RAW đã khớp — trước đây là 2 đoạn style rời
+         nhau dù cùng là "khung mono nền tối, cuộn được", nay gộp 1 class.
+     pm-ext-chip / pm-ext-chip--on   → .chip / .chip.is-active (tái dùng
+                                        quy ước is-active đã có ở
+                                        .segmented__btn / .tile trong
+                                        forms.css / cards.css — dùng CHUNG
+                                        cho cả TabFilter lẫn TabOptimize, 2
+                                        tab có cùng bộ checkbox loại file)
+     pm-hint-text                    → dùng lại .form-hint (forms.css)
+     pm-input-sm                     → dùng lại .input.input--sm (forms.css)
+     badge số file (inline-style, 1 bản xanh lá + 1 bản xanh dương)
+       → .status-pill.status-pill--success (KHÔNG thêm biến thể info chỉ để
+         đổi màu — cả 2 cùng ý nghĩa "đã chọn nguồn, có N file", gộp 1 màu
+         cho đồng nhất thay vì nhân đôi biến thể không cần thiết)
+     Khối tổng kết kết quả lọc (inline-style rời: 3 cột số liệu)
+       → .summary-panel (khung) + .summary-stat (+ __label/__value,
+         __value--success/--danger/--muted)
+     <pre> log kết quả Build List (inline-style rời)
+       → .result-note (+ --success/--warning)
+
+     — Bổ sung khi rà soát tab "Dung lượng" (TabOptimize,
+       ToolsPage_part6in7.tsx):
+     pm-dir-remove                   → dùng lại .btn-remove-row (buttons.css)
+                                        — xoá 1 dòng thư mục khi có nhiều
+                                        slot (chỉ TabOptimize cho thêm nhiều
+                                        thư mục nguồn; tab 1-dropzone như
+                                        FCP7→CapCut không cần nút này).
+     pm-input-sm--narrow             → .limit-input (mới, mục 8 bên dưới) —
+                                        chỉ thêm max-width hẹp cho ô nhập
+                                        GB, đi kèm .input.input--sm đã có;
+                                        dùng lại --spacing-16 (64px) có sẵn
+                                        ở tokens.css, không hard-code px.
+
+     — Bổ sung khi port index.html → tab "PeaCue" (TabPeaCue): form nạp
+       kịch bản (Link Google Doc / Tải file / Dán nội dung) và danh sách
+       kịch bản đã lưu tái dùng gần như toàn bộ Core Components sẵn có
+       (.tool-hero, .segmented, .form-group/.label/.input/.textarea,
+       .form-error, .card-list/.card-row, .btn/.btn-icon/.btn--danger) —
+       chỉ thiếu đúng 2 màu badge nguồn dữ liệu chưa có trong hệ
+       .status-pill (mục 3):
+     badge "Google Doc" (trước là inline-style text-blue-400 + bg-blue-950/30)
+       → .status-pill.status-pill--info (mới, mục 3 — dùng lại token
+         --palette-info sẵn có, không phát sinh mã màu)
+     badge "File tải lên" (trước là inline-style text-purple-400 + bg-purple-950/30)
+       → .status-pill.status-pill--purple (mới, mục 3 — dùng lại token
+         --palette-purple/--palette-purple-tint sẵn có)
+     badge "Soạn thảo" (trước là inline-style text-teal-400 + bg-teal-950/30)
+       → .status-pill.status-pill--success (KHÔNG thêm biến thể teal — cùng
+         tinh thần "không nhân đôi biến thể" đã áp dụng ở mục 2: cả "Soạn
+         thảo" lẫn thành công/OK nói chung đều hợp lý với 1 màu xanh lá)
+
+     — Bổ sung khi rà soát khung trang chính + tab bar (ToolsPage.tsx,
+       ToolsPage_part7in7.tsx — phần khung ngoài cùng, bọc mọi tab):
+     pm-tools-page                   → utility "min-h-screen bg-secondary
+                                        d-flex flex-col" (không cần class
+                                        riêng — chỉ là layout thuần)
+     pm-tools-container               → .tools-container (mục 9 — chỉ giữ
+                                        max-width + padding đặc thù trang
+                                        này; width/margin/flex còn lại dùng
+                                        utility "w-full mx-auto flex-1")
+     pm-tools-heading                 → utility "text-2xl d-flex
+                                        items-center gap-2 mb-1" — thẻ h1
+                                        mặc định (typography.css) đã có
+                                        font-weight 700 + color, không cần
+                                        khai báo lại
+     pm-tools-heading-badge           → .beta-badge (mục 9) + utility
+                                        "text-white"
+     pm-tools-sub                     → utility "text-md text-secondary mb-5"
+     pm-auth-notice                   → .auth-notice (mục 9)
+     pm-tab-bar                       → utility "d-flex gap-1 border-bot
+                                        overflow-x-auto scrollbar-none mb-5"
+     pm-tab-btn (+ .active)            → .tab-btn (+ .is-active — đổi tên
+                                        state class cho khớp quy ước
+                                        is-active đã dùng ở .chip/
+                                        .segmented__btn/.tile, mục 10)
+     pm-tab-panel                     → dùng lại .card (cards.css) + utility
+                                        "animate-fade-in" (utilities.css) —
+                                        không cần class riêng
+     pm-tab-cost-badge--paid          → .status-pill.status-pill--gold
+                                        (biến thể màu mới, xem mục 3 — gộp
+                                        vào hệ thống status-pill sẵn có thay
+                                        vì tạo badge riêng, vì cùng là
+                                        "pill nhỏ nền màu + viền + chữ đậm")
+
+   .status-pill dùng rgba() cố định theo đúng công thức nền/viền mà
+   modals.css đã dùng cho .modal__icon (cùng 1 kiểu xử lý màu status trong
+   toàn hệ thống, kể cả bộ màu riêng cho dark mode). .tool-hero là ngoại lệ
+   DUY NHẤT dùng color-mix() vì --tool-color đổi theo từng tool, không có
+   sẵn trong palette tĩnh nên không viết trước rgba() được. .summary-panel,
+   .console-box/.chip (mục 4-6), .status-pill--gold (mục 3, badge "X gold"
+   ở tab bar chính) và .status-pill--info/--purple (mục 3, badge nguồn dữ
+   liệu ở tab PeaCue) đều tiếp tục đúng công thức rgba() cố định đó — gold
+   lấy tint từ --brand-yellow, info/purple lấy tint từ --palette-info/
+   --palette-purple, không phát sinh cách xử lý màu mới. .beta-badge (mục 9)
+   là ngoại lệ dùng gradient thay vì rgba, vì đây vốn là gradient
+   --brand-yellow→--brand-olive giống hệt .btn--primary (buttons.css) chứ
+   không phải nền tint phẳng như status-pill. .auth-notice (mục 9) giữ
+   nguyên cặp màu amber gốc (#fffbeb/#fcd34d/#92400e) vì không khớp token
+   màu nào sẵn có. .limit-input (mục 8) không liên quan màu sắc, chỉ giới
+   hạn chiều rộng ô nhập.
+   ========================================================================== */
+
+
+/* ── 1. TOOL HERO — khối giới thiệu đầu mỗi tab công cụ con ───────────────── */
+.tool-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-4);
+  padding: var(--spacing-4) var(--spacing-5);
+  background: color-mix(in srgb, var(--tool-color, var(--brand-olive)) 8%, var(--color-bg-primary));
+  border: 1px solid color-mix(in srgb, var(--tool-color, var(--brand-olive)) 22%, var(--color-border));
+  border-radius: var(--radius-2xl);
+}
+
+.tool-hero__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--tool-color, var(--brand-olive)) 16%, transparent);
+  color: var(--tool-color, var(--brand-olive));
+}
+
+
+/* ── 2. DROPZONE — hàng chọn file / thư mục (input giả read-only + nút) ──── */
+.dropzone {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  padding: var(--spacing-1_5) var(--spacing-1_5) var(--spacing-1_5) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-primary);
+  transition: border-color var(--transition-base);
+}
+.dropzone:focus-within { border-color: var(--palette-info); }
+
+/* Kéo file vào — cùng màu viền với :focus-within, nhưng trigger qua JS
+   (dragOver/dragLeave) vì "đang kéo file qua vùng thả" không có pseudo-class
+   CSS thuần nào tương ứng; PathInput.tsx set/unset class này qua state. */
+.dropzone.is-dragging { border-color: var(--palette-info); }
+
+.dropzone__icon { color: var(--slate-400); flex-shrink: 0; }
+
+.dropzone__text {
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-1) 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+  cursor: default;
+}
+.dropzone__text::placeholder { color: var(--slate-400); }
+
+.dropzone__clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--slate-400);
+  cursor: pointer;
+  transition: background var(--transition-base), color var(--transition-base);
+}
+.dropzone__clear:hover { background: var(--color-bg-secondary); color: var(--palette-danger); }
+.dropzone__clear:focus-visible { outline: 2px solid var(--palette-info); outline-offset: 2px; }
+
+[data-theme="dark"] .dropzone { background: var(--slate-900); border-color: var(--slate-600); }
+[data-theme="dark"] .dropzone__clear:hover { background: var(--slate-700); }
+
+
+/* ── 3. STATUS PILL — badge nhỏ báo trạng thái (OK/lỗi, số file, phí trừ) ── */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  flex-shrink: 0;
+  padding: 2px var(--spacing-2_5);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+.status-pill--success {
+  background: rgba(16, 185, 129, .12);
+  border: 1px solid rgba(16, 185, 129, .35);
+  color: var(--palette-success);
+}
+.status-pill--danger {
+  background: rgba(239, 68, 68, .1);
+  border: 1px solid rgba(239, 68, 68, .3);
+  color: var(--palette-danger);
+}
+.status-pill--warning {
+  background: rgba(245, 158, 11, .12);
+  border: 1px solid rgba(245, 158, 11, .35);
+  color: var(--palette-warning);
+}
+.status-pill--gold {
+  background: rgba(232, 193, 93, .18);
+  border: 1px solid rgba(232, 193, 93, .45);
+  color: #92620a;
+}
+/* Thêm khi rà soát tab "PeaCue" (TabPeaCue) — badge nguồn dữ liệu kịch bản
+   (Google Doc / File tải lên); dùng lại token --palette-info/--palette-purple
+   sẵn có ở tokens.css (không phát sinh mã màu mới), cùng công thức rgba()
+   nền/viền như --success/--warning/--gold ở trên. Nguồn "Soạn thảo" (dán
+   trực tiếp) dùng lại .status-pill--success có sẵn, không cần biến thể thứ 3
+   (đồng nhất tinh thần "không nhân đôi biến thể" đã áp dụng ở mục 2). */
+.status-pill--info {
+  background: rgba(59, 130, 246, .1);
+  border: 1px solid rgba(59, 130, 246, .3);
+  color: var(--palette-info);
+}
+.status-pill--purple {
+  background: var(--palette-purple-tint);
+  border: 1px solid rgba(139, 92, 246, .35);
+  color: var(--palette-purple);
+}
+
+[data-theme="dark"] .status-pill--success { background: rgba(74, 222, 128, .15);  border-color: rgba(74, 222, 128, .3);  color: #4ade80; }
+[data-theme="dark"] .status-pill--danger  { background: rgba(248, 113, 113, .15); border-color: rgba(248, 113, 113, .3); color: #f87171; }
+[data-theme="dark"] .status-pill--warning { background: rgba(251, 191, 36, .15);  border-color: rgba(251, 191, 36, .3);  color: #fbbf24; }
+[data-theme="dark"] .status-pill--gold    { background: rgba(232, 193, 93, .12);  border-color: rgba(232, 193, 93, .3);  color: var(--brand-yellow); }
+[data-theme="dark"] .status-pill--info    { background: rgba(96, 165, 250, .15);  border-color: rgba(96, 165, 250, .3);  color: #60a5fa; }
+[data-theme="dark"] .status-pill--purple  { background: rgba(167, 139, 250, .15); border-color: rgba(167, 139, 250, .3); color: #a78bfa; }
+
+
+/* ── 4. CHIP — checkbox dạng viên thuốc bấm chọn (vd: chọn đuôi file) ───── */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1_5) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
+}
+.chip:hover { border-color: var(--slate-300); }
+.chip.is-active {
+  background: var(--brand-olive);
+  border-color: var(--brand-olive);
+  color: #fff;
+}
+[data-theme="dark"] .chip { background: var(--slate-900); border-color: var(--slate-600); color: var(--slate-300); }
+[data-theme="dark"] .chip.is-active { background: var(--brand-olive); border-color: var(--brand-olive); color: #fff; }
+
+
+/* ── 5. CONSOLE BOX — khung log/preview dạng terminal, nền tối cố định ──── */
+.console-box {
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--slate-900);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-2_5) var(--spacing-3);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.console-box__line { color: var(--slate-300); }
+.console-box__line--info    { color: #60a5fa; }
+.console-box__line--success { color: #4ade80; }
+.console-box__line--error   { color: #f87171; }
+.console-box__line--warning { color: #fbbf24; }
+.console-box__line--muted   { color: var(--slate-500); font-style: italic; }
+
+.console-box__time {
+  color: var(--slate-500);
+  margin-right: var(--spacing-1);
+}
+
+
+/* ── 6. SUMMARY PANEL — dải tổng kết số liệu (vd: kết quả lọc RAW) ──────── */
+.summary-panel {
+  display: flex;
+  gap: var(--spacing-3);
+  flex-wrap: wrap;
+  padding: var(--spacing-3) var(--spacing-4);
+  background: rgba(16, 185, 129, .08);
+  border: 1px solid rgba(16, 185, 129, .3);
+  border-radius: var(--radius-lg);
+}
+[data-theme="dark"] .summary-panel { background: rgba(74, 222, 128, .08); border-color: rgba(74, 222, 128, .25); }
+
+.summary-stat { display: flex; flex-direction: column; }
+.summary-stat__label {
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+.summary-stat__value {
+  font-size: var(--font-size-2xl);
+  font-weight: 800;
+  color: var(--color-text-main);
+}
+.summary-stat__value--success { color: var(--color-success); }
+.summary-stat__value--danger  { color: var(--palette-danger-dark); }
+.summary-stat__value--muted   { color: var(--color-text-muted); }
+
+[data-theme="dark"] .summary-stat__value--success { color: #4ade80; }
+[data-theme="dark"] .summary-stat__value--danger  { color: #f87171; }
+
+
+/* ── 7. RESULT NOTE — dòng kết quả dạng mono sau khi chạy 1 tác vụ ─────── */
+.result-note {
+  padding: var(--spacing-2) var(--spacing-2_5);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+}
+.result-note--success { color: var(--palette-success); }
+.result-note--warning  { color: var(--palette-warning); }
+
+
+/* ── 8. LIMIT INPUT — ô nhập số GB hẹp (TabOptimize, tab "Dung lượng") ────
+   Chỉ thêm max-width, đi kèm .input.input--sm đã có ở forms.css — không
+   viết lại padding/border/font vì .input.input--sm đã lo phần đó rồi. ──── */
+.limit-input {
+  max-width: var(--spacing-16); /* 64px */
+  text-align: center;
+}
+
+
+/* ── 9. TOOLS PAGE SHELL — container, heading badge, banner đăng nhập
+   (ToolsPage.tsx — khung ngoài cùng, bọc mọi tab) ─────────────────────── */
+.tools-container {
+  max-width: 860px;
+  padding: var(--spacing-6) var(--spacing-5) var(--spacing-16);
+}
+@media (max-width: 600px) {
+  .tools-container { padding: var(--spacing-4) var(--spacing-3) var(--spacing-12); }
+}
+
+.beta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--spacing-2);
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--brand-yellow), var(--brand-olive));
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.auth-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2_5);
+  padding: var(--spacing-2_5) var(--spacing-3_5);
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-md);
+  color: #92400e;
+}
+[data-theme="dark"] .auth-notice {
+  background: rgba(251, 191, 36, .08);
+  border-color: rgba(251, 191, 36, .25);
+  color: #fbbf24;
+}
+
+
+/* ── 10. TAB BAR — thanh tab chính, kiểu underline (khác .segmented ở
+   forms.css vốn là pill nền đổi màu; tab bar này tự cuộn ngang trên
+   mobile qua utility overflow-x-auto, không cần media query riêng) ────── */
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1_5);
+  padding: 9px var(--spacing-3_5);
+  margin-bottom: -1px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--transition-base), border-color var(--transition-base);
+}
+.tab-btn:hover { color: var(--color-text-primary); }
+.tab-btn.is-active {
+  color: var(--brand-olive);
+  border-bottom-color: var(--brand-olive);
+  font-weight: 600;
+}
+[data-theme="dark"] .tab-btn.is-active {
+  color: var(--brand-yellow);
+  border-bottom-color: var(--brand-yellow);
+}
+
+
+/* ── 11. SUBTAB BAR — thanh chọn công cụ con bên trong 1 tab lớn (vd: NLE có
+   2 công cụ con FCP7→CapCut / CapCut→FCP7). Khác .tab-btn (underline, màu
+   cố định olive) và .chip (pill nhưng màu active cố định olive): mỗi nút ở
+   đây cần accent màu ĐỘNG riêng theo từng công cụ con qua biến --accent (set
+   inline per-instance, cùng quy ước với --tool-color ở .tool-hero, mục 1) —
+   không phải màu cố định trong palette nên không thể xử lý bằng
+   token/utility/component sẵn có. ─────────────────────────────────────── */
+.subtab-bar {
+  display: flex;
+  gap: var(--spacing-1_5);
+  flex-wrap: wrap;
+}
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1_5);
+  padding: 7px var(--spacing-3_5);
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--transition-base), background var(--transition-base), color var(--transition-base);
+}
+.subtab-btn:hover { border-color: var(--accent); color: var(--accent); }
+.subtab-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}

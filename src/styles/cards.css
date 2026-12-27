@@ -1,0 +1,359 @@
+/* ==========================================================================
+   cards.css — Tầng 3: Core Components / Cards
+   Phụ thuộc: tokens.css, utilities.css (phải import trước).
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới:
+     admin-card / setting-card / builder-domain-card / settings-card
+       → .card
+     admin-card--compact (mobile scope cũ)
+       → .card--compact
+     admin-notif-preview (khung dashed)
+       → .card--dashed
+     folder-card (card + hover border)
+       → .card + .card--hover
+     setting-header+setting-title / admin-section-header+title / dashboard-header-text
+       → .card__header / .card__title / .card__subtitle
+     admin-notif-card-footer
+       → .card__footer
+     admin-stat-card
+       → .stat-card (+ __icon / __label / __value)
+     compact-section(+label) / compact-row(+name/sub)
+       → .card-list (+__label) / .card-row (+__name/__sub)
+     album-tile / gs-template-card
+       → .tile (+__cover/__body/__title/__subtitle/__menu)
+     album-tile-create
+       → .tile-create (+__icon)
+     folders-container / album-grid / admin-stats-grid / gs-template-grid
+       → .card-grid
+
+   HỢP NHẤT MÀU NỀN DARK MODE: album-tile (dark = slate-800, chuẩn) và
+   gs-template-card (dark = slate-900, "chìm") trước đây LỆCH NHAU dù cùng
+   là tile. .tile giờ thống nhất dùng var(--color-bg-primary) → tự động
+   đổi theo theme qua token, không cần override thủ công.
+
+   FIX (3 lỗi phát hiện sau khi lên thực tế):
+   1. .tile__cover trước dùng height cố định 180px — ở lưới rộng (ít cột,
+      màn lớn) tỷ lệ này ngả gần vuông thay vì chữ nhật ngang. Đổi sang
+      aspect-ratio: 16/9 để LUÔN giữ đúng tỷ lệ chữ nhật ngang bất kể
+      lưới rộng hẹp thế nào.
+   2. .tile và .card-list trước dùng overflow:hidden để bo góc ảnh bìa/
+      hàng đầu-cuối — nhưng việc này VÔ TÌNH cắt luôn .dropdown-menu (mở
+      từ .tile__body / .card-row) khiến bảng menu bị ẩn mất. Chuyển bo góc
+      xuống đúng phần tử cần clip (.tile__cover bo 2 góc trên,
+      .card-list__label bo 2 góc trên, .card-row:last-child bo 2 góc dưới),
+      bỏ overflow:hidden ở .tile/.card-list để menu con thoát ra ngoài
+      bình thường. .tile__body/.card-row không cần bo/clip riêng vì không
+      tự set background (nền .tile/.card-list đã tự bo sẵn theo đúng
+      border-radius của chính nó, không cần overflow:hidden mới bo được).
+   3. .tile:hover/.card--hover:hover dùng transform:translateY để "nhấc"
+      thẻ lên — nhưng transform (khác none) tự tạo STACKING CONTEXT mới.
+      Vừa bấm nút 3 chấm thì chuột vẫn đang hover ngay tile đó, nên
+      transform đang active đúng lúc dropdown mở, nhốt luôn z-index:200
+      của .dropdown-menu bên trong context của .tile/.card, không thoát ra
+      để đè lên .tile/.card KẾ BÊN trong cùng lưới được nữa — menu 3 chấm
+      bị item cạnh nó che mất dù z-index khai rất cao. Fix bằng
+      :has(.dropdown-menu) — hễ trong card/tile đang có dropdown mở thì tự
+      nâng z-index cả khối cha lên 10, đưa nguyên stacking context (đã bị
+      transform tách riêng) lên trên toàn bộ anh em cùng cấp. .tile đã có
+      sẵn position:relative nên chỉ cần thêm z-index; .card thì phải kèm
+      thêm position:relative ngay trong cùng rule (.card vốn không tự set
+      position, z-index một mình trên phần tử static vô tác dụng). Không
+      cần rule tương tự cho .card-row — :hover của nó chỉ đổi background,
+      không có transform, nên không tự tạo stacking context để mà bị nhốt.
+
+   Lưu ý: lớp phủ thống kê trên ảnh bìa (album-tile__stats, stat-pill) đã
+   có CSS thật ở gallery.css (Tầng 5) — không lặp lại ở đây. Dropdown 3
+   chấm (album-tile__dropdown cũ) đã hợp nhất vào .dropdown-menu dùng
+   chung ở dropdown.css (Tầng 3), không còn là chi tiết riêng của module
+   Album Grid nữa.
+   .tile__menu chỉ chừa chỗ (slot) để gắn .btn-icon làm nút mở menu đó —
+   dùng khi muốn menu overlay đè lên ảnh bìa; hiện DashboardPage/AlbumTile
+   đang đặt menu trong .tile__body (dùng .menu-trigger) thay vì overlay
+   nên .tile__menu tạm thời chưa được gọi tới, vẫn giữ lại phòng khi cần.
+   ========================================================================== */
+
+
+/* ── 1. BASE CARD ─────────────────────────────────────────────────────────── */
+.card {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  padding: var(--spacing-5);
+  box-shadow: var(--shadow-sm);
+}
+
+
+/* ── 2. CARD MODIFIERS ────────────────────────────────────────────────────── */
+.card--compact { padding: var(--spacing-4) var(--spacing-5); }
+.card--flush   { padding: 0; }
+
+.card--hover {
+  cursor: pointer;
+  transition:
+    border-color var(--transition-base),
+    box-shadow   var(--transition-base),
+    transform    var(--transition-fast);
+}
+.card--hover:hover {
+  border-color: var(--brand-yellow);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+/* FIX: transform ở :hover ngay trên tạo stacking context mới — nếu đúng
+   lúc đó bên trong đang mở .dropdown-menu (rất hay gặp: vừa bấm nút 3
+   chấm thì chuột vẫn còn hover ngay tại card đó), z-index:200 của menu bị
+   NHỐT trong context của chính .card, không thoát ra để đè lên .card/
+   .tile khác cùng hàng lưới được nữa — menu bị item bên cạnh che mất dù
+   CSS ghi z-index rất cao. :has() nâng hẳn z-index của khối cha lên khi
+   nó đang chứa dropdown mở, đưa cả stacking context (gồm cả phần đã
+   transform) lên trên toàn bộ anh em cùng cấp. Phải kèm position:relative
+   ngay tại đây vì .card (khác .tile) không tự set position — z-index một
+   mình trên phần tử static sẽ bị trình duyệt bỏ qua hoàn toàn, không có
+   tác dụng gì. (.card-row không cần rule tương tự: :hover của nó chỉ đổi
+   background, không có transform, nên không tự tạo stacking context mới
+   — không có bug để sửa ở đó.) */
+.card:has(.dropdown-menu) {
+  position: relative;
+  z-index: 10;
+}
+
+.card--dashed {
+  border-style: dashed;
+  background: var(--color-bg-secondary);
+  box-shadow: none;
+}
+
+
+/* ── 3. CARD HEADER ───────────────────────────────────────────────────────── */
+.card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-5);
+}
+.card__title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.card__subtitle {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+
+/* ── 4. CARD FOOTER — dòng meta cuối card (không phải nút bấm) ───────────── */
+.card__footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-4);
+  margin-top: var(--spacing-3);
+  padding-top: var(--spacing-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+
+/* ── 5. STAT CARD ─────────────────────────────────────────────────────────── */
+.stat-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-4);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  padding: var(--spacing-5);
+  box-shadow: var(--shadow-sm);
+}
+.stat-card__label {
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.stat-card__value {
+  margin: 0;
+  font-size: var(--font-size-4xl);
+  font-weight: 700;
+  color: var(--color-text-primary);
+  letter-spacing: -0.02em;
+}
+.stat-card__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-xl);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(107, 142, 35, .12);
+  color: var(--brand-olive);
+}
+.stat-card__icon--info    { background: rgba(59, 130, 246, .12); color: var(--palette-info); }
+.stat-card__icon--success { background: rgba(16, 185, 129, .12); color: var(--palette-success); }
+.stat-card__icon--warning { background: rgba(245, 158, 11, .12); color: var(--palette-warning); }
+.stat-card__icon--danger  { background: var(--palette-danger-tint);  color: var(--palette-danger); }
+.stat-card__icon--purple  { background: var(--palette-purple-tint); color: var(--palette-purple); }
+
+
+/* ── 6. CARD LIST & ROW — danh sách gọn bên trong 1 khung card ───────────── */
+.card-list {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+}
+.card-list__label {
+  padding: var(--spacing-2) var(--spacing-4);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-2_5) var(--spacing-3_5);
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+  min-width: 0;
+  transition: background var(--transition-fast);
+}
+.card-row:last-child { border-bottom: none; border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+.card-row:hover       { background: var(--color-bg-secondary); }
+
+.card-row__name {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.card-row__sub {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+
+/* ── 7. TILE — ô lưới có ảnh bìa (album, template…) ──────────────────────── */
+.tile {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  cursor: pointer;
+  position: relative;
+  transition:
+    border-color var(--transition-base),
+    box-shadow   var(--transition-base),
+    transform    var(--transition-fast);
+}
+.tile:hover {
+  border-color: var(--brand-yellow);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+.tile.is-active {
+  border-color: var(--brand-yellow);
+  box-shadow: 0 0 0 3px rgba(232, 193, 93, .22);
+}
+
+/* FIX: cùng nguyên nhân đã ghi ở .card--hover:hover (mục 2) — transform
+   khi hover tạo stacking context mới, nhốt z-index:200 của dropdown-menu
+   bên trong .tile__body, khiến menu bị .tile bên cạnh trong cùng lưới đè
+   lên. Đây chính là bug "chấm 3 chấm bị đè khi mở menu" trên Album/Website
+   grid — vừa bấm nút 3 chấm thì chuột vẫn hover ngay tile đó. */
+.tile:has(.dropdown-menu) {
+  z-index: 10;
+}
+
+.tile__cover {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  overflow: hidden;
+  background-color: var(--color-bg-tertiary);
+  background-size: cover;
+  background-position: center;
+  position: relative;
+}
+.tile__cover--sm { aspect-ratio: unset; height: 64px; }
+
+.tile__body { padding: var(--spacing-2_5) var(--spacing-3); }
+.tile__title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.tile__subtitle {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.tile__menu {
+  position: absolute;
+  top: var(--spacing-2);
+  right: var(--spacing-2);
+  z-index: 2;
+}
+
+
+/* ── 8. TILE — biến thể "Tạo mới" (viền nét đứt) ──────────────────────────── */
+.tile-create {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-4);
+  min-height: 220px;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-2xl);
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-lg);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-base);
+}
+.tile-create:hover {
+  border-color: var(--palette-indigo);
+  color: var(--palette-indigo);
+  background: var(--color-bg-secondary);
+}
+.tile-create__icon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-base);
+}
+.tile-create:hover .tile-create__icon {
+  background: rgba(79, 70, 229, .12);
+  transform: scale(1.05);
+}
+
+
+/* ── 9. CARD GRID — layout đặt nhiều card/tile cạnh nhau ──────────────────── */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--spacing-5);
+}
+.card-grid--sm { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--spacing-3); }
+.card-grid--lg { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+
+@media (max-width: 640px) {
+  .card-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--spacing-3); }
+}

@@ -1,0 +1,429 @@
+/* ==========================================================================
+   utilities.css — Tầng 2: Utility / Helper Classes
+   Phụ thuộc: tokens.css (phải import trước).
+   Quy tắc: class chỉ làm đúng 1 việc, không side-effect.
+
+   (Nhãn tầng được sửa từ "Tầng 3" → "Tầng 2" cho khớp 4_tier_structure.txt.)
+
+   BỔ SUNG TỪ core.css (base.css) — map từ class cũ → class mới:
+     .page → .min-h-screen (đã có sẵn, trùng 100%)
+     .centered → .flex-center (đã có sẵn, trùng 100% — .centered là bí danh
+       thừa, không mang sang)
+     .text-blue / .text-green / .text-red
+       → .text-info / .text-success / .text-danger (đã có sẵn, trùng hex
+         100% với palette hiện tại: #3b82f6/#10b981/#ef4444)
+     @keyframes spin, fadeIn, slideDown, fadeUp — chuyển nguyên vào mục 17
+       bên dưới. LƯU Ý: .btn-spinner (buttons.css) dùng `animation: spin …`
+       nhưng KHÔNG tự định nghĩa @keyframes spin — nó đang phụ thuộc ngầm
+       vào core.css. Bắt buộc phải giữ @keyframes spin ở đâu đó khi bỏ
+       core.css, nếu không mọi nút có .btn-spinner sẽ hết quay.
+       slideDown/fadeUp hiện chưa gắn class nào (chỉ có @keyframes) — giữ lại
+       làm hạ tầng dùng chung, dự phòng cho dropdown/popover sẽ làm ở file
+       riêng (xem ghi chú trong forms.css).
+     .hide-mobile / .hide-mobile-text → mục 18 bên dưới. Bản gốc
+       .hide-mobile-text còn kèm font-size/font-weight khi hiện ra ở desktop
+       — ĐÃ BỎ phần đó vì phạm quy tắc "1 class = 1 việc" của chính file
+       này; cần thì ghép thêm .text-base .font-medium ngay tại nơi dùng.
+   ========================================================================== */
+
+
+/* ── 1. DISPLAY ──────────────────────────────────────────────────────────── */
+.d-flex    { display: flex; }
+.d-grid    { display: grid; }
+.d-block   { display: block; }
+.d-inline  { display: inline; }
+.d-inline-flex { display: inline-flex; }
+.d-none    { display: none; }
+
+.col-span-full { grid-column: 1 / -1; }   /* dùng với .d-grid — span hết chiều rộng */
+
+/* 2 cột đều nhau ở cấp độ trang (khác .form-row — 2 field trong 1 dòng, gãy ở
+   640px; khác .modal__body--grid — trong phạm vi modal). Dùng minmax(0,1fr)
+   thay vì 1fr trần để cột không bị đẩy rộng quá đà bởi nội dung dài không
+   ngắt được (email dài, URL dài) bên trong. Gãy ở 900px (rộng hơn 640px của
+   .form-row) để cột bên trái còn đủ chỗ cho form-row lồng bên trong nó không
+   bị chật trước khi cả lưới gãy về 1 cột. KHÔNG khai gap sẵn trong class này
+   — ghép thêm .gap-* tại nơi dùng, giữ đúng nguyên tắc 1 utility làm 1 việc. */
+.grid-cols-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 900px) {
+  .grid-cols-2 { grid-template-columns: 1fr; }
+}
+
+
+/* ── 2. FLEX ─────────────────────────────────────────────────────────────── */
+.flex-row     { flex-direction: row; }
+.flex-col     { flex-direction: column; }
+.flex-wrap    { flex-wrap: wrap; }
+.flex-nowrap  { flex-wrap: nowrap; }
+
+.items-start    { align-items: flex-start; }
+.items-center   { align-items: center; }
+.items-end      { align-items: flex-end; }
+.items-stretch  { align-items: stretch; }
+.items-baseline { align-items: baseline; }
+
+.justify-start    { justify-content: flex-start; }
+.justify-center   { justify-content: center; }
+.justify-end      { justify-content: flex-end; }
+.justify-between  { justify-content: space-between; }
+
+.flex-center { display: flex; align-items: center; justify-content: center; }
+
+.flex-1        { flex: 1; }
+.flex-auto     { flex: 1 1 auto; }
+.flex-none     { flex: none; }
+.flex-shrink-0 { flex-shrink: 0; }
+.flex-grow     { flex-grow: 1; }
+.min-w-0       { min-width: 0; }   /* fix flex truncation */
+
+
+/* ── 3. GAP (dùng với flex/grid) ─────────────────────────────────────────── */
+.gap-1   { gap: var(--spacing-1); }
+.gap-1_5 { gap: var(--spacing-1_5); }
+.gap-2   { gap: var(--spacing-2); }
+.gap-2_5 { gap: var(--spacing-2_5); }
+.gap-3   { gap: var(--spacing-3); }
+.gap-3_5 { gap: var(--spacing-3_5); }
+.gap-4   { gap: var(--spacing-4); }
+.gap-5   { gap: var(--spacing-5); }
+.gap-6   { gap: var(--spacing-6); }
+.gap-8   { gap: var(--spacing-8); }
+
+.gap-x-1 { column-gap: var(--spacing-1); }
+.gap-x-2 { column-gap: var(--spacing-2); }
+.gap-x-3 { column-gap: var(--spacing-3); }
+.gap-x-4 { column-gap: var(--spacing-4); }
+
+.gap-y-1 { row-gap: var(--spacing-1); }
+.gap-y-2 { row-gap: var(--spacing-2); }
+.gap-y-3 { row-gap: var(--spacing-3); }
+.gap-y-4 { row-gap: var(--spacing-4); }
+
+
+/* ── 4. MARGIN ────────────────────────────────────────────────────────────── */
+.m-0  { margin: 0; }
+.mt-0 { margin-top: 0; }
+.mb-0 { margin-bottom: 0; }
+.ml-0 { margin-left: 0; }
+.mr-0 { margin-right: 0; }
+
+.mt-1  { margin-top:    var(--spacing-1); }
+.mt-2  { margin-top:    var(--spacing-2); }
+.mt-3  { margin-top:    var(--spacing-3); }
+.mt-4  { margin-top:    var(--spacing-4); }
+.mt-5  { margin-top:    var(--spacing-5); }
+.mt-6  { margin-top:    var(--spacing-6); }
+.mt-8  { margin-top:    var(--spacing-8); }
+.mt-10 { margin-top:    var(--spacing-10); }
+
+.mb-1   { margin-bottom: var(--spacing-1); }
+.mb-1_5 { margin-bottom: var(--spacing-1_5); }
+.mb-2  { margin-bottom: var(--spacing-2); }
+.mb-3  { margin-bottom: var(--spacing-3); }
+.mb-3_5 { margin-bottom: var(--spacing-3_5); }
+.mb-4  { margin-bottom: var(--spacing-4); }
+.mb-5  { margin-bottom: var(--spacing-5); }
+.mb-6  { margin-bottom: var(--spacing-6); }
+.mb-7  { margin-bottom: var(--spacing-7); }
+.mb-8  { margin-bottom: var(--spacing-8); }
+.mb-10 { margin-bottom: var(--spacing-10); }
+
+.ml-1    { margin-left:  var(--spacing-1); }
+.ml-2    { margin-left:  var(--spacing-2); }
+.ml-3    { margin-left:  var(--spacing-3); }
+.ml-4    { margin-left:  var(--spacing-4); }
+.ml-auto { margin-left:  auto; }
+
+.mr-1    { margin-right: var(--spacing-1); }
+.mr-1_5  { margin-right: var(--spacing-1_5); }
+.mr-2    { margin-right: var(--spacing-2); }
+.mr-3    { margin-right: var(--spacing-3); }
+.mr-4    { margin-right: var(--spacing-4); }
+.mr-auto { margin-right: auto; }
+
+.mx-auto { margin-left: auto; margin-right: auto; }
+.mx-1    { margin-left: var(--spacing-1); margin-right: var(--spacing-1); }
+.mx-2    { margin-left: var(--spacing-2); margin-right: var(--spacing-2); }
+.mx-4    { margin-left: var(--spacing-4); margin-right: var(--spacing-4); }
+
+.my-1    { margin-top: var(--spacing-1); margin-bottom: var(--spacing-1); }
+.my-2    { margin-top: var(--spacing-2); margin-bottom: var(--spacing-2); }
+.my-4    { margin-top: var(--spacing-4); margin-bottom: var(--spacing-4); }
+
+
+/* ── 5. PADDING ───────────────────────────────────────────────────────────── */
+.p-0 { padding: 0; }
+.p-1 { padding: var(--spacing-1); }
+.p-2 { padding: var(--spacing-2); }
+.p-3 { padding: var(--spacing-3); }
+.p-4 { padding: var(--spacing-4); }
+.p-5 { padding: var(--spacing-5); }
+.p-6 { padding: var(--spacing-6); }
+.p-8 { padding: var(--spacing-8); }
+
+.pt-1 { padding-top:    var(--spacing-1); }
+.pt-2 { padding-top:    var(--spacing-2); }
+.pt-3 { padding-top:    var(--spacing-3); }
+.pt-4 { padding-top:    var(--spacing-4); }
+
+.pb-1 { padding-bottom: var(--spacing-1); }
+.pb-2 { padding-bottom: var(--spacing-2); }
+.pb-3 { padding-bottom: var(--spacing-3); }
+.pb-4 { padding-bottom: var(--spacing-4); }
+.pb-6 { padding-bottom: var(--spacing-6); }
+
+.pl-1 { padding-left:   var(--spacing-1); }
+.pl-2 { padding-left:   var(--spacing-2); }
+.pl-3 { padding-left:   var(--spacing-3); }
+.pl-4 { padding-left:   var(--spacing-4); }
+
+.pr-1 { padding-right:  var(--spacing-1); }
+.pr-2 { padding-right:  var(--spacing-2); }
+.pr-3 { padding-right:  var(--spacing-3); }
+.pr-4 { padding-right:  var(--spacing-4); }
+
+.px-1 { padding-left: var(--spacing-1); padding-right: var(--spacing-1); }
+.px-2 { padding-left: var(--spacing-2); padding-right: var(--spacing-2); }
+.px-3 { padding-left: var(--spacing-3); padding-right: var(--spacing-3); }
+.px-4 { padding-left: var(--spacing-4); padding-right: var(--spacing-4); }
+.px-5 { padding-left: var(--spacing-5); padding-right: var(--spacing-5); }
+.px-6 { padding-left: var(--spacing-6); padding-right: var(--spacing-6); }
+
+.py-1 { padding-top: var(--spacing-1); padding-bottom: var(--spacing-1); }
+.py-2 { padding-top: var(--spacing-2); padding-bottom: var(--spacing-2); }
+.py-3 { padding-top: var(--spacing-3); padding-bottom: var(--spacing-3); }
+.py-4 { padding-top: var(--spacing-4); padding-bottom: var(--spacing-4); }
+.py-6  { padding-top: var(--spacing-6); padding-bottom: var(--spacing-6); }
+.py-7  { padding-top: var(--spacing-7); padding-bottom: var(--spacing-7); }
+.py-8  { padding-top: var(--spacing-8); padding-bottom: var(--spacing-8); }
+.py-10 { padding-top: var(--spacing-10); padding-bottom: var(--spacing-10); }
+
+
+/* ── 6. SIZING ────────────────────────────────────────────────────────────── */
+.w-full  { width: 100%; }
+.h-full  { height: 100%; }
+.w-auto  { width: auto; }
+.min-h-screen { min-height: 100vh; }
+.min-h-60vh { min-height: 60vh; }
+
+.size-6  { width: var(--spacing-6);  height: var(--spacing-6); }
+.size-7  { width: var(--spacing-7);  height: var(--spacing-7); }
+.size-8  { width: var(--spacing-8);  height: var(--spacing-8); }
+.size-10 { width: var(--spacing-10); height: var(--spacing-10); }
+.size-12 { width: var(--spacing-12); height: var(--spacing-12); }
+.size-14 { width: var(--spacing-14); height: var(--spacing-14); }
+.size-16 { width: var(--spacing-16); height: var(--spacing-16); }
+
+/* Khung nội dung căn giữa trang, bọc ngoài bằng .w-full — dùng
+   var(--container-*) đã có sẵn ở tokens.css (trước giờ chưa có class nào
+   dùng tới các token này). */
+.container-sm  { max-width: var(--container-sm); }
+.container-md  { max-width: var(--container-md); }
+.container-lg  { max-width: var(--container-lg); }
+.container-xl  { max-width: var(--container-xl); }
+.container-2xl { max-width: var(--container-2xl); }
+
+/* Object-fit cho <img>/<video> — thumbnail/preview không méo hình */
+.object-contain { object-fit: contain; }
+.object-cover    { object-fit: cover; }
+
+
+/* ── 7. POSITION ──────────────────────────────────────────────────────────── */
+.relative { position: relative; }
+.absolute { position: absolute; }
+.fixed    { position: fixed; }
+.sticky   { position: sticky; }
+.inset-0  { inset: 0; }
+
+.z-10  { z-index: 10; }
+.z-50  { z-index: 50; }
+.z-100 { z-index: 100; }
+.z-200 { z-index: 200; }
+.z-1300 { z-index: 1300; }
+.z-1 { z-index: 1; }
+.z-2 { z-index: 2; }
+.z-3 { z-index: 3; }
+.z-5 { z-index: 5; }
+
+
+/* ── 8. OVERFLOW ─────────────────────────────────────────────────────────── */
+.overflow-hidden { overflow: hidden; }
+.overflow-visible { overflow: visible; }
+.overflow-auto   { overflow: auto; }
+.overflow-x-auto { overflow-x: auto; }
+.overflow-y-auto { overflow-y: auto; }
+.scrollbar-none  { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
+
+
+/* ── 9. TYPOGRAPHY ────────────────────────────────────────────────────────── */
+.text-xs   { font-size: var(--font-size-xs); }
+.text-sm   { font-size: var(--font-size-sm); }
+.text-md   { font-size: var(--font-size-md); }
+.text-base { font-size: var(--font-size-base); }
+.text-lg   { font-size: var(--font-size-lg); }
+.text-xl   { font-size: var(--font-size-xl); }
+.text-2xl  { font-size: var(--font-size-2xl); }
+.text-4xl  { font-size: var(--font-size-4xl); }
+
+.font-mono     { font-family: var(--font-family-mono); }
+
+.font-normal   { font-weight: 400; }
+.font-medium   { font-weight: 500; }
+.font-semibold { font-weight: 600; }
+.font-bold     { font-weight: 700; }
+.font-extrabold{ font-weight: 800; }
+
+.text-left    { text-align: left; }
+.text-center  { text-align: center; }
+.text-right   { text-align: right; }
+
+.uppercase    { text-transform: uppercase; }
+.capitalize   { text-transform: capitalize; }
+.italic       { font-style: italic; }
+.tracking-wide { letter-spacing: 0.06em; }
+
+.leading-tight   { line-height: var(--leading-tight); }
+.leading-normal  { line-height: var(--leading-normal); }
+.leading-relaxed { line-height: var(--leading-relaxed); }
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.whitespace-nowrap { white-space: nowrap; }
+.break-word        { word-break: break-word; }
+
+
+/* ── 10. TEXT COLORS ──────────────────────────────────────────────────────── */
+.text-primary    { color: var(--color-text-primary); }
+.text-secondary  { color: var(--color-text-secondary); }
+.text-main       { color: var(--color-text-main); }
+.text-muted      { color: var(--color-text-muted); }
+
+.text-success    { color: var(--color-success); }
+.text-danger     { color: var(--color-danger); }
+.text-warning    { color: var(--color-warning); }
+.text-info       { color: var(--color-info); }
+
+.text-brand-yellow { color: var(--brand-yellow); }
+.text-brand-olive  { color: var(--brand-olive); }
+.text-white        { color: #ffffff; }
+.text-inherit      { color: inherit; }
+
+.link-hover-primary { transition: color var(--transition-base); }
+.link-hover-primary:hover { color: var(--color-text-primary); }
+
+/* ── 11. BACKGROUND COLORS ────────────────────────────────────────────────── */
+.bg-primary   { background-color: var(--color-bg-primary); }
+.bg-secondary { background-color: var(--color-bg-secondary); }
+.bg-tertiary  { background-color: var(--color-bg-tertiary); }
+.bg-ivory     { background-color: var(--color-bg-ivory); }
+.bg-white     { background-color: #ffffff; }
+.bg-transparent { background-color: transparent; }
+.bg-border    { background-color: var(--color-border); }
+
+.bg-success   { background-color: var(--color-success); }
+.bg-danger    { background-color: var(--color-danger); }
+.bg-warning   { background-color: var(--color-warning); }
+.bg-info      { background-color: var(--color-info); }
+
+.bg-brand-olive-tint { background-color: var(--brand-olive-tint); }
+/* Nền tối cố định, KHÔNG đổi theo theme — dùng khi cần 1 nền luôn tối bất
+   kể light/dark mode (vd: khung xem trước logo âm bản luôn cần nền tối
+   để thấy logo trắng, không dùng --color-bg-* vì các token đó đổi màu
+   theo theme). */
+.bg-slate-800 { background-color: var(--slate-800); }
+
+
+/* ── 12. BORDER & RADIUS ──────────────────────────────────────────────────── */
+.border     { border: 1px solid var(--color-border); }
+.border-0   { border: none; }
+.border-top { border-top: 1px solid var(--color-border); }
+.border-bot { border-bottom: 1px solid var(--color-border); }
+.border-collapse { border-collapse: collapse; }   /* dùng cho <table> */
+/* Thanh chia dọc mảnh (header/toolbar) — dùng chung với .d-flex .items-center */
+.divider-v { width: 1px; height: var(--spacing-4); background: var(--color-border); flex-shrink: 0; }
+
+.rounded-sm   { border-radius: var(--radius-sm); }
+.rounded-md   { border-radius: var(--radius-md); }
+.rounded-lg   { border-radius: var(--radius-lg); }
+.rounded-xl   { border-radius: var(--radius-xl); }
+.rounded-2xl  { border-radius: var(--radius-2xl); }
+.rounded-3xl  { border-radius: var(--radius-3xl); }
+.rounded-4xl  { border-radius: var(--radius-4xl); }
+.rounded-full { border-radius: var(--radius-full); }
+
+
+/* ── 13. SHADOW ───────────────────────────────────────────────────────────── */
+.shadow-sm  { box-shadow: var(--shadow-sm); }
+.shadow-md  { box-shadow: var(--shadow-md); }
+.shadow-lg  { box-shadow: var(--shadow-lg); }
+.shadow-xl  { box-shadow: var(--shadow-xl); }
+.shadow-none { box-shadow: none; }
+
+
+/* ── 14. CURSOR & INTERACTION ─────────────────────────────────────────────── */
+.cursor-pointer    { cursor: pointer; }
+.cursor-default    { cursor: default; }
+.cursor-not-allowed { cursor: not-allowed; }
+.pointer-events-none { pointer-events: none; }
+.select-none       { user-select: none; }
+
+
+/* ── 15. OPACITY ──────────────────────────────────────────────────────────── */
+.opacity-0   { opacity: 0; }
+.opacity-50  { opacity: 0.5; }
+.opacity-75  { opacity: 0.75; }
+.opacity-100 { opacity: 1; }
+.disabled    { opacity: 0.55; pointer-events: none; cursor: not-allowed; }
+
+
+/* ── 16. ACCESSIBILITY ────────────────────────────────────────────────────── */
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border: 0;
+}
+
+
+/* ── 17. ANIMATIONS — keyframe dùng chung toàn app ────────────────────────── */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.animate-spin { animation: spin 1s linear infinite; }
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.animate-fade-in { animation: fadeIn 0.2s ease-in-out; }
+
+/* Chưa có class .animate-* đi kèm — giữ làm hạ tầng dùng chung (inline
+   style hoặc CSS component riêng có thể gọi tên trực tiếp qua animation:). */
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+
+/* ── 18. RESPONSIVE VISIBILITY ────────────────────────────────────────────── */
+.hide-mobile      { display: initial; }
+.hide-mobile-text { display: none; }
+
+@media (min-width: 900px) {
+  .hide-mobile-text { display: inline; }
+}
+@media (max-width: 768px) {
+  .hide-mobile { display: none; }
+}

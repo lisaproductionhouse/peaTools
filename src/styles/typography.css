@@ -1,0 +1,189 @@
+/* ==========================================================================
+   typography.css — Tầng 1: Base & Typography
+   Phụ thuộc: tokens.css (phải import trước). Import NGAY SAU tokens.css,
+   TRƯỚC utilities.css — vì utilities (.text-xl, .font-bold…) chỉ ghi đè
+   kích thước/độ đậm, còn màu chữ mặc định, line-height, font-family gốc
+   phải được thiết lập ở tầng này.
+
+   (Nhãn tầng được sửa từ "Tầng 2" → "Tầng 1" cho khớp 4_tier_structure.txt —
+   Base & Typography là Tầng 1. buttons/forms/cards/modals.css hiện vẫn ghi
+   "Tầng 4" (đáng lẽ là Tầng 3, Core Components) — chưa sửa trong lần này vì
+   không phải phạm vi yêu cầu, nhưng nên đồng bộ lại nếu có dịp.)
+
+   HỆ THỐNG THỐNG NHẤT — map từ class cũ → class mới:
+     body{font-family:Inter,Arial,sans-serif} (base.css) +
+     .pub-page{font-family:'Inter',system-ui…} (public.css)
+       → 2 font-stack gần giống nhau, hợp nhất làm MỘT qua
+         var(--font-family-sans) (đã khai báo ở tokens.css), áp tại body.
+     .hero h1 / .pub-hero__h1 / .pub-hero__h1-accent
+       → .display / .display-accent
+     .public-brand (logo text 48px/700)
+       → dùng h1 mặc định hoặc .display tùy ngữ cảnh, không tạo riêng
+         1 class chỉ cho dòng logo.
+     admin-heading + admin-subheading / dashboard-header-text h1+p /
+     settings-page-header__title + __sub
+       → .page-title / .page-subtitle
+     builder-title + builder-subtitle / webbuilder__crop-title + -subtitle
+       → dùng lại .card__title / .card__subtitle (đã có ở cards.css),
+         KHÔNG tạo bản sao — cùng là cặp "tiêu đề đậm + phụ đề mờ".
+     .pub-prose (toàn bộ block) → .prose
+     .pub-prose-meta → .prose-meta
+
+   BỔ SUNG TỪ core.css (base.css, phần Reset) — 2 rule duy nhất của core.css
+   thuộc về Tầng 1, phần còn lại đã chuyển sang utilities.css hoặc
+   /modules/public.css (xem 2 file đó để biết chi tiết):
+     * { box-sizing: border-box; }  → giữ nguyên, đặt ở mục 1 BASE.
+     body { background:#f5f6f8 } + [data-theme="dark"] body {...}
+       → gộp thẳng vào rule `body` bên dưới bằng var(--color-bg-secondary),
+         KHÔNG cần viết tay override dark mode nữa vì token tự đổi màu.
+         #f5f6f8 gần như trùng --slate-50 (#f8fafc) → hợp nhất theo đúng
+         tinh thần MERGE LOG đã áp dụng ở tokens.css.
+     .peamark-theme (khung bọc toàn trang: bg trắng/tối + min-height 100vh)
+       → KHÔNG cần class riêng nữa — body (nền + màu chữ) + .min-h-screen
+         (nếu bọc thêm 1 div con) đã cộng lại đúng bằng peamark-theme cũ.
+
+   Link theo ngữ cảnh (.pub-footer a, .public-nav a, .studio-header__link…)
+   vẫn giữ màu riêng ở component CSS của chúng (specificity class > element),
+   nhưng giờ có một base `a{}` nhất quán làm nền mặc định thay vì màu xanh
+   link mặc định của trình duyệt.
+
+   Dark mode: phần lớn không cần override thủ công — màu chữ/viền đã tự
+   đổi qua token kế thừa từ tokens.css.
+   ========================================================================== */
+
+
+/* ── 1. BASE — reset & font rendering toàn trang ──────────────────────────── */
+* { box-sizing: border-box; }
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--leading-normal);
+  color: var(--color-text-main);
+  background: var(--color-bg-secondary);
+}
+
+
+/* ── 2. HEADING SCALE — mặc định cho h1–h6 chưa gắn class ─────────────────── */
+h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  font-weight: 700;
+  line-height: var(--leading-tight);
+  color: var(--color-text-primary);
+}
+h1 { font-size: var(--font-size-5xl); }
+h2 { font-size: var(--font-size-4xl); }
+h3 { font-size: var(--font-size-3xl); font-weight: 600; }
+h4 { font-size: var(--font-size-2xl); font-weight: 600; }
+h5 { font-size: var(--font-size-xl);  font-weight: 600; }
+h6 { font-size: var(--font-size-lg);  font-weight: 600; }
+
+
+/* ── 3. LINKS — mặc định cho thẻ <a> chưa gắn class ───────────────────────── */
+a {
+  color: var(--brand-olive);
+  text-decoration: none;
+  transition: color var(--transition-base);
+}
+a:hover { color: var(--brand-yellow); }
+
+/* Link phụ, độ nhấn thấp hơn — dùng ở footer các trang nội dung
+   (Contact/Terms/Privacy…) nơi 3 link Terms/Privacy/Contact chỉ nên là
+   chi tiết meta cuối trang, không cạnh tranh sự chú ý với nội dung chính.
+   Mặc định ăn theo --color-text-secondary (giống các label phụ khác trong
+   hệ thống), hover mới hiện brand-olive như link thường. */
+.cp-footer-link {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  transition: color var(--transition-base);
+}
+.cp-footer-link:hover { color: var(--brand-olive); }
+
+
+/* ── 4. PAGE TITLE — tiêu đề cấp trang (đầu mỗi trang/tab) ────────────────── */
+.page-title {
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--font-size-4xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+.page-subtitle {
+  margin: 0;
+  font-size: var(--font-size-base);
+  color: var(--color-text-secondary);
+}
+
+
+/* ── 5. DISPLAY TEXT — tiêu đề lớn marketing/hero, có gradient accent ────── */
+.display {
+  margin: 0;
+  font-size: var(--font-size-hero);
+  font-weight: 800;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+  color: var(--color-text-primary);
+}
+.display-accent {
+  background: linear-gradient(135deg, var(--brand-yellow) 10%, var(--brand-olive) 90%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+
+/* ── 6. PROSE — nội dung dài dạng bài viết (Privacy, Terms, blog…) ───────── */
+.prose {
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-main);
+}
+
+.prose h1 {
+  margin: 0 0 var(--spacing-2);
+  font-size: clamp(24px, 4vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+.prose h2 {
+  margin: var(--spacing-10) 0 var(--spacing-3);
+  padding-top: var(--spacing-2);
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  color: var(--color-text-primary);
+  border-top: 1px solid var(--color-border-tertiary);
+}
+.prose h3 {
+  margin: var(--spacing-6) 0 var(--spacing-2);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text-main);
+}
+
+.prose p  { margin: 0 0 var(--spacing-4); }
+.prose ul,
+.prose ol { margin: 0 0 var(--spacing-4); padding-left: var(--spacing-6); }
+.prose li { margin-bottom: var(--spacing-1_5); }
+
+.prose a {
+  color: var(--brand-olive);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose a:hover { color: var(--brand-yellow); }
+
+.prose strong { font-weight: 600; color: var(--color-text-primary); }
+
+.prose-meta {
+  margin-bottom: var(--spacing-10);
+  font-size: var(--font-size-md);
+  color: var(--slate-400);
+}

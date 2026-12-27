@@ -1,0 +1,87 @@
+/* ==========================================================================
+   badges.css — Tầng 3: Core Components / Tier Badge
+   Phụ thuộc: tokens.css, utilities.css (phải import trước).
+
+   NGUỒN GỐC: .tier-badge / .tier-badge__dot / .tier-badge__expired đã được
+   TierBadge (AppHeader.tsx) render ra className từ trước, nhưng chưa có
+   component CSS nào định nghĩa style thật cho chúng — tokens.css mới chỉ
+   khai sẵn 3 cặp màu hạng dùng chung (--tier-bronze/silver/gold + tint,
+   xem mục 3 ở tokens.css) để tránh AdminPage.tsx (TierPill) và Users
+   (.tier-badge) mỗi nơi tự chọn màu riêng lệch tông. File này bổ sung phần
+   khối/kích thước/kiểu chữ còn thiếu, đúng tinh thần Tầng 3 (Core
+   Component) — dùng lại được ở mọi nơi hiển thị hạng thành viên, không
+   riêng gì App Header.
+
+   MÀU NỀN LÀ DỮ LIỆU ĐỘNG — KHÔNG khai báo ở đây: .tier-badge cố tình
+   KHÔNG tự set `background`. Màu thật (bronze/silver/gold lúc còn hiệu
+   lực, hoặc slate-400 lúc hết hạn) do TIER_COLOR[tier] ở lib/tierUtils.ts
+   quyết định tại runtime rồi gán qua inline style `background` ngay tại
+   TierBadge.tsx — đây là giá trị phụ thuộc dữ liệu người dùng (đang ở hạng
+   nào), không phải hằng số CSS có thể biết trước, nên không thể/không nên
+   đưa vào file này. File chỉ lo phần TĨNH áp dụng cho MỌI hạng như nhau:
+   hình khối pill, khoảng cách, kiểu chữ, chấm tròn, và 2 trạng thái
+   active/inactive.
+
+   Kích thước tham chiếu theo đúng "họ pill nhỏ" đã có ở gallery.css
+   (.album-tile-stat-pill: padding 3px + spacing-2, font-size-xs,
+   font-weight 600, line-height 1.4) để mọi pill nhỏ trong hệ thống — dù ở
+   ảnh bìa hay ở đây — cùng một nhịp thị giác, không phát minh kích thước
+   riêng.
+
+   Dark mode: không cần override thủ công — nền pill luôn là màu đậm
+   (bronze/silver/gold hoặc slate-400), chữ trắng cố định đã đủ tương phản
+   ở cả 2 theme, giống cách .btn--primary/--danger/--success (buttons.css)
+   cũng dùng #fff cố định không phân biệt theme.
+   ========================================================================== */
+
+
+/* ── 1. BADGE SHELL ────────────────────────────────────────────────────────── */
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: 3px var(--spacing-2_5);
+  border-radius: var(--radius-full);
+  color: #fff;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: default;
+  flex-shrink: 0;
+  transition: opacity var(--transition-base), box-shadow var(--transition-base);
+}
+
+
+/* ── 2. STATE MODIFIERS ───────────────────────────────────────────────────── */
+/* Active — hạng đang còn hiệu lực (kể cả Free), nhấn nhẹ bằng shadow cho
+   cảm giác "nổi", đồng bộ cách .tile/.card--hover dùng shadow báo trạng
+   thái nổi bật. */
+.tier-badge--active {
+  box-shadow: var(--shadow-sm);
+}
+
+/* Inactive — hạng trả phí đã hết hạn. Nền lúc này đã tự chuyển sang
+   slate-400 từ phía JS; ở đây chỉ làm mờ nhẹ thêm để phân biệt trực quan
+   rõ hơn với trạng thái --active, không lặp lại việc đổi màu. */
+.tier-badge--inactive {
+  opacity: .85;
+  box-shadow: none;
+}
+
+
+/* ── 3. DOT — chấm tròn nhỏ mở đầu, tách nhãn hạng khỏi nền pill ──────────── */
+.tier-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, .85);
+  flex-shrink: 0;
+}
+
+
+/* ── 4. EXPIRED SUFFIX — " · hết hạn" nối sau nhãn khi hạng trả phí đã rớt */
+.tier-badge__expired {
+  font-weight: 500;
+  opacity: .85;
+}
