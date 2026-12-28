@@ -39,8 +39,10 @@ pub(super) fn scan(
     let charge = core.charge("clean")?;
     progress.report(0, 1, project_dir.display().to_string());
     let params = params(&project_dir, kind, options);
-    let found = clean::scan(&params);
-    progress.report(1, 1, "");
+    // Ảnh trùng phải đọc nội dung nên có thể lâu: báo tiến độ. Đã trừ phí nên không dừng giữa chừng.
+    let found = clean::scan_with(&params, &mut |done, total| {
+        progress.report(clamp_u32(done), clamp_u32(total), "");
+    });
 
     let count = found.files.len();
     core.log_usage(
@@ -139,6 +141,10 @@ fn params(project_dir: &Path, kind: JunkKind, options: CleanOptions) -> CleanPar
         dup_newest: options.keep_newest,
         dup_rename: options.strip_suffix,
     }
+}
+
+fn clamp_u32(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// Kết quả của lõi (đường dẫn đầy đủ) → mục hiển thị (đường dẫn tương đối so với dự án).

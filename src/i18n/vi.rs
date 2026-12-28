@@ -303,7 +303,7 @@ pub static STRINGS: Strings = Strings {
     clean_kind_dupes: "Ảnh trùng",
     clean_desc_sidecar: "Tìm file sidecar (.xmp, .cos, .pp3, .dop...) mà ảnh RAW đi kèm không còn tồn tại.",
     clean_desc_nonraw: "Tìm ảnh xuất ra (.jpg, .png, .tif…) mà cùng thư mục đã có file RAW / video gốc cùng tên.",
-    clean_desc_dupes: "Tìm ảnh cùng dung lượng (không so nội dung), giữ 1 bản. Hãy xem kỹ trước khi xóa.",
+    clean_desc_dupes: "Tìm ảnh trùng lặp (cùng nội dung); giữ lại 1 bản, các bản còn lại được liệt kê.",
     clean_scan: "QUÉT",
     clean_move: "DỜI VÀO TO_DELETE",
     clean_delete: "XÓA VĨNH VIỄN",

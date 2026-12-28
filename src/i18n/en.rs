@@ -303,7 +303,7 @@ pub static STRINGS: Strings = Strings {
     clean_kind_dupes: "Duplicate images",
     clean_desc_sidecar: "Finds sidecar files (.xmp, .cos, .pp3, .dop...) whose RAW image no longer exists.",
     clean_desc_nonraw: "Find exported images (.jpg, .png, .tif…) whose same-named RAW / video original is in the same folder.",
-    clean_desc_dupes: "Find images with the same file size (content is not compared), keep one. Check before deleting.",
+    clean_desc_dupes: "Finds duplicate images (same content); one copy is kept and the others are listed.",
     clean_scan: "SCAN",
     clean_move: "MOVE TO TO_DELETE",
     clean_delete: "DELETE PERMANENTLY",

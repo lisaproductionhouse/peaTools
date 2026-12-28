@@ -5,7 +5,9 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs, io,
+    fs,
+    hash::{DefaultHasher, Hasher},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -113,13 +115,80 @@ pub fn is_dir(path: &str) -> bool {
 
 /// Quét thư mục theo chế độ. File không đọc được dung lượng/thời gian bị bỏ qua (Python dừng cả lần quét với lỗi).
 pub fn scan(params: &CleanParams) -> CleanScan {
+    scan_with(params, &mut |_, _| {})
+}
+
+/// Như [`scan`], báo tiến độ (đã so, tổng cần so) khi đang so nội dung ảnh trùng.
+pub fn scan_with(params: &CleanParams, on_progress: &mut dyn FnMut(usize, usize)) -> CleanScan {
     match params.mode {
-        CleanMode::Duplicate => scan_duplicates(params),
+        CleanMode::Duplicate => scan_duplicates(params, on_progress),
         mode => scan_orphans(&params.dir, mode, &params.keep),
     }
 }
 
-fn scan_duplicates(params: &CleanParams) -> CleanScan {
+/// Số byte đầu file đem băm để loại nhanh ảnh khác nhau (cũng là cỡ khối khi so).
+const BLOCK: usize = 64 * 1024;
+
+/// Đọc cho tới khi đầy `buf` hoặc hết file.
+fn read_full(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
+fn head_hash(path: &Path) -> io::Result<u64> {
+    let mut buf = vec![0; BLOCK];
+    let n = read_full(&mut fs::File::open(path)?, &mut buf)?;
+    let mut hasher = DefaultHasher::new();
+    hasher.write(&buf[..n]);
+    Ok(hasher.finish())
+}
+
+/// So từng byte, dừng ở khối đầu tiên khác nhau.
+fn same_content(a: &Path, b: &Path) -> io::Result<bool> {
+    let (mut file_a, mut file_b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut buf_a, mut buf_b) = (vec![0; BLOCK], vec![0; BLOCK]);
+    loop {
+        let n_a = read_full(&mut file_a, &mut buf_a)?;
+        let n_b = read_full(&mut file_b, &mut buf_b)?;
+        if buf_a[..n_a] != buf_b[..n_b] {
+            return Ok(false);
+        }
+        if n_a == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Chia một nhóm cùng dung lượng thành các nhóm nội dung giống hệt nhau, giữ thứ tự gặp. File không đọc được
+/// thì loại ra, không coi là trùng.
+fn split_by_content(items: Vec<CleanFile>, on_file: &mut dyn FnMut()) -> Vec<Vec<CleanFile>> {
+    // (mã băm phần đầu, các nhóm đã xác nhận giống nhau)
+    let mut heads: Vec<(u64, Vec<Vec<CleanFile>>)> = Vec::new();
+    for item in items {
+        on_file();
+        let Ok(head) = head_hash(&item.path) else { continue };
+        let index = heads.iter().position(|(h, _)| *h == head).unwrap_or_else(|| {
+            heads.push((head, Vec::new()));
+            heads.len() - 1
+        });
+        let classes = &mut heads[index].1;
+        match classes.iter_mut().find(|class| same_content(&class[0].path, &item.path).unwrap_or(false)) {
+            Some(class) => class.push(item),
+            None => classes.push(vec![item]),
+        }
+    }
+    heads.into_iter().flat_map(|(_, classes)| classes).collect()
+}
+
+fn scan_duplicates(params: &CleanParams, on_progress: &mut dyn FnMut(usize, usize)) -> CleanScan {
     let valid = |ext: &str| has_ext(RAW_EXTS, ext) || has_ext(JPG_EXTS, ext) || has_ext(PNG_EXTS, ext);
 
     // Nhóm theo dung lượng, giữ thứ tự gặp đầu tiên của từng dung lượng (dict của Python).
@@ -142,8 +211,22 @@ fn scan_duplicates(params: &CleanParams) -> CleanScan {
         true
     });
 
+    // Cùng dung lượng chưa phải trùng (ảnh RAW không nén cùng máy nặng y hệt nhau): so tiếp nội dung.
+    groups.retain(|items| items.len() >= 2);
+    let total = groups.iter().map(Vec::len).sum();
+    let mut checked = 0;
+    let identical: Vec<Vec<CleanFile>> = groups
+        .into_iter()
+        .flat_map(|items| {
+            split_by_content(items, &mut || {
+                checked += 1;
+                on_progress(checked, total);
+            })
+        })
+        .collect();
+
     let mut out = CleanScan::default();
-    for items in groups {
+    for items in identical {
         if items.len() < 2 {
             continue;
         }
@@ -387,7 +470,7 @@ mod tests {
         assert_eq!(scan.total_size, 200);
         // Bản mới nhất "IMG_001 (1).jpg" được giữ. Mẫu của bản gốc chỉ bỏ "(1)" chứ không bỏ dấu cách đứng trước nên
         // tên mới còn một dấu cách thừa: "IMG_001 .jpg" (lỗi của bản gốc, giữ nguyên và đã báo người dùng).
-        assert_eq!(scan.renames, vec![(newest.clone(), d.join("IMG_001 .jpg"))]);
+        assert_eq!(scan.renames, vec![(newest.clone(), d.join("IMG_001.jpg"))]);
 
         let no_rename = CleanParams { dup_rename: false, ..params(d, CleanMode::Duplicate) };
         assert!(self::scan(&no_rename).renames.is_empty());
@@ -422,15 +505,36 @@ mod tests {
     /// Tên kiểu máy ảnh "DSC_0001.jpg" khớp mẫu hậu tố (`_0001`), nên bản được giữ bị đổi thành "DSC.jpg" khi bật
     /// "Xóa đuôi thừa" (mặc định bật). Đây là hành vi của bản gốc, giữ nguyên và đã báo người dùng.
     #[test]
-    fn camera_style_names_are_renamed_like_the_original() {
+    fn camera_numbers_are_never_renamed() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        let kept = write(d, "DSC_0001.jpg", 100);
+        write(d, "DSC_0001.jpg", 100);
         write(d, "DSC_00002.jpg", 100);
         let p = CleanParams { dup_newest: false, ..params(d, CleanMode::Duplicate) };
-        let scan = scan(&p);
+        let scan = self::scan(&p);
         assert_eq!(names(&scan), ["DSC_00002.jpg"]);
-        assert_eq!(scan.renames, vec![(kept, d.join("DSC.jpg"))]);
+        assert!(scan.renames.is_empty());
+    }
+
+    #[test]
+    fn same_size_but_different_content_is_not_a_duplicate() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // Hai "ảnh RAW" nặng y hệt, khác nhau ngay đầu file.
+        fs::write(d.join("a.ARW"), vec![1; 100]).unwrap();
+        fs::write(d.join("b.ARW"), vec![2; 100]).unwrap();
+        // Giống phần đầu, chỉ khác byte cuối (sau khối băm đầu).
+        let mut long = vec![3; 3 * BLOCK];
+        fs::write(d.join("c.ARW"), &long).unwrap();
+        *long.last_mut().unwrap() = 4;
+        fs::write(d.join("d.ARW"), &long).unwrap();
+        fs::write(d.join("e.ARW"), &long).unwrap();
+        let mut steps = Vec::new();
+        let p = CleanParams { dup_newest: false, ..params(d, CleanMode::Duplicate) };
+        let scan = scan_with(&p, &mut |done, total| steps.push((done, total)));
+        assert_eq!(names(&scan), ["e.ARW"]);
+        assert_eq!(scan.files[0].kept.as_deref(), Some(d.join("d.ARW").as_path()));
+        assert_eq!(steps.last(), Some(&(5, 5)), "báo tiến độ đủ số file phải so");
     }
 
     #[test]

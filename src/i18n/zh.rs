@@ -303,7 +303,7 @@ pub static STRINGS: Strings = Strings {
     clean_kind_dupes: "重复图片",
     clean_desc_sidecar: "查找对应 RAW 图片已不存在的 Sidecar 文件（.xmp、.cos、.pp3、.dop 等）。",
     clean_desc_nonraw: "查找同一文件夹中已有同名 RAW / 视频原件的导出图片（.jpg、.png、.tif 等）。",
-    clean_desc_dupes: "查找文件大小相同的图片（不比较内容），保留一份。删除前请仔细核对。",
+    clean_desc_dupes: "查找重复图片（内容相同）；保留一份，其余列出。",
     clean_scan: "扫描",
     clean_move: "移入 TO_DELETE",
     clean_delete: "永久删除",

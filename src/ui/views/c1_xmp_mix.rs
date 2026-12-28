@@ -41,6 +41,7 @@ impl C1XmpMixView {
         let table = cx.new(|cx| {
             ParamTable::new(state.clone(), cx)
                 .columns(2)
+                .preselected()
                 .with_rotation()
         });
 

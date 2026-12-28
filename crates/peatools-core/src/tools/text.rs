@@ -11,21 +11,28 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("mẫu regex cố định phải hợp lệ")
 }
 
-/// `dup_pattern`: hậu tố của file trùng ("_1", "-2", "(3)", " copy").
-static DUP_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)([_\-]\d+|\(\d+\)|\scopy)$"));
+/// Hậu tố của bản sao: " (1)", " - Copy (2)", " copy 3", "_copy". Số sau `_` / `-` KHÔNG tính, để số máy ảnh
+/// như `DSC_0001` giữ nguyên.
+static DUP_SUFFIX: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)(?:\s*\(\d+\)|[\s_]*-\s*copy(?:\s*\(\d+\))?|[\s_]+copy(?:\s*\d+)?)$"));
 /// `[ms]\d+$`: hậu tố M01/S01 của sidecar máy quay (C1642M01.XML).
 static CAM_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"[ms]\d+$"));
 /// `re.split(r'[,\s]+', ...)`.
 static EXT_SEPARATOR: LazyLock<Regex> = LazyLock::new(|| re(r"[,\s]+"));
 
-/// `dup_pattern.search(stem)`: tên (không đuôi) có đuôi kiểu bản sao không?
+/// Tên (không đuôi) có hậu tố bản sao (hoặc dấu cách thừa ở cuối) không?
 pub fn has_dup_suffix(stem: &str) -> bool {
-    DUP_SUFFIX.is_match(stem)
+    strip_dup_suffix(stem) != stem
 }
 
-/// `dup_pattern.sub('', stem)`.
+/// Bỏ mọi hậu tố bản sao ở cuối (kể cả lặp: "IMG (1) - Copy" → "IMG") cùng dấu cách thừa. Bỏ hết thì giữ
+/// nguyên tên.
 pub fn strip_dup_suffix(stem: &str) -> String {
-    DUP_SUFFIX.replace(stem, "").into_owned()
+    let mut current = stem.trim_end();
+    while let Some(found) = DUP_SUFFIX.find(current) {
+        current = current[..found.start()].trim_end();
+    }
+    if current.is_empty() { stem.to_owned() } else { current.to_owned() }
 }
 
 /// `re.sub(r'[ms]\d+$', '', stem)`.
@@ -53,35 +60,29 @@ mod tests {
 
     #[test]
     fn duplicate_suffixes() {
-        for stem in ["IMG_001_1", "IMG_001-2", "IMG_001 (3)", "IMG_001(3)", "IMG_001 copy", "IMG_001 COPY", "a_12"] {
+        for (stem, clean) in [
+            ("IMG (1)", "IMG"),
+            ("IMG(3)", "IMG"),
+            ("IMG - Copy", "IMG"),
+            ("IMG - Copy (2)", "IMG"),
+            ("IMG copy", "IMG"),
+            ("IMG copy 2", "IMG"),
+            ("IMG_copy", "IMG"),
+            ("IMG_001 (1) - Copy", "IMG_001"),
+        ] {
             assert!(has_dup_suffix(stem), "{stem}");
+            assert_eq!(strip_dup_suffix(stem), clean, "{stem}");
         }
-        for stem in ["IMG", "IMG_001_x", "IMG_001 (a)", "copy", "IMG_001 copy2", "IMG_1_2x", "IMG_001x"] {
+        // Số máy ảnh, tên có chữ "copy" ở giữa hay tên chỉ có "(1)" thì giữ nguyên.
+        for stem in ["DSC_0001", "IMG-2", "A_1", "copy", "photocopy", "(1)", "IMG (a)"] {
             assert!(!has_dup_suffix(stem), "{stem}");
+            assert_eq!(strip_dup_suffix(stem), stem);
         }
-        assert_eq!(strip_dup_suffix("IMG_001_1"), "IMG_001");
-        assert_eq!(strip_dup_suffix("IMG_001 copy"), "IMG_001", "\\scopy gồm cả dấu cách đứng trước");
-        assert_eq!(strip_dup_suffix("IMG_001(3)"), "IMG_001");
-        // chỉ bỏ MỘT hậu tố, như `re.sub` với mẫu neo cuối chuỗi
-        assert_eq!(strip_dup_suffix("a_1_2"), "a_1");
-        assert_eq!(strip_dup_suffix("IMG"), "IMG");
-        // "foo  copy" (2 dấu cách) chỉ mất một dấu cách + "copy"
-        assert_eq!(strip_dup_suffix("foo  copy"), "foo ");
     }
 
     /// Hai hệ quả của mẫu `([_\-]\d+|\(\d+\)|\scopy)$` trong bản Python, được giữ nguyên (đã báo người dùng):
     /// - "(3)" không kèm dấu cách đứng trước nên "IMG_001 (3)" bỏ hậu tố thành "IMG_001 " (còn thừa một dấu cách);
     /// - số đứng sau dấu gạch dưới/gạch ngang cũng là hậu tố, nên tên máy ảnh "IMG_001", "DSC_0001" bị coi là có hậu tố.
-    #[test]
-    fn duplicate_pattern_quirks_of_the_original_are_kept() {
-        assert_eq!(strip_dup_suffix("IMG_001 (3)"), "IMG_001 ");
-        for stem in ["IMG_001", "DSC_0001", "A-1"] {
-            assert!(has_dup_suffix(stem), "{stem}");
-        }
-        assert_eq!(strip_dup_suffix("IMG_001"), "IMG");
-        assert_eq!(strip_dup_suffix("DSC_0001"), "DSC");
-    }
-
     #[test]
     fn camera_suffix() {
         assert_eq!(strip_camera_suffix("c1642m01"), "c1642");

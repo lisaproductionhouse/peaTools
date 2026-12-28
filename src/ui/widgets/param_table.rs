@@ -57,6 +57,14 @@ impl ParamTable {
     }
 
     /// Các thông số đang bật (trừ thông số bị khoá) kèm giá trị bù trừ.
+    /// Tick sẵn mọi thông số (màn Mix, như bản cũ).
+    pub fn preselected(mut self) -> Self {
+        for param in Param::ALL {
+            self.adjustments.set_enabled(param, true);
+        }
+        self
+    }
+
     /// Thêm ô "Rotation" (lấy góc xoay từ Capture One), mặc định không tick.
     pub fn with_rotation(mut self) -> Self {
         self.rotation = Some(false);
