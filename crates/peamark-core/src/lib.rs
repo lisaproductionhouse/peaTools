@@ -4,7 +4,6 @@
 //! đối chiếu với `PeaMark_v74_client_api_contract.md`.
 
 pub mod api;
-pub mod banner;
 pub mod codec;
 pub mod config;
 pub mod consts;

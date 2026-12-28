@@ -11,7 +11,7 @@ use std::thread;
 use std::time::SystemTime;
 
 use chrono::Local;
-use peamark_core::config;
+use peamark_core::config::{self, Theme};
 use peamark_core::models::Notification;
 use peamark_core::service::{PayError, Service};
 use peamark_core::session::{ConfigOutcome, Deduction, LoginOutcome, RunBlocked, Session};
@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use super::{Backend, LoginError, Snapshot};
 use crate::domain::{
-    Account, Cost, JobError, Lang, LocalizedText, Notice, NoticeLevel, Pricing, Reason, Screen,
-    Wallet, XuExpiry,
+    Account, Appearance, Cost, JobError, Lang, LocalizedText, Notice, NoticeLevel, Price, Pricing,
+    Reason, Screen, Wallet, XuExpiry,
 };
 
 /// Số Gold / Xu vừa trừ của một lần chạy (gửi kèm log sử dụng).
@@ -259,7 +259,10 @@ impl Backend for Server {
         let price = |key: &str| {
             let cost = session.costs().cost(key);
             if cost > 0.0 {
-                Cost::PerUse(cost.ceil() as u32)
+                Cost::PerUse(Price {
+                    hundredths: (cost * 100.0).round() as u32,
+                    gold_only: session.costs().mode(key) == "gold",
+                })
             } else {
                 Cost::Free
             }
@@ -287,12 +290,38 @@ impl Backend for Server {
         self.revision.load(Ordering::Relaxed)
     }
 
+    fn saved_email(&self) -> String {
+        self.session().saved_user().to_owned()
+    }
+
     fn lang(&self) -> Lang {
         match self.session().lang() {
             peamark_core::i18n::Lang::Vi => Lang::Vi,
             peamark_core::i18n::Lang::En => Lang::En,
             peamark_core::i18n::Lang::Cn => Lang::Zh,
         }
+    }
+
+    fn appearance(&self) -> Appearance {
+        match self.session().theme() {
+            Theme::Dark => Appearance::Dark,
+            Theme::Light => Appearance::Light,
+        }
+    }
+
+    fn set_appearance(&self, appearance: Appearance) {
+        self.session().set_theme(match appearance {
+            Appearance::Dark => Theme::Dark,
+            Appearance::Light => Theme::Light,
+        });
+    }
+
+    fn minimize_to_tray(&self) -> bool {
+        self.session().min_to_tray()
+    }
+
+    fn set_minimize_to_tray(&self, on: bool) {
+        self.session().set_min_to_tray(on);
     }
 
     fn set_lang(&self, lang: Lang) {

@@ -13,12 +13,12 @@ mod studio;
 
 use std::sync::Arc;
 
-use crate::domain::{Account, Lang, Notice, Pricing};
+use crate::domain::{Account, Appearance, Lang, Notice, Pricing};
 
 pub use billed::Billed;
 pub use export::write_text;
 pub use processor::Processor;
-pub use progress::ProgressHandle;
+pub use progress::{FileQuestion, ProgressHandle};
 pub use server::Server;
 
 /// Ảnh chụp trạng thái từ server: tài khoản + số dư, bảng giá, thông báo.
@@ -53,8 +53,15 @@ pub trait Backend: Send + Sync + 'static {
     fn snapshot(&self) -> Snapshot;
     /// Tăng mỗi khi trạng thái đổi (kể cả sau khi trừ phí).
     fn revision(&self) -> u64;
+    /// Email của lần "ghi nhớ đăng nhập" trước.
+    fn saved_email(&self) -> String;
     fn lang(&self) -> Lang;
     fn set_lang(&self, lang: Lang);
+    /// Cài đặt đã lưu: giao diện sáng/tối và "thu xuống khay khi đóng".
+    fn appearance(&self) -> Appearance;
+    fn set_appearance(&self, appearance: Appearance);
+    fn minimize_to_tray(&self) -> bool;
+    fn set_minimize_to_tray(&self, on: bool);
 }
 
 #[derive(Clone)]

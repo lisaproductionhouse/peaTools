@@ -1,5 +1,6 @@
-//! Preset (LR → C1, C1 → C1, LR → LR) và C1 → XMP Mix: chuyển đổi kèm trừ phí đúng luồng của bản cũ.
-//! Một khi đã trừ phí thì làm nốt (không huỷ giữa chừng) để người dùng nhận đủ thứ đã trả tiền.
+//! Preset (LR → C1, C1 → C1, LR → LR) và C1 → XMP Mix: chuyển đổi kèm trừ phí.
+//! Một khi đã trừ phí thì làm nốt (không huỷ giữa chừng) để người dùng nhận đủ thứ đã trả tiền. Preset trừ phí theo
+//! từng file nên chỉ huỷ được giữa hai file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,22 +11,29 @@ use chrono::Local;
 use peamark_core::tools::c1sync::{self, Plan};
 use peamark_core::tools::convert::{
     self, BatchItem, C1Checks, C1Mode, C1Offsets, ConvertFailure, ItemOutcome, Output, Writer,
+    is_plain_file_name,
 };
+use peamark_core::tools::nle::capcut::{self, ClipReport, Settings};
+use peamark_core::tools::nle::relink::Relink;
+use peamark_core::tools::nle::{self, NleApp, NleFailure, NleMode, save, timecode};
 use peamark_core::tools::{pytext, wbquery};
 use serde_json::json;
 
-use super::ProgressHandle;
-use super::server::Server;
+use super::server::{Amounts, Server};
+use super::{Backend, ProgressHandle};
 use crate::domain::{
-    JobError, JobKind, JobPayload, JobReport, LogEntry, LogStatus, MixRequest, Param, PresetMode,
-    PresetRequest, Reason,
+    JobError, JobKind, JobPayload, JobReport, Lang, LogEntry, LogStatus, MixRequest, NleFormat,
+    NleRequest, Param, PresetMode, PresetRequest, PresetSource, Reason,
 };
+use crate::i18n;
 
 /// Số liệu của một lần chạy.
 #[derive(Default)]
 struct Done {
     ok: usize,
     failed: usize,
+    /// Không xử lý nhưng không phải lỗi (không đổi gì / chưa tới lượt).
+    skipped: usize,
     output_dir: Option<PathBuf>,
     backup_dir: Option<PathBuf>,
     /// Thông báo của lỗi đầu tiên (dùng khi không file nào thành công).
@@ -49,6 +57,16 @@ impl Done {
         });
     }
 
+    fn skip(&mut self, folder: &Path, name: &str, status: LogStatus, detail: String) {
+        self.skipped += 1;
+        self.log.push(LogEntry {
+            status,
+            name: name.to_owned(),
+            detail,
+            size: fs::metadata(folder.join(name)).map_or(0, |meta| meta.len()),
+        });
+    }
+
     fn succeed(&mut self, name: &str, output: &Path, backed_up: bool) {
         self.ok += 1;
         let file = output
@@ -68,14 +86,16 @@ impl Done {
 
     fn report(self, kind: JobKind, started: Instant) -> Result<JobReport, JobError> {
         if self.ok == 0 {
-            return Err(self
-                .first_error
-                .map_or(JobError::Known(Reason::NothingToScan), JobError::Failed));
+            return Err(match self.first_error {
+                Some(error) => JobError::Failed(error),
+                None if self.skipped > 0 => JobError::Known(Reason::NothingToChange),
+                None => JobError::Known(Reason::NothingToScan),
+            });
         }
         Ok(JobReport {
             kind,
             processed: self.ok as u32,
-            skipped: self.failed as u32,
+            skipped: (self.failed + self.skipped) as u32,
             output_dir: self.output_dir,
             backup_dir: self.backup_dir,
             elapsed: started.elapsed(),
@@ -92,32 +112,167 @@ pub(super) fn preset(
 ) -> Result<JobReport, JobError> {
     let started = Instant::now();
     server.guard()?;
-    let folder = &request.source_dir;
+    let (folder, names) = preset_files(request.mode, &request.source)?;
+    let adjust = |mode| adjust_in_place(server, mode, &folder, &names, &request.offsets, progress);
     let done = match request.mode {
-        PresetMode::LrToC1 => lr_to_c1(server, folder, progress)?,
-        mode => {
-            let mode = if mode == PresetMode::C1ToC1 {
-                C1Mode::C1ToC1
-            } else {
-                C1Mode::LrToLr
-            };
-            let names = convert::source_files(folder, mode).map_err(io_error)?;
-            let backup_dir = folder.join(backup_name());
-            let batch = Batch {
-                mode,
-                folder,
-                names,
-                params: &request.offsets,
-                template: None,
-                rotation: false,
-                // Sửa tại chỗ: "thư mục xuất" cần tạo chính là thư mục sao lưu.
-                out_dir: backup_dir.clone(),
-                backup_dir,
-            };
-            run_batch(server, batch, progress)?
-        }
+        PresetMode::LrToC1 => lr_to_c1(server, &folder, &names, progress)?,
+        PresetMode::C1ToC1 => adjust(C1Mode::C1ToC1)?,
+        PresetMode::LrToLr => adjust(C1Mode::LrToLr)?,
     };
     done.report(kind, started)
+}
+
+/// Thư mục làm việc và tên các preset của một lần chạy: đúng file đã chọn (đơn lẻ) hoặc mọi file
+/// đúng loại trong thư mục (hàng loạt).
+fn preset_files(
+    mode: PresetMode,
+    source: &PresetSource,
+) -> Result<(PathBuf, Vec<String>), JobError> {
+    match source {
+        PresetSource::File(file) => {
+            let name = file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| mode.accepts(name));
+            match (file.parent(), name) {
+                (Some(folder), Some(name)) => Ok((folder.to_path_buf(), vec![name])),
+                _ => Err(JobError::Known(Reason::NothingToScan)),
+            }
+        }
+        PresetSource::Folder(folder) => {
+            let names = match mode {
+                PresetMode::LrToC1 => convert::lr_source_files(folder),
+                PresetMode::C1ToC1 => convert::source_files(folder, C1Mode::C1ToC1),
+                PresetMode::LrToLr => convert::source_files(folder, C1Mode::LrToLr),
+            };
+            Ok((folder.clone(), names.map_err(io_error)?))
+        }
+    }
+}
+
+/// C1 → C1 (`.costyle`) và LR → LR (`.xmp`): cộng bù trừ tại chỗ (bản gốc được sao lưu), trừ phí
+/// `c1_xmp` cho TỪNG preset. Tính trên máy trước rồi mới trừ phí nên file lỗi hay không đổi gì thì
+/// không mất phí.
+fn adjust_in_place(
+    server: &Server,
+    mode: C1Mode,
+    folder: &Path,
+    names: &[String],
+    params: &[(Param, f64)],
+    progress: &ProgressHandle,
+) -> Result<Done, JobError> {
+    let mut done = Done {
+        output_dir: Some(folder.to_path_buf()),
+        ..Done::default()
+    };
+    let items = convert::read_sources(mode, folder, names, |name, e| {
+        done.fail(name, e.to_string());
+    });
+    let (checks, offsets) = adjustments(params);
+    let plan = Plan {
+        mode,
+        checks,
+        offsets,
+        template: None,
+    };
+    // (tên file, nội dung mới) của các preset thực sự thay đổi.
+    let mut changes = Vec::new();
+    for item in &items {
+        let name = item.filename.as_str();
+        match c1sync::convert(&plan, &item.cos_data, None) {
+            Ok(content) if content == item.cos_data => {
+                done.skip(folder, name, LogStatus::Unchanged, String::new());
+            }
+            Ok(content) if is_plain_file_name(name) => changes.push((name, content)),
+            Ok(_) => done.fail(name, "Tên file không hợp lệ".into()),
+            Err(error) => done.fail(name, error.to_string()),
+        }
+    }
+    if changes.is_empty() {
+        return Ok(done);
+    }
+    if progress.is_cancelled() {
+        return Err(JobError::Cancelled);
+    }
+
+    // Tạo thư mục sao lưu trước khi trừ phí: không tạo được thì chưa mất gì.
+    let backup_dir = folder.join(backup_name());
+    convert::make_dirs(&backup_dir).map_err(io_error)?;
+    let mut writer = Writer::new(Output {
+        mode,
+        src_folder: folder,
+        out_dir: &backup_dir,
+        backup_dir: &backup_dir,
+    });
+    let total = changes.len() as u32;
+    let mut paid = 0;
+    let mut amounts = Amounts::default();
+    // Lý do dừng giữa chừng (huỷ / không trừ được phí), ghi cho các file còn lại.
+    let mut stopped = None;
+    // Đã trả phí mà không ghi được vào thư mục nguồn.
+    let mut rescued: Option<(u32, PathBuf)> = None;
+
+    for (name, content) in &changes {
+        progress.report(paid as u32, total, *name);
+        let charge = if progress.is_cancelled() {
+            Err(JobError::Cancelled)
+        } else {
+            server.charge("c1_xmp")
+        };
+        match charge {
+            Ok(spent) => {
+                amounts.gold += spent.gold;
+                amounts.coin += spent.coin;
+                paid += 1;
+            }
+            // Chưa trả đồng nào: bỏ cả lần chạy, không để lại thư mục sao lưu rỗng.
+            Err(error) if paid == 0 => {
+                let _ = fs::remove_dir(&backup_dir);
+                return Err(error);
+            }
+            Err(error) => {
+                stopped = Some(stop_reason(&error, server.lang()));
+                break;
+            }
+        }
+        match writer.write(name, content) {
+            ItemOutcome::Updated { .. } => {
+                done.succeed(name, &folder.join(name), true);
+                done.backup_dir = Some(backup_dir.clone());
+            }
+            _ => {
+                let spare = rescue(name, content)?;
+                rescued.get_or_insert((0, spare)).0 += 1;
+            }
+        }
+    }
+    if let Some(reason) = stopped {
+        for (name, _) in &changes[paid..] {
+            done.skip(folder, name, LogStatus::NotRun, reason.clone());
+        }
+    }
+    progress.report(paid as u32, total, "");
+    server.log_usage(
+        "C1 to XMP",
+        json!({"mode": mode.code(), "file_count": items.len(), "success_count": done.ok}),
+        amounts,
+    );
+    if let Some((count, dir)) = rescued {
+        return Err(JobError::Unsaved { count, dir });
+    }
+    Ok(done)
+}
+
+/// Ghi chú cho các file chưa xử lý khi một lô dừng giữa chừng.
+fn stop_reason(error: &JobError, lang: Lang) -> String {
+    let t = i18n::strings(lang);
+    match error {
+        JobError::Cancelled => String::new(),
+        JobError::Known(Reason::PayFailed) => t.err_pay_failed.to_owned(),
+        JobError::Known(Reason::NotSignedIn) => t.err_not_signed_in.to_owned(),
+        JobError::Known(Reason::UpdateRequired) => t.err_update_required.to_owned(),
+        error => error.to_string(),
+    }
 }
 
 pub(super) fn mix(
@@ -144,12 +299,153 @@ pub(super) fn mix(
     run_batch(server, batch, progress)?.report(kind, started)
 }
 
+/// CapCut ↔ FCP7/Premiere: chuẩn bị dữ liệu trên máy, máy chủ chuyển đổi và trừ phí, ghi kết
+/// quả vào thư mục người dùng đã chọn.
+pub(super) fn nle(
+    server: &Server,
+    request: &NleRequest,
+    kind: JobKind,
+    progress: &ProgressHandle,
+) -> Result<JobReport, JobError> {
+    let started = Instant::now();
+    server.guard()?;
+    let app = |format| match format {
+        NleFormat::CapCut => NleApp::CapCut,
+        NleFormat::Fcp7Premiere => NleApp::Fcp7,
+    };
+    let mode = NleMode::of(app(request.source), app(request.target))
+        .ok_or_else(|| JobError::Failed(format!("{:?} → {:?}", request.source, request.target)))?;
+    let mut done = Done {
+        output_dir: Some(request.out_dir.clone()),
+        ..Done::default()
+    };
+    progress.report(0, 3, "");
+
+    let (data, name) = match request.source {
+        NleFormat::CapCut => {
+            let mut memory = Relink::new();
+            let mut ask = |file: &str, _original: &str| {
+                progress
+                    .ask_file(file)
+                    .map(|path| path.to_string_lossy().into_owned())
+            };
+            let prepared = capcut::prepare(
+                &request.project_dir.to_string_lossy(),
+                request.relink_video,
+                &mut memory,
+                &mut ask,
+                Settings {
+                    fps: &request.fps_text,
+                    df_ndf: request.frame_format.label(),
+                },
+            )
+            .map_err(JobError::Failed)?;
+            done.log = clip_log(&prepared.clips);
+            (prepared.payload, prepared.project_name)
+        }
+        NleFormat::Fcp7Premiere => {
+            let xml = save::read_xml(&request.project_dir).map_err(JobError::Failed)?;
+            (xml, save::timeline_name(&request.project_dir))
+        }
+    };
+    if progress.is_cancelled() {
+        return Err(JobError::Cancelled);
+    }
+    progress.report(1, 3, "");
+
+    let response = server
+        .service()
+        .convert_nle(&server.token(), mode, &data)
+        .map_err(|e| JobError::Failed(e.to_string()))?;
+    let deduction = nle::check_response(&response).map_err(|failure| {
+        JobError::Failed(match failure {
+            NleFailure::Server(message) => message.unwrap_or_else(|| "Lỗi Server".into()),
+            NleFailure::BadResponse(text) => text,
+        })
+    })?;
+    let amounts = server.deducted(&deduction);
+    server.log_usage("NLE Convert", json!({"mode": mode.code()}), amounts);
+    let content = nle::result_file(&response)
+        .ok_or_else(|| JobError::Failed("Máy chủ không trả về kết quả".into()))?;
+    progress.report(2, 3, "");
+
+    let written = match request.target {
+        NleFormat::Fcp7Premiere => {
+            let out = request.out_dir.to_string_lossy();
+            let path = request.out_dir.join(save::suggest_xml_name(&out, &name));
+            save::write_xml(&path, &content).map(|()| path)
+        }
+        NleFormat::CapCut => save::parse_capcut_result(&content)
+            .and_then(|files| save::write_capcut_project(&request.out_dir, &name, &files)),
+    };
+    let path = match written {
+        Ok(path) => path,
+        Err(_) => {
+            // Đã trả phí: giữ lại kết quả máy chủ để không mất.
+            let file = match request.target {
+                NleFormat::Fcp7Premiere => "ket_qua.xml",
+                NleFormat::CapCut => "ket_qua_capcut.json",
+            };
+            let dir = rescue(file, &content)?;
+            return Err(JobError::Unsaved { count: 1, dir });
+        }
+    };
+    progress.report(3, 3, "");
+    let output = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    done.ok = done.log.len().max(1);
+    done.log.insert(
+        0,
+        LogEntry {
+            status: LogStatus::Converted,
+            name: output,
+            detail: path.display().to_string(),
+            size: fs::metadata(&path).map_or(0, |meta| if meta.is_file() { meta.len() } else { 0 }),
+        },
+    );
+    done.report(kind, started)
+}
+
+/// Mỗi file media một dòng: timecode, fps đọc được (hoặc mặc định) và đường dẫn.
+fn clip_log(clips: &[ClipReport]) -> Vec<LogEntry> {
+    let mut seen = std::collections::HashSet::new();
+    clips
+        .iter()
+        .filter(|clip| clip.meta.src_tc != timecode::SRC_SKIP && seen.insert(clip.path.as_str()))
+        .map(|clip| {
+            let fps = if clip.meta.fps == "0" {
+                "?"
+            } else {
+                clip.meta.fps.as_str()
+            };
+            let status = if !clip.exists {
+                LogStatus::Missing
+            } else if clip.meta.src_tc == timecode::SRC_DEFAULT {
+                LogStatus::DefaultTc
+            } else {
+                LogStatus::Converted
+            };
+            LogEntry {
+                status,
+                name: clip.name.clone(),
+                detail: format!("TC {} · {fps} fps · {}", clip.meta.tc, clip.path),
+                size: fs::metadata(&clip.path).map_or(0, |meta| meta.len()),
+            }
+        })
+        .collect()
+}
+
 /// LR → C1: mỗi file gửi lên `lr_xmp_to_c1.php` (máy chủ trừ phí từng file), ghi `.costyle` vào
 /// thư mục nguồn, bản bị ghi đè được sao lưu.
-fn lr_to_c1(server: &Server, folder: &Path, progress: &ProgressHandle) -> Result<Done, JobError> {
-    let names = convert::lr_source_files(folder).map_err(io_error)?;
+fn lr_to_c1(
+    server: &Server,
+    folder: &Path,
+    names: &[String],
+    progress: &ProgressHandle,
+) -> Result<Done, JobError> {
     let backup_dir = folder.join(backup_name());
-    let outputs = convert::costyle_output_names(&names);
+    let outputs = convert::costyle_output_names(names);
     let total = names.len() as u32;
     let token = server.token();
     let mut done = Done {
@@ -217,7 +513,7 @@ fn rescue(name: &str, content: &str) -> Result<PathBuf, JobError> {
     Ok(dir)
 }
 
-/// Một lô `.cos` / `.xmp` (C1 → C1, LR → LR, C1 → XMP Mix).
+/// Một lô `.cos` của C1 → XMP Mix.
 struct Batch<'a> {
     mode: C1Mode,
     folder: &'a Path,

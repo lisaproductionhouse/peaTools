@@ -13,22 +13,34 @@ use super::{
 
 // Ba yêu cầu cần máy chủ (NLE, Preset, C1 → XMP) chưa được bộ xử lý đọc tới.
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct NleRequest {
     pub source: NleFormat,
     pub target: NleFormat,
     pub project_dir: PathBuf,
+    #[allow(dead_code)]
     pub fps: f64,
     pub frame_format: FrameFormat,
     pub relink_video: bool,
+    /// FPS đúng như người dùng nhập ("23.976").
+    pub fps_text: String,
+    /// Nơi lưu kết quả (XML hoặc dự án CapCut).
+    pub out_dir: PathBuf,
 }
 
-#[allow(dead_code)]
+/// Nguồn preset của một lần chạy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PresetSource {
+    /// Đơn lẻ: đúng một file.
+    File(PathBuf),
+    /// Hàng loạt: mọi file đúng loại trong thư mục.
+    Folder(PathBuf),
+}
+
 #[derive(Clone, Debug)]
 pub struct PresetRequest {
     pub mode: PresetMode,
-    pub source_dir: PathBuf,
+    pub source: PresetSource,
     /// Thông số đang bật + giá trị bù trừ (rỗng ở chế độ LR → C1).
     pub offsets: Vec<(Param, f64)>,
 }
@@ -102,8 +114,7 @@ pub struct CapacityScanRequest {
 
 #[derive(Clone, Debug)]
 pub enum JobRequest {
-    // Được đọc khi nối NLE (lượt sau).
-    NleConvert(#[allow(dead_code)] NleRequest),
+    NleConvert(NleRequest),
     Preset(PresetRequest),
     C1XmpMix(MixRequest),
     ListFiles(ListRequest),
@@ -212,6 +223,8 @@ pub enum Reason {
     SameFolder,
     /// Thư mục nguồn không có file nào thuộc các đuôi đã chọn.
     NothingToScan,
+    /// Bù trừ không làm preset nào thay đổi (nên không trừ phí).
+    NothingToChange,
     NotSignedIn,
     UpdateRequired,
     /// Máy chủ không cho trừ phí mà không nói lý do.
@@ -251,7 +264,7 @@ mod tests {
         let preset = |mode| {
             JobRequest::Preset(PresetRequest {
                 mode,
-                source_dir: PathBuf::from("."),
+                source: PresetSource::Folder(PathBuf::from(".")),
                 offsets: Vec::new(),
             })
         };

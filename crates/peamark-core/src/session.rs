@@ -95,23 +95,6 @@ impl Costs {
     }
 }
 
-/// Số hiển thị trong nhãn giá: 5.0 -> "5", 1.5 -> "1.5".
-pub fn format_cost_number(c: f64) -> String {
-    if c.fract() == 0.0 && c.abs() < 1e15 { format!("{}", c as i64) } else { format!("{c}") }
-}
-
-/// Nhãn giá của bản Python (`_apply_language_to_ui`, bước 2), không kèm biểu tượng ⚡ (giao diện mới tự vẽ biểu tượng):
-/// VI "5 Gold/Xu", EN "Cost: 5 Gold/Coin", CN "费用: 5".
-pub fn cost_label(lang: Lang, cost: f64, mode: &str) -> String {
-    let n = format_cost_number(cost);
-    let mixed = mode == "mixed";
-    match lang {
-        Lang::Vi => format!("{n} {}", if mixed { "Gold/Xu" } else { "Gold" }),
-        Lang::En => format!("Cost: {n} {}", if mixed { "Gold/Coin" } else { "Gold" }),
-        Lang::Cn => format!("费用: {n}"),
-    }
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Tài khoản
 // ---------------------------------------------------------------------------------------------------------------
@@ -395,6 +378,11 @@ impl Session {
         self.logged_in_user.is_some() && !self.saved_token.is_empty()
     }
 
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        self.save();
+    }
+
     /// `toggle_and_save_theme`.
     pub fn toggle_theme(&mut self) -> Theme {
         self.theme = self.theme.toggled();
@@ -597,15 +585,6 @@ mod tests {
         assert_eq!(c.mode("unknown"), "mixed");
         assert!(c.is_paid("nle"));
         assert!(!c.is_paid("opt"));
-    }
-
-    #[test]
-    fn cost_labels_match_python_format() {
-        assert_eq!(cost_label(Lang::Vi, 5.0, "mixed"), "5 Gold/Xu");
-        assert_eq!(cost_label(Lang::Vi, 1.5, "gold"), "1.5 Gold");
-        assert_eq!(cost_label(Lang::En, 5.0, "mixed"), "Cost: 5 Gold/Coin");
-        assert_eq!(cost_label(Lang::En, 2.0, "gold"), "Cost: 2 Gold");
-        assert_eq!(cost_label(Lang::Cn, 5.0, "mixed"), "费用: 5");
     }
 
     // ---- phiên bản và cấu hình ----

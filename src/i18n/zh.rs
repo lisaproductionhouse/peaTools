@@ -14,7 +14,7 @@ pub static STRINGS: Strings = Strings {
 
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "在不同的视频剪辑软件之间转换工程数据。",
-    desc_preset: "转换预设，或批量对预设参数进行补偿调整。",
+    desc_preset: "转换预设，或对预设参数进行补偿调整（单个或批量）。",
     desc_c1_xmp_mix: "从每个 Capture One 的 .cos 文件提取参数，混合到一个 XMP 模板中，并为每张照片批量导出独立的 .xmp 文件。",
     desc_list: "按所选扩展名列出文件名，可导出 .txt 或复制到剪贴板。",
     desc_files: "实战场景下管理、筛选并复制 RAW 文件。",
@@ -64,11 +64,18 @@ pub static STRINGS: Strings = Strings {
     err_update_required: "请更新到最新版本后继续。",
     err_pay_failed: "扣费失败，请检查余额后重试。",
     err_unsaved: "已扣费，但有 {n} 个文件无法写入源文件夹。内容已保存在 {dir}",
+    tray_open: "打开 PeaTools",
+    tray_quit: "退出",
     mix_dest_prompt: "选择 XMP 文件的保存位置",
+    nle_out_capcut: "选择 CapCut 项目的保存位置",
+    nle_out_xml: "选择 XML 文件的保存位置",
+    nle_relink_prompt: "查找缺失的文件：{name}",
+    log_default_tc: "默认时间码",
 
     // — Chi phí —
     cost_free: "免费",
     cost_unit: "Gold/Xu",
+    cost_per_preset: "每个预设",
 
     // — Thành phần form dùng chung —
     btn_browse: "浏览…",
@@ -92,6 +99,7 @@ pub static STRINGS: Strings = Strings {
     err_list_not_text: "过滤列表必须是 .txt 文本文件或文件夹。",
     err_same_folder: "目标文件夹不能与源文件夹相同。",
     err_nothing_to_scan: "在源文件夹中没有找到所选扩展名的文件。",
+    err_nothing_to_change: "没有预设发生变化，因此未扣费。",
     done_nle: "工程转换完成。",
     done_preset_convert: "预设已转换为 Capture One。",
     done_preset_adjust: "已对文件应用参数补偿。",
@@ -123,8 +131,18 @@ pub static STRINGS: Strings = Strings {
     preset_card_mode: "模式",
     preset_card_source: "源文件夹",
     preset_source_lr_c1: "Lightroom 预设文件夹 (.xmp, .lrtemplate)",
-    preset_source_c1_c1: ".cos 文件所在文件夹 (自动备份原文件)",
+    preset_source_c1_c1: ".costyle 文件所在文件夹 (自动备份原文件)",
     preset_source_lr_lr: ".xmp 文件所在文件夹 (自动备份原文件)",
+    preset_scope_single: "单个",
+    preset_scope_batch: "批量",
+    preset_card_file: "源文件",
+    preset_file_lr_c1: "Lightroom 预设文件 (.xmp, .lrtemplate)",
+    preset_file_c1_c1: ".costyle 文件 (自动备份原文件)",
+    preset_file_lr_lr: ".xmp 文件 (自动备份原文件)",
+    hint_pick_file: "请先选择源文件。",
+    hint_wrong_lr_c1: "此模式仅支持 .xmp 或 .lrtemplate 文件。",
+    hint_wrong_c1_c1: "此模式仅支持 .costyle 文件。",
+    hint_wrong_lr_lr: "此模式仅支持 .xmp 文件。",
     preset_card_offsets: "参数补偿 (+/-)",
     preset_run: "开始处理",
     hint_pick_source: "请先选择源文件夹。",
@@ -153,7 +171,6 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "界面主题",
     settings_autostart: "随 Windows 启动",
     settings_tray: "关闭窗口时最小化到托盘",
-    settings_mock_note: "以上两项目前仅保存在应用内（模拟），尚未影响系统。",
 
     // — Thành phần form mở rộng —
     card_project_dir: "项目文件夹",
@@ -223,6 +240,8 @@ pub static STRINGS: Strings = Strings {
     log_failed: "失败",
     log_missing: "未找到",
     log_converted: "已转换",
+    log_unchanged: "未变化",
+    log_not_run: "未处理",
     mix_rotation: "旋转角度",
 
     // — Dọn dẹp —

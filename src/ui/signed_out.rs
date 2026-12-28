@@ -25,7 +25,12 @@ pub struct LoginView {
 
 impl LoginView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let email = cx.new(|cx| InputState::new(window, cx).placeholder("email@example.com"));
+        let saved_email = state.read(cx).saved_email();
+        let email = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("email@example.com")
+                .default_value(saved_email)
+        });
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         let submit_on_enter = |this: &mut Self, event: &InputEvent, cx: &mut Context<Self>| {
             if matches!(event, InputEvent::PressEnter { .. }) {

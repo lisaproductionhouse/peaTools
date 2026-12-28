@@ -7,7 +7,7 @@ use peamark_core::testutil::{MockServer, Recorded, Reply};
 use tempfile::tempdir;
 
 use super::*;
-use crate::domain::{JobRequest, JunkKind, ScanJunkRequest};
+use crate::domain::{JobRequest, JunkKind, Price, ScanJunkRequest};
 use crate::services::{Billed, Processor, ProgressHandle};
 
 const CONFIG: &str = r#"{"latest_version":"0.0.1","costs":{"clean":5,"nle":3},
@@ -69,7 +69,10 @@ fn login_fills_account_prices_notices_and_is_restored_next_time() {
             day: 31
         }
     );
-    assert_eq!(snapshot.pricing.cost_of(Screen::Cleanup), Cost::PerUse(5));
+    assert_eq!(
+        snapshot.pricing.cost_of(Screen::Cleanup),
+        Cost::PerUse(Price::mixed(5))
+    );
     assert_eq!(snapshot.pricing.cost_of(Screen::Storage), Cost::Free);
     assert_eq!(snapshot.notices.len(), 1);
     assert_eq!(snapshot.notices[0].link, "https://peamark.com");
@@ -140,4 +143,9 @@ fn a_newer_version_locks_the_app() {
         Some("https://peamark.com/new")
     );
     assert_eq!(server.guard(), Err(JobError::Known(Reason::UpdateRequired)));
+}
+
+#[test]
+fn update_check_uses_the_same_version_as_the_app() {
+    assert_eq!(peamark_core::consts::APP_VERSION, env!("CARGO_PKG_VERSION"));
 }

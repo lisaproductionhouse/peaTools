@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::*;
 
 use crate::domain::{JobError, JobProgress, JobReport, JobRequest};
-use crate::services::{Processor, ProgressHandle};
+use crate::services::{FileQuestion, Processor, ProgressHandle};
 
 /// Chu kỳ hỏi tiến độ từ luồng nền.
 const POLL_INTERVAL: Duration = Duration::from_millis(80);
@@ -46,6 +46,11 @@ impl JobController {
     }
 
     /// Bắt đầu tác vụ (bỏ qua nếu đang có tác vụ chạy).
+    /// File bị thiếu mà tác vụ đang chờ người dùng chỉ (mỗi câu hỏi chỉ lấy một lần).
+    pub fn take_question(&self) -> Option<FileQuestion> {
+        self.handle.as_ref()?.take_question()
+    }
+
     pub fn start(&mut self, request: JobRequest, cx: &mut Context<Self>) {
         if self.is_running() {
             return;

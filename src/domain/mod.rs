@@ -29,15 +29,15 @@ pub use ext::{ALL_RAW_EXTENSIONS, RAW_EXTENSIONS, merge_extensions, parse_extens
 pub use files::{ConflictPolicy, FilterSource, LogEntry, LogStatus, TransferMode};
 pub use jobs::{
     CapacityScanRequest, CleanRequest, JobError, JobKind, JobPayload, JobProgress, JobReport,
-    JobRequest, ListRequest, MixRequest, NleRequest, PresetRequest, Reason, ScanJunkRequest,
-    TransferRequest,
+    JobRequest, ListRequest, MixRequest, NleRequest, PresetRequest, PresetSource, Reason,
+    ScanJunkRequest, TransferRequest,
 };
 pub use list::{ExtensionFilter, ListFormat, ListMode};
 pub use nle::{COMMON_FPS, FrameFormat, NleFormat, parse_fps};
 pub use notice::{LocalizedText, Notice, NoticeLevel};
 pub use params::{Adjustments, Param};
 pub use prefs::{Appearance, Lang};
-pub use preset::PresetMode;
-pub use pricing::{Cost, Pricing};
+pub use preset::{PresetMode, PresetScope};
+pub use pricing::{Cost, Price, Pricing};
 pub use screen::Screen;
 pub use tree::{TreeEntry, file_names, render_tree};

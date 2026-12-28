@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui_kit::*;
 
 use crate::domain::{Appearance, Cost, Lang, Notice, Pricing, Screen, Session};
+use crate::platform;
 use crate::services::{Backend, LoginError};
 
 /// Sự kiện `AppState` phát ra để giao diện hiện toast.
@@ -40,10 +41,12 @@ impl EventEmitter<StateEvent> for AppState {}
 impl AppState {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
         let lang = backend.lang();
+        let appearance = backend.appearance();
+        let minimize_to_tray = backend.minimize_to_tray();
         Self {
             backend,
             lang,
-            appearance: Appearance::default(),
+            appearance,
             session: Session::SignedOut,
             login_error: None,
             update_url: None,
@@ -53,8 +56,8 @@ impl AppState {
             dismissed: HashSet::new(),
             read: HashSet::new(),
             syncing: false,
-            autostart: false,
-            minimize_to_tray: false,
+            autostart: platform::autostart_enabled(),
+            minimize_to_tray,
         }
     }
 
@@ -82,6 +85,10 @@ impl AppState {
             }
         })
         .detach();
+    }
+
+    pub fn saved_email(&self) -> String {
+        self.backend.saved_email()
     }
 
     pub fn login_error(&self) -> Option<&LoginError> {
@@ -162,13 +169,15 @@ impl AppState {
     pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         if self.appearance != appearance {
             self.appearance = appearance;
+            self.backend.set_appearance(appearance);
             cx.notify();
         }
     }
 
     // TODO(nối logic thật): ghi khoá Run trong registry Windows.
     pub fn set_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.autostart != enabled {
+        // Không ghi được Registry thì công tắc giữ nguyên.
+        if self.autostart != enabled && platform::set_autostart(enabled) {
             self.autostart = enabled;
             cx.notify();
         }
@@ -177,6 +186,7 @@ impl AppState {
     // TODO(nối logic thật): cần tray icon + chặn sự kiện đóng cửa sổ.
     pub fn set_minimize_to_tray(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.minimize_to_tray != enabled {
+            self.backend.set_minimize_to_tray(enabled);
             self.minimize_to_tray = enabled;
             cx.notify();
         }

@@ -12,11 +12,22 @@ use crate::i18n;
 pub struct CostBadge {
     cost: Cost,
     lang: Lang,
+    unit: Option<&'static str>,
 }
 
 impl CostBadge {
     pub fn new(cost: Cost, lang: Lang) -> Self {
-        Self { cost, lang }
+        Self {
+            cost,
+            lang,
+            unit: None,
+        }
+    }
+
+    /// Đơn vị tính phí đứng sau giá (vd. "mỗi preset"); không hiện khi miễn phí.
+    pub fn unit(mut self, unit: Option<&'static str>) -> Self {
+        self.unit = unit;
+        self
     }
 }
 
@@ -25,11 +36,14 @@ impl RenderOnce for CostBadge {
         let t = i18n::strings(self.lang);
         let (accent, icon, label) = match self.cost {
             Cost::Free => (cx.theme().success, Lucide::Gift, t.cost_free.to_string()),
-            Cost::PerUse(amount) => (
-                cx.theme().warning,
-                Lucide::Zap,
-                format!("{amount} {}", t.cost_unit),
-            ),
+            Cost::PerUse(price) => {
+                let currency = if price.gold_only { "Gold" } else { t.cost_unit };
+                let mut label = format!("{} {currency}", price.amount_text());
+                if let Some(unit) = self.unit {
+                    label = format!("{label} {unit}");
+                }
+                (cx.theme().warning, Lucide::Zap, label)
+            }
         };
 
         h_flex()

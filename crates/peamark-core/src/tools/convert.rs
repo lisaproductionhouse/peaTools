@@ -29,12 +29,12 @@ use crate::{pycompat, session::Deduction};
 // Chế độ và tuỳ chọn của hai tab
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Ba kiểu xử lý lô `.cos`/`.xmp` (`c1x_mode_var` của bản Python). Người dùng không chọn kiểu này trực tiếp nữa: tab
+/// Ba kiểu xử lý lô `.cos`/`.costyle`/`.xmp` (`c1x_mode_var` của bản Python). Người dùng không chọn kiểu này trực tiếp nữa: tab
 /// C1 → XMP Mix luôn chạy `C1ToLr`, còn hai kiểu sửa tại chỗ là chế độ C1 → C1 và LR → LR của tab Preset (xem
 /// [`PresetMode::batch_mode`]).
 ///
 /// - `C1ToLr`: cần một file XMP mẫu, xuất file `.xmp` mới ra thư mục do người dùng chọn.
-/// - `C1ToC1`: chỉnh thẳng trong các file `.cos`; bản gốc được sao lưu rồi file mới ghi đè đúng chỗ cũ.
+/// - `C1ToC1`: chỉnh thẳng trong các style `.costyle`; bản gốc được sao lưu rồi file mới ghi đè đúng chỗ cũ.
 /// - `LrToLr`: như `C1ToC1` nhưng trên các file `.xmp`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum C1Mode {
@@ -58,7 +58,11 @@ impl C1Mode {
 
     /// Đuôi file nguồn trong thư mục (`ext` của `start_c1_to_xmp_conversion`).
     pub fn source_ext(self) -> &'static str {
-        if self == C1Mode::LrToLr { ".xmp" } else { ".cos" }
+        match self {
+            C1Mode::C1ToLr => ".cos",
+            C1Mode::C1ToC1 => ".costyle",
+            C1Mode::LrToLr => ".xmp",
+        }
     }
 
     /// Chỉ `C1ToLr` cần file XMP mẫu và hỏi thư mục xuất.
@@ -71,7 +75,8 @@ impl C1Mode {
         !self.needs_template()
     }
 
-    /// `C1ToC1`: WhiteBalance của `.cos` lưu dạng vector RGB nên ô WB bị khoá (và bỏ tick).
+    /// `C1ToC1`: chưa chỉnh White Balance của `.costyle` (`WhiteBalanceTemperature` / `WhiteBalanceTint`) nên ô WB bị
+    /// khoá (và bỏ tick).
     pub fn wb_locked(self) -> bool {
         self == C1Mode::C1ToC1
     }
@@ -92,7 +97,7 @@ impl C1Mode {
 ///
 /// - `LrToC1`: chuyển các file preset Lightroom (`.xmp`, `.lrtemplate`) trong thư mục thành style Capture One
 ///   (`.costyle`) nhờ server; mỗi file nguồn ra một file `.costyle` ngay trong thư mục đó.
-/// - `C1ToC1`: cộng bù trừ thẳng vào các file `.cos` trong thư mục (ghi đè tại chỗ, bản gốc được sao lưu).
+/// - `C1ToC1`: cộng bù trừ thẳng vào các style `.costyle` trong thư mục (ghi đè tại chỗ, bản gốc được sao lưu).
 /// - `LrToLr`: như `C1ToC1` nhưng trên các file `.xmp`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PresetMode {
@@ -105,15 +110,6 @@ pub enum PresetMode {
 impl PresetMode {
     pub const ALL: [PresetMode; 3] = [PresetMode::LrToC1, PresetMode::C1ToC1, PresetMode::LrToLr];
 
-    /// Khoá i18n của nút chọn chế độ.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            PresetMode::LrToC1 => "mode_preset_lrc1",
-            PresetMode::C1ToC1 => "mode_preset_c1c1",
-            PresetMode::LrToLr => "mode_preset_lrlr",
-        }
-    }
-
     /// Khoá i18n của dòng mô tả dưới thanh chọn chế độ.
     pub fn hint_key(self) -> &'static str {
         match self {
@@ -124,8 +120,8 @@ impl PresetMode {
     }
 
     /// Khoá giá trong bảng giá của server. Mỗi chế độ giữ đúng khoá giá của công cụ cũ mà nó thuộc về: LR → C1 là
-    /// `lr_c1` (server trừ phí từng file); hai chế độ sửa tại chỗ từng nằm ở tab C1 → XMP nên vẫn là `c1_xmp` (trừ một lần
-    /// cho cả lô).
+    /// `lr_c1` (server trừ phí từng file); hai chế độ sửa tại chỗ từng nằm ở tab C1 → XMP nên vẫn là `c1_xmp` (cũng trừ
+    /// theo từng file, qua `deduct_balance.php`).
     pub fn cost_key(self) -> &'static str {
         match self {
             PresetMode::LrToC1 => "lr_c1",
@@ -133,7 +129,7 @@ impl PresetMode {
         }
     }
 
-    /// Kiểu xử lý lô `.cos`/`.xmp` tương ứng; `None` với LR → C1 (đi qua `lr_xmp_to_c1.php`, không có thông số).
+    /// Kiểu xử lý lô `.costyle`/`.xmp` tương ứng; `None` với LR → C1 (đi qua `lr_xmp_to_c1.php`, không có thông số).
     pub fn batch_mode(self) -> Option<C1Mode> {
         match self {
             PresetMode::LrToC1 => None,
@@ -147,7 +143,7 @@ impl PresetMode {
         self.batch_mode().is_some()
     }
 
-    /// Ô White Balance bị khoá (và bỏ tick) ở C1 → C1: WhiteBalance của `.cos` lưu dạng vector RGB.
+    /// Ô White Balance bị khoá (và bỏ tick) ở C1 → C1 (xem [`C1Mode::wb_locked`]).
     pub fn wb_locked(self) -> bool {
         self.batch_mode().is_some_and(C1Mode::wb_locked)
     }
@@ -215,19 +211,7 @@ pub enum OffsetField {
     Saturation,
 }
 
-impl OffsetField {
-    /// Khoá i18n của nhãn ô (cùng nhãn với ô tick tương ứng).
-    pub fn label_key(self) -> &'static str {
-        match self {
-            OffsetField::Exposure => "chk_c1x_exposure",
-            OffsetField::Brightness => "chk_c1x_brightness",
-            OffsetField::Temp => "chk_c1x_wb",
-            OffsetField::Tint => "lbl_c1x_tint",
-            OffsetField::Shadows => "chk_c1x_shadows",
-            OffsetField::Saturation => "chk_c1x_saturation",
-        }
-    }
-}
+impl OffsetField {}
 
 /// Ô bù trừ có chữ không đổi được sang số.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -861,7 +845,7 @@ mod tests {
     #[test]
     fn mode_properties_follow_the_python_tab() {
         assert_eq!(C1Mode::ALL.map(C1Mode::code), ["c1_to_lr", "c1_to_c1", "lr_to_lr"]);
-        assert_eq!(C1Mode::ALL.map(C1Mode::source_ext), [".cos", ".cos", ".xmp"]);
+        assert_eq!(C1Mode::ALL.map(C1Mode::source_ext), [".cos", ".costyle", ".xmp"]);
         assert_eq!(C1Mode::ALL.map(C1Mode::needs_template), [true, false, false]);
         assert_eq!(C1Mode::ALL.map(C1Mode::in_place), [false, true, true]);
         assert_eq!(C1Mode::default(), C1Mode::C1ToLr);
@@ -945,12 +929,12 @@ mod tests {
     #[test]
     fn source_files_are_filtered_by_extension_and_sorted_like_python() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["b.cos", "A.COS", "a.cos", "c.xmp", "d.txt", "e.cos.bak", "F.Xmp"] {
+        for name in ["b.cos", "A.COS", "a.cos", "c.xmp", "d.txt", "e.cos.bak", "F.Xmp", "g.CoStyle", "h.costyle.bak"] {
             fs::write(dir.path().join(name), b"x").unwrap();
         }
         fs::create_dir(dir.path().join("dir.cos")).unwrap();
         assert_eq!(source_files(dir.path(), C1Mode::C1ToLr).unwrap(), ["A.COS", "a.cos", "b.cos", "dir.cos"]);
-        assert_eq!(source_files(dir.path(), C1Mode::C1ToC1).unwrap(), ["A.COS", "a.cos", "b.cos", "dir.cos"]);
+        assert_eq!(source_files(dir.path(), C1Mode::C1ToC1).unwrap(), ["g.CoStyle"], "C1 → C1 chỉ nhận style");
         assert_eq!(source_files(dir.path(), C1Mode::LrToLr).unwrap(), ["F.Xmp", "c.xmp"]);
         assert!(source_files(&dir.path().join("missing"), C1Mode::C1ToLr).is_err());
     }
@@ -1404,18 +1388,6 @@ mod tests {
         // Hai chế độ có thông số đều là chế độ sửa tại chỗ: không cần file mẫu, ô Rotation bị khoá.
         for mode in PresetMode::ALL.into_iter().filter_map(PresetMode::batch_mode) {
             assert!(mode.in_place() && !mode.needs_template() && mode.rotation_locked(), "{mode:?}");
-        }
-    }
-
-    #[test]
-    fn every_preset_mode_has_its_texts() {
-        use crate::i18n::{Lang, tr};
-        for mode in PresetMode::ALL {
-            for key in [mode.label_key(), mode.hint_key()] {
-                for lang in Lang::ALL {
-                    assert_ne!(tr(lang, key), key, "thiếu khoá {key} ({lang:?})");
-                }
-            }
         }
     }
 

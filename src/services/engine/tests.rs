@@ -261,6 +261,8 @@ fn server_tools_say_so_instead_of_pretending() {
         fps: 30.0,
         frame_format: crate::domain::FrameFormat::Ndf,
         relink_video: true,
+        fps_text: "30".into(),
+        out_dir: PathBuf::from("out"),
     });
     assert_eq!(
         run(&Engine::new(), request).unwrap_err(),

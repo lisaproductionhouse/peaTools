@@ -14,7 +14,7 @@ pub static STRINGS: Strings = Strings {
 
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "Convert project data between video editing software.",
-    desc_preset: "Convert presets or batch-adjust their parameters with offsets.",
+    desc_preset: "Convert presets or adjust their parameters with offsets, one file or a whole folder.",
     desc_c1_xmp_mix: "Extract values from each Capture One .cos file, mix them into a template XMP and export one .xmp per photo.",
     desc_list: "List file names by the chosen extensions, then export a .txt or copy to the clipboard.",
     desc_files: "Manage, filter and copy RAW files in real-world workflows.",
@@ -64,11 +64,18 @@ pub static STRINGS: Strings = Strings {
     err_update_required: "Update to the latest version to continue.",
     err_pay_failed: "The fee could not be charged. Check your balance and try again.",
     err_unsaved: "{n} paid files could not be written to the source folder. Their content was kept in {dir}",
+    tray_open: "Open PeaTools",
+    tray_quit: "Quit",
     mix_dest_prompt: "Choose where to save the XMP files",
+    nle_out_capcut: "Choose where to save the CapCut project",
+    nle_out_xml: "Choose where to save the XML file",
+    nle_relink_prompt: "Locate missing file: {name}",
+    log_default_tc: "Default TC",
 
     // — Chi phí —
     cost_free: "FREE",
     cost_unit: "Gold/Xu",
+    cost_per_preset: "per preset",
 
     // — Thành phần form dùng chung —
     btn_browse: "Browse…",
@@ -92,9 +99,10 @@ pub static STRINGS: Strings = Strings {
     err_list_not_text: "The filter list must be a .txt text file or a folder.",
     err_same_folder: "The destination folder cannot be the source folder.",
     err_nothing_to_scan: "No files with the selected extensions were found in the source folder.",
+    err_nothing_to_change: "No preset would change, so nothing was charged.",
     done_nle: "Project converted.",
-    done_preset_convert: "Presets converted to Capture One.",
-    done_preset_adjust: "Offsets applied to the files.",
+    done_preset_convert: "Converted to Capture One.",
+    done_preset_adjust: "Offsets applied.",
     done_mix: "XMP files mixed and exported.",
     report_processed: "Processed",
     report_skipped: "Skipped",
@@ -123,8 +131,18 @@ pub static STRINGS: Strings = Strings {
     preset_card_mode: "Mode",
     preset_card_source: "Source folder",
     preset_source_lr_c1: "Lightroom presets folder (.xmp, .lrtemplate)",
-    preset_source_c1_c1: "Folder of .cos files (originals backed up)",
+    preset_source_c1_c1: "Folder of .costyle files (originals backed up)",
     preset_source_lr_lr: "Folder of .xmp files (originals backed up)",
+    preset_scope_single: "Single",
+    preset_scope_batch: "Batch",
+    preset_card_file: "Source file",
+    preset_file_lr_c1: "Lightroom preset file (.xmp, .lrtemplate)",
+    preset_file_c1_c1: ".costyle file (original backed up)",
+    preset_file_lr_lr: ".xmp file (original backed up)",
+    hint_pick_file: "Select a source file to continue.",
+    hint_wrong_lr_c1: "This mode only accepts .xmp or .lrtemplate files.",
+    hint_wrong_c1_c1: "This mode only accepts .costyle files.",
+    hint_wrong_lr_lr: "This mode only accepts .xmp files.",
     preset_card_offsets: "Offsets (+/-)",
     preset_run: "START PROCESSING",
     hint_pick_source: "Select a source folder to continue.",
@@ -153,7 +171,6 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "Appearance",
     settings_autostart: "Start with Windows",
     settings_tray: "Minimize to tray when closing",
-    settings_mock_note: "The two options above are only stored inside the app (mock) and don't affect the system yet.",
 
     // — Thành phần form mở rộng —
     card_project_dir: "Project folder",
@@ -223,6 +240,8 @@ pub static STRINGS: Strings = Strings {
     log_failed: "Failed",
     log_missing: "Not found",
     log_converted: "Converted",
+    log_unchanged: "Unchanged",
+    log_not_run: "Not processed",
     mix_rotation: "Rotation",
 
     // — Dọn dẹp —

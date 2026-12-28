@@ -14,7 +14,7 @@ pub static STRINGS: Strings = Strings {
 
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "Chuyển đổi dữ liệu dự án giữa các phần mềm dựng phim.",
-    desc_preset: "Chuyển đổi preset hoặc chỉnh bù trừ thông số hàng loạt.",
+    desc_preset: "Chuyển đổi preset hoặc chỉnh bù trừ thông số, đơn lẻ hoặc hàng loạt.",
     desc_c1_xmp_mix: "Trích xuất thông số từ từng file .cos của Capture One, trộn vào một file XMP mẫu và xuất hàng loạt file .xmp riêng cho từng ảnh.",
     desc_list: "Liệt kê tên file theo đuôi đã chọn để xuất .txt hoặc chép vào clipboard.",
     desc_files: "Quản lý, lọc và sao chép file RAW thực chiến.",
@@ -64,11 +64,18 @@ pub static STRINGS: Strings = Strings {
     err_update_required: "Cần cập nhật phiên bản mới để tiếp tục.",
     err_pay_failed: "Không trừ được phí. Kiểm tra số dư rồi thử lại.",
     err_unsaved: "Đã trừ phí nhưng không ghi được {n} file vào thư mục nguồn. Nội dung được giữ tại {dir}",
+    tray_open: "Mở PeaTools",
+    tray_quit: "Thoát",
     mix_dest_prompt: "Chọn thư mục lưu file XMP",
+    nle_out_capcut: "Chọn thư mục lưu dự án CapCut",
+    nle_out_xml: "Chọn thư mục lưu file XML",
+    nle_relink_prompt: "Tìm file bị thiếu: {name}",
+    log_default_tc: "TC mặc định",
 
     // — Chi phí —
     cost_free: "MIỄN PHÍ",
     cost_unit: "Gold/Xu",
+    cost_per_preset: "mỗi preset",
 
     // — Thành phần form dùng chung —
     btn_browse: "Chọn…",
@@ -92,9 +99,10 @@ pub static STRINGS: Strings = Strings {
     err_list_not_text: "Danh sách lọc phải là file văn bản .txt hoặc một thư mục.",
     err_same_folder: "Thư mục lưu không được trùng với thư mục nguồn.",
     err_nothing_to_scan: "Không tìm thấy file nào có đuôi đã chọn trong thư mục nguồn.",
+    err_nothing_to_change: "Không có preset nào thay đổi nên không trừ phí.",
     done_nle: "Đã chuyển đổi dự án.",
-    done_preset_convert: "Đã chuyển preset sang Capture One.",
-    done_preset_adjust: "Đã bù trừ thông số cho các file.",
+    done_preset_convert: "Đã chuyển sang Capture One.",
+    done_preset_adjust: "Đã bù trừ thông số.",
     done_mix: "Đã trộn và xuất các file XMP.",
     report_processed: "Đã xử lý",
     report_skipped: "Bỏ qua",
@@ -123,8 +131,18 @@ pub static STRINGS: Strings = Strings {
     preset_card_mode: "Chế độ",
     preset_card_source: "Thư mục nguồn",
     preset_source_lr_c1: "Thư mục preset Lightroom (.xmp, .lrtemplate)",
-    preset_source_c1_c1: "Thư mục chứa file .cos (tự sao lưu bản gốc)",
+    preset_source_c1_c1: "Thư mục chứa file .costyle (tự sao lưu bản gốc)",
     preset_source_lr_lr: "Thư mục chứa file .xmp (tự sao lưu bản gốc)",
+    preset_scope_single: "Đơn lẻ",
+    preset_scope_batch: "Hàng loạt",
+    preset_card_file: "File nguồn",
+    preset_file_lr_c1: "File preset Lightroom (.xmp, .lrtemplate)",
+    preset_file_c1_c1: "File .costyle (tự sao lưu bản gốc)",
+    preset_file_lr_lr: "File .xmp (tự sao lưu bản gốc)",
+    hint_pick_file: "Chọn file nguồn để tiếp tục.",
+    hint_wrong_lr_c1: "Chế độ này chỉ nhận file .xmp hoặc .lrtemplate.",
+    hint_wrong_c1_c1: "Chế độ này chỉ nhận file .costyle.",
+    hint_wrong_lr_lr: "Chế độ này chỉ nhận file .xmp.",
     preset_card_offsets: "Thông số bù trừ (+/-)",
     preset_run: "BẮT ĐẦU XỬ LÝ",
     hint_pick_source: "Chọn thư mục nguồn để tiếp tục.",
@@ -153,7 +171,6 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "Giao diện",
     settings_autostart: "Khởi động cùng Windows",
     settings_tray: "Thu nhỏ xuống Traybar khi bấm tắt",
-    settings_mock_note: "Hai tuỳ chọn trên hiện mới được lưu trong ứng dụng (mock), chưa tác động lên hệ thống.",
 
     // — Thành phần form mở rộng —
     card_project_dir: "Thư mục dự án",
@@ -223,6 +240,8 @@ pub static STRINGS: Strings = Strings {
     log_failed: "Lỗi",
     log_missing: "Không tìm thấy",
     log_converted: "Đã chuyển",
+    log_unchanged: "Không đổi",
+    log_not_run: "Chưa xử lý",
     mix_rotation: "Góc xoay",
 
     // — Dọn dẹp —

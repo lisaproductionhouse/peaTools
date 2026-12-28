@@ -18,13 +18,16 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::domain::{COMMON_FPS, FrameFormat, JobRequest, NleFormat, NleRequest, parse_fps};
-use crate::i18n::{self, Strings};
-use crate::jobs::JobController;
+use crate::domain::{
+    COMMON_FPS, FrameFormat, JobPayload, JobRequest, NleFormat, NleRequest, parse_fps,
+};
+use crate::i18n::{self, Strings, fill};
+use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, PathPicker, RunPanel, pick_path};
+use crate::ui::widgets::{Card, PathPicker, RunPanel, log_table, pick_path};
+use peamark_core::tools::nle::capcut;
 
 type FormatItems = Vec<SharedString>;
 
@@ -37,6 +40,7 @@ pub struct NleConvertView {
     source: NleFormat,
     target: NleFormat,
     project_dir: Option<PathBuf>,
+    autofill: Option<capcut::Autofill>,
     frame_format: FrameFormat,
     relink_video: bool,
     _subscriptions: Vec<Subscription>,
@@ -87,7 +91,19 @@ impl NleConvertView {
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.observe(&job, |_, _, cx| cx.notify()),
+            cx.observe(&job, |this: &mut Self, job, cx| {
+                // Relink: tác vụ đang chờ người dùng chỉ file media bị thiếu (bỏ qua = không chọn).
+                if let Some(question) = job.read(cx).take_question() {
+                    let prompt = fill(
+                        i18n::strings(this.state.read(cx).lang()).nle_relink_prompt,
+                        &[("name", question.name.clone())],
+                    );
+                    pick_path(false, &prompt, cx, move |_: &mut Self, path, _| {
+                        let _ = question.reply.send(path);
+                    });
+                }
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &source_select,
                 window,
@@ -124,6 +140,7 @@ impl NleConvertView {
             source,
             target,
             project_dir: None,
+            autofill: None,
             frame_format: FrameFormat::default(),
             relink_video: true,
             _subscriptions: subscriptions,
@@ -146,7 +163,13 @@ impl NleConvertView {
 
     fn pick_project(&mut self, cx: &mut Context<Self>) {
         let prompt = i18n::strings(self.state.read(cx).lang()).pick_folder_prompt;
-        pick_path(true, prompt, cx, |this: &mut Self, path, cx| {
+        // CapCut là thư mục dự án; FCP7/Premiere là một file XML.
+        let folder = self.source == NleFormat::CapCut;
+        pick_path(folder, prompt, cx, move |this: &mut Self, path, cx| {
+            // Như bản cũ: đọc FPS / DF của dự án CapCut để điền sẵn.
+            if folder {
+                this.autofill = capcut::autofill(&path.to_string_lossy());
+            }
             this.project_dir = Some(path);
             cx.notify();
         });
@@ -155,6 +178,19 @@ impl NleConvertView {
     fn set_fps(&mut self, text: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.fps_input
             .update(cx, |input, cx| input.set_value(text, window, cx));
+    }
+
+    /// Kết quả và từng file media của lần chuyển vừa xong.
+    fn log_block(&self, t: &'static Strings, cx: &App) -> Option<AnyElement> {
+        let JobStatus::Done(report) = self.job.read(cx).status() else {
+            return None;
+        };
+        match &*report.payload {
+            JobPayload::Log(entries) if !entries.is_empty() => {
+                Some(log_table("nle-log", px(108.), entries, t, cx))
+            }
+            _ => None,
+        }
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
@@ -168,15 +204,29 @@ impl NleConvertView {
             return;
         }
 
-        let request = JobRequest::NleConvert(NleRequest {
-            source: self.source,
-            target: self.target,
-            project_dir,
-            fps,
-            frame_format: self.frame_format,
-            relink_video: self.relink_video,
+        // Chọn nơi lưu trước khi trả phí.
+        let t = i18n::strings(self.state.read(cx).lang());
+        let prompt = if self.target == NleFormat::CapCut {
+            t.nle_out_capcut
+        } else {
+            t.nle_out_xml
+        };
+        let (source, target) = (self.source, self.target);
+        let (frame_format, relink_video) = (self.frame_format, self.relink_video);
+        let fps_text = self.fps_input.read(cx).value().trim().replace(',', ".");
+        pick_path(true, prompt, cx, move |this: &mut Self, out_dir, cx| {
+            let request = JobRequest::NleConvert(NleRequest {
+                source,
+                target,
+                project_dir,
+                fps,
+                frame_format,
+                relink_video,
+                fps_text,
+                out_dir,
+            });
+            this.job.update(cx, |job, cx| job.start(request, cx));
         });
-        self.job.update(cx, |job, cx| job.start(request, cx));
     }
 
     /// Lý do chưa chạy được (`None` = sẵn sàng).
@@ -374,7 +424,16 @@ fn row_field(label: &'static str, control: impl IntoElement) -> Div {
 }
 
 impl Render for NleConvertView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(found) = self.autofill.take() {
+            self.fps_input
+                .update(cx, |input, cx| input.set_value(found.fps, window, cx));
+            self.frame_format = if found.df_ndf == "DF" {
+                FrameFormat::Df
+            } else {
+                FrameFormat::Ndf
+            };
+        }
         let lang = self.state.read(cx).lang();
         let t = i18n::strings(lang);
         let (running, status) = {
@@ -402,5 +461,6 @@ impl Render for NleConvertView {
                         this.job.update(cx, |job, cx| job.reset(cx));
                     })),
             )
+            .children(self.log_block(t, cx))
     }
 }

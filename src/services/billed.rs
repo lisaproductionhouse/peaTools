@@ -34,6 +34,9 @@ impl Processor for Billed {
             JobRequest::Preset(preset) => {
                 return studio::preset(&self.server, preset, request.kind(), progress);
             }
+            JobRequest::NleConvert(nle) => {
+                return studio::nle(&self.server, nle, request.kind(), progress);
+            }
             JobRequest::C1XmpMix(mix) => {
                 return studio::mix(&self.server, mix, request.kind(), progress);
             }

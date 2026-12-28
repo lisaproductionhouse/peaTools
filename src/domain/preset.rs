@@ -1,13 +1,34 @@
-//! Chế độ của màn hình Preset.
+//! Chế độ và phạm vi xử lý của màn hình Preset.
+
+use peamark_core::tools::convert::{C1Mode, LR_PRESET_EXTS};
 
 use super::Param;
+
+/// Xử lý đúng một file hay mọi file trong một thư mục.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresetScope {
+    #[default]
+    Single,
+    Batch,
+}
+
+impl PresetScope {
+    pub const ALL: [PresetScope; 2] = [PresetScope::Single, PresetScope::Batch];
+
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|scope| *scope == self)
+            .unwrap_or(0)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PresetMode {
     /// Lightroom/Photoshop → Capture One.
     #[default]
     LrToC1,
-    /// Chỉnh bù trừ trực tiếp file `.cos`.
+    /// Chỉnh bù trừ trực tiếp style `.costyle`.
     C1ToC1,
     /// Chỉnh bù trừ trực tiếp file `.xmp`.
     LrToLr,
@@ -33,6 +54,16 @@ impl PresetMode {
         !matches!(self, PresetMode::LrToC1)
     }
 
+    /// Tên file có đúng loại preset của chế độ này không (cùng quy tắc với lúc quét thư mục).
+    pub fn accepts(self, file_name: &str) -> bool {
+        let name = file_name.to_lowercase();
+        match self {
+            PresetMode::LrToC1 => LR_PRESET_EXTS.iter().any(|ext| name.ends_with(ext)),
+            PresetMode::C1ToC1 => name.ends_with(C1Mode::C1ToC1.source_ext()),
+            PresetMode::LrToLr => name.ends_with(C1Mode::LrToLr.source_ext()),
+        }
+    }
+
     /// Thông số không áp dụng được ở chế độ này (tự động khoá).
     pub const fn locked_param(self) -> Option<Param> {
         match self {
@@ -52,6 +83,15 @@ mod tests {
         assert!(!PresetMode::LrToC1.has_offsets());
         assert!(PresetMode::C1ToC1.has_offsets());
         assert!(PresetMode::LrToLr.has_offsets());
+    }
+
+    #[test]
+    fn each_mode_accepts_only_its_own_preset_files() {
+        let names = ["a.xmp", "b.LrTemplate", "c.CoStyle", "d.cos"];
+        let accepted = |mode: PresetMode| names.map(|name| mode.accepts(name));
+        assert_eq!(accepted(PresetMode::LrToC1), [true, true, false, false]);
+        assert_eq!(accepted(PresetMode::C1ToC1), [false, false, true, false]);
+        assert_eq!(accepted(PresetMode::LrToLr), [true, false, false, false]);
     }
 
     #[test]

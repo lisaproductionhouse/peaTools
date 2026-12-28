@@ -1,4 +1,5 @@
-//! Lõi đọc/sửa file sidecar của tab C1 → XMP: `.xmp` (Adobe/Lightroom) và `.cos` (Capture One).
+//! Lõi đọc/sửa file thông số: `.xmp` (Adobe/Lightroom), `.cos` (sidecar từng ảnh của Capture One, chỉ ĐỌC cho tab
+//! C1 → XMP) và `.costyle` (style / preset của Capture One, cho chế độ C1 → C1 của tab Preset).
 //!
 //! Port từ `preset_core.rs` của peaSuite, bỏ phần quy đổi White Balance vector ↔ Kelvin/Tint (C1 → LR lấy White
 //! Balance từ server, còn `.cos` không bao giờ bị sửa White Balance) và thêm các bản sửa lỗi đã kiểm chứng: kẹp giá trị
@@ -12,12 +13,13 @@
 //! - `.xmp`: thuộc tính `crs:*` và `tiff:Orientation` của phần tử `Description`.
 //! - `.cos`: các mục `<E K="..." V="..."/>` trong `<IMG><VAR><DL>` (giá trị MẶC ĐỊNH của lược đồ, luôn liệt kê đủ mọi
 //!   thông số) và `<IMG><VAR><AL>` (giá trị ĐANG ÁP DỤNG cho layer nền, chỉ có thông số nào đã bị đổi khỏi mặc định).
-//!   ĐỌC ưu tiên `AL`, `DL` chỉ là dự phòng khi `AL` không có khoá đó; GHI vào đúng khối đang chứa giá trị (không có ở
-//!   `AL` thì ghi vào `DL`), nếu không giá trị mới sẽ bị `AL` cũ "đè ngầm" khi Capture One đọc lại file.
+//!   ĐỌC ưu tiên `AL`, `DL` chỉ là dự phòng khi `AL` không có khoá đó.
 //!
 //!   Bằng chứng (từ file `.cos` thật, ghi trong peaSuite): hai ảnh cùng có `<DL><E K="Exposure" V="0"/></DL>`, nhưng ảnh
 //!   đã tăng phơi sáng +0.4 EV có THÊM `<AL><E K="Exposure" V="0.4"/></AL>` còn ảnh kia không có khoá `Exposure` ở `AL`.
 //!   Chỉ đọc `DL` sẽ trả về cùng một phơi sáng cho cả hai ảnh.
+//! - `.costyle`: các mục `<E K="..." V="..."/>` nằm trực tiếp trong `<SL>`. Style chỉ lưu thông số nó đặt, nên khoá
+//!   thiếu nghĩa là 0; khi cần bù trừ thì thêm mục mới vào đúng thứ tự ABC như Capture One ghi.
 
 use std::{fmt, ops::Range};
 
@@ -131,8 +133,8 @@ pub struct Params {
     pub saturation: Option<f64>,
     pub brightness: Option<f64>,
     pub shadows: Option<f64>,
-    /// Chỉ có ở `.xmp`. `.cos` lưu White Balance dạng vector RGB nên `parse_cos` luôn trả `None` và `update_cos` bỏ qua
-    /// trường này.
+    /// Chỉ dùng cho `.xmp`. `.cos` lưu White Balance dạng vector RGB nên `parse_cos` luôn trả `None`; White Balance
+    /// của `.costyle` chưa được chỉnh nên `parse_costyle` / `update_costyle` cũng bỏ qua trường này.
     pub white_balance: Option<WhiteBalance>,
     pub rotation: Option<Rotation>,
 }
@@ -142,7 +144,7 @@ pub struct Params {
 pub enum PresetError {
     /// Không phải XML hợp lệ (thông báo của `roxmltree`).
     Xml(String),
-    /// Thiếu phần tử cấu trúc (`Description`, `VAR`, `DL`).
+    /// Thiếu phần tử cấu trúc (`Description`, `VAR`, `DL`, `SL`).
     MissingElement(&'static str),
     /// Thiếu thuộc tính hoặc mục bắt buộc (`crs:Saturation`, `ShadowRecovery`, `WhiteBalance/V`...).
     MissingAttribute(String),
@@ -197,7 +199,7 @@ fn format_xmp_number(value: f64, decimals: usize) -> String {
     }
 }
 
-/// Số trong `.cos`: làm tròn 6 chữ số thập phân (đủ giữ độ chính xác của file gốc, loại sai số dấu phẩy động như
+/// Số trong `.cos` / `.costyle`: làm tròn 6 chữ số thập phân (đủ giữ độ chính xác của file gốc, loại sai số dấu phẩy động như
 /// `0.30000000000000004`) rồi in dạng ngắn nhất, không có dấu `+` và không có `-0`.
 fn format_cos_number(value: f64) -> String {
     let rounded = round_to(value, COS_DECIMALS);
@@ -377,51 +379,118 @@ pub fn parse_cos(content: &str) -> Result<Params, PresetError> {
     })
 }
 
-/// Ghi các thông số `Some` của `params` vào bản sao của `original`, trả về nội dung MỚI. Mọi giá trị được kẹp về khoảng
-/// hợp lệ của Capture One trước khi ghi; `white_balance` bị bỏ qua (xem `Params`).
-///
-/// Cùng nguyên tắc lỗi như `update_xmp`: mục tương ứng phải có sẵn, trừ `Brightness` (nhiều file `.cos` không có khoá
-/// này). Giá trị được ghi vào đúng khối đang chứa nó (`AL` nếu có ở đó, không thì `DL`).
-pub fn update_cos(original: &str, params: &Params) -> Result<String, PresetError> {
+// ---------------------------------------------------------------------------------------------------------------
+// COSTYLE
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Phần tử gốc `<SL>` của một style Capture One.
+fn costyle_root<'a>(doc: &'a Document<'a>) -> Result<Node<'a, 'a>, PresetError> {
+    let root = doc.root_element();
+    if root.tag_name().name() == "SL" { Ok(root) } else { Err(PresetError::MissingElement("SL")) }
+}
+
+/// Đọc các thông số của style `.costyle` (mục trực tiếp trong `<SL>`, mục của layer con không tính). Style chỉ lưu thông
+/// số nó đặt nên thiếu khoá là bình thường (`None`).
+pub fn parse_costyle(content: &str) -> Result<Params, PresetError> {
+    let doc = parse_document(content)?;
+    let style = costyle_root(&doc)?;
+    let number = |key| find_cos_entry(style, key).and_then(|entry| entry.attribute("V")).and_then(parse_number);
+    Ok(Params {
+        exposure: number("Exposure"),
+        saturation: number("Saturation"),
+        brightness: number("Brightness"),
+        shadows: number("ShadowRecovery"),
+        ..Params::default()
+    })
+}
+
+/// Ghi các thông số `Some` của `params` vào bản sao của style `original`, trả về nội dung MỚI (kẹp về khoảng hợp lệ của
+/// Capture One). Khoá có sẵn thì chỉ thay giá trị; khoá chưa có thì thêm mục mới, trừ khi giá trị là 0 (giống như không
+/// đặt). `white_balance` và `rotation` bị bỏ qua.
+pub fn update_costyle(original: &str, params: &Params) -> Result<String, PresetError> {
     let doc = parse_document(original)?;
-    let (dl, al) = cos_layers(&doc)?;
+    let style = costyle_root(&doc)?;
+    // Theo thứ tự ABC: nhiều mục mới chèn cùng một chỗ vẫn đúng thứ tự.
+    let wanted = [
+        ("Brightness", params.brightness, SLIDER_100),
+        ("Exposure", params.exposure, CAPTURE_ONE_EXPOSURE),
+        ("Saturation", params.saturation, SLIDER_100),
+        ("ShadowRecovery", params.shadows, SLIDER_100),
+    ];
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-
-    if let Some(value) = params.exposure {
-        push_cos_number(dl, al, "Exposure", CAPTURE_ONE_EXPOSURE.clamp(value), true, &mut edits)?;
+    let mut missing: Vec<(&str, String)> = Vec::new();
+    for (key, value, bounds) in wanted {
+        let Some(value) = value.map(|value| bounds.clamp(value)) else { continue };
+        match find_cos_entry(style, key) {
+            Some(entry) => {
+                let attr =
+                    entry.attribute_node("V").ok_or_else(|| PresetError::MissingAttribute(format!("{key}/V")))?;
+                if !same_number(attr.value(), value, COS_DECIMALS) {
+                    edits.push((attr.range_value(), format_cos_number(value)));
+                }
+            }
+            None if round_to(value, COS_DECIMALS) != 0.0 => missing.push((key, format_cos_number(value))),
+            None => {}
+        }
     }
-    if let Some(value) = params.saturation {
-        push_cos_number(dl, al, "Saturation", SLIDER_100.clamp(value), true, &mut edits)?;
+    for (key, value) in missing {
+        let (at, text) = costyle_insertion(original, style, key, &value)?;
+        match edits.iter_mut().find(|(range, _)| *range == (at..at)) {
+            Some((_, pending)) => pending.push_str(&text),
+            None => edits.push((at..at, text)),
+        }
     }
-    if let Some(value) = params.brightness {
-        push_cos_number(dl, al, "Brightness", SLIDER_100.clamp(value), false, &mut edits)?;
-    }
-    if let Some(value) = params.shadows {
-        push_cos_number(dl, al, "ShadowRecovery", SLIDER_100.clamp(value), true, &mut edits)?;
-    }
-    if let Some(rotation) = params.rotation {
-        push_cos_number(dl, al, "Rotation", rotation.to_cos_degrees(), true, &mut edits)?;
-    }
-
     Ok(apply_edits(original, edits))
 }
 
-fn push_cos_number(
-    dl: Node<'_, '_>,
-    al: Option<Node<'_, '_>>,
+/// Vị trí và đoạn văn bản để thêm mục `key` vào `<SL>`: trước mục đầu tiên đứng sau nó theo ABC (không phân biệt hoa
+/// thường), không có thì sau mục cuối. Thụt dòng, xuống dòng và `/>` theo mục đứng cạnh.
+fn costyle_insertion(
+    original: &str,
+    style: Node<'_, '_>,
     key: &str,
-    value: f64,
-    required: bool,
-    edits: &mut Vec<(Range<usize>, String)>,
-) -> Result<(), PresetError> {
-    let Some(entry) = find_layered(dl, al, key) else {
-        return if required { Err(PresetError::MissingAttribute(key.to_string())) } else { Ok(()) };
+    value: &str,
+) -> Result<(usize, String), PresetError> {
+    let eol = if original.contains("\r\n") { "\r\n" } else { "\n" };
+    let entries: Vec<Node> = style.children().filter(|c| c.is_element() && c.tag_name().name() == "E").collect();
+    let lower = key.to_ascii_lowercase();
+    let next = entries
+        .iter()
+        .find(|entry| entry.attribute("K").is_some_and(|other| other.to_ascii_lowercase() > lower))
+        .copied()
+        .or_else(|| if entries.is_empty() { style.children().find(Node::is_element) } else { None });
+    // Phần thụt đầu dòng của `node`; `None` nếu nó không đứng đầu dòng (file viết liền một dòng).
+    let indent_of = |at: usize| {
+        let line_start = original[..at].rfind('\n').map_or(0, |i| i + 1);
+        let indent = &original[line_start..at];
+        indent.chars().all(|c| c == ' ' || c == '\t').then_some((line_start, indent))
     };
-    let attr = entry.attribute_node("V").ok_or_else(|| PresetError::MissingAttribute(format!("{key}/V")))?;
-    if !same_number(attr.value(), value, COS_DECIMALS) {
-        edits.push((attr.range_value(), format_cos_number(value)));
+    let element = |like: Option<Node>| {
+        let spaced = like.is_none_or(|node| original[node.range()].ends_with(" />"));
+        format!("<E K=\"{key}\" V=\"{value}\"{}/>", if spaced { " " } else { "" })
+    };
+
+    if let Some(next) = next {
+        let at = next.range().start;
+        return Ok(match indent_of(at) {
+            Some((line_start, indent)) => (line_start, format!("{indent}{}{eol}", element(Some(next)))),
+            None => (at, element(Some(next))),
+        });
     }
-    Ok(())
+    if let Some(last) = entries.last().copied() {
+        let text = match indent_of(last.range().start) {
+            Some((_, indent)) => format!("{eol}{indent}{}", element(Some(last))),
+            None => element(Some(last)),
+        };
+        return Ok((last.range().end, text));
+    }
+    // `<SL>` chưa có mục nào: chèn trước thẻ đóng (`<SL/>` tự đóng là style rỗng, không sửa).
+    let range = style.range();
+    let close = range.start + original[range.clone()].rfind("</").ok_or(PresetError::MissingElement("E"))?;
+    Ok(match indent_of(close) {
+        Some((line_start, _)) => (line_start, format!("\t{}{eol}", element(None))),
+        None => (close, element(None)),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -485,6 +554,20 @@ mod tests {
 		</AL>
 	</VAR>
 </IMG>
+"#;
+
+    /// Cùng kiểu style Capture One thật: thụt tab, khoá theo ABC, chỉ có thông số đã đặt (ở đây không có `Brightness`,
+    /// `Saturation`).
+    const SAMPLE_COSTYLE: &str = r#"<?xml version="1.0"?>
+<SL Engine="1300">
+	<E K="BlackRecovery" V="18.978099822998" />
+	<E K="Clarity" V="-25" />
+	<E K="Exposure" V="0.666423320770264" />
+	<E K="Name" V="Event" />
+	<E K="ShadowRecovery" V="-13.1386804580688" />
+	<E K="WhiteBalanceTemperature" V="3821.2353515625" />
+	<E K="WhiteBalanceTint" V="-6.05588817596436" />
+</SL>
 "#;
 
     const XMP_BARE: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -611,32 +694,80 @@ mod tests {
     }
 
     #[test]
-    fn update_cos_changes_only_the_requested_fields() {
-        let change = Params { saturation: Some(-8.0), ..Params::default() };
-        let updated = update_cos(SAMPLE_COS, &change).unwrap();
-        assert_eq!(updated, SAMPLE_COS.replace(r#"K="Saturation" V="5""#, r#"K="Saturation" V="-8""#));
-        let reparsed = parse_cos(&updated).unwrap();
-        assert_eq!((reparsed.saturation, reparsed.exposure), (Some(-8.0), Some(-0.3)));
+    fn parse_costyle_reads_only_what_the_style_sets() {
+        let got = parse_costyle(SAMPLE_COSTYLE).unwrap();
+        assert_eq!((got.exposure, got.shadows), (Some(0.666423320770264), Some(-13.1386804580688)));
+        assert_eq!((got.saturation, got.brightness, got.white_balance, got.rotation), (None, None, None, None));
+        assert_eq!(parse_costyle(SAMPLE_COS), Err(PresetError::MissingElement("SL")), "file .cos không phải style");
+        assert_eq!(update_costyle(SAMPLE_COS, &exposure(1.0)), Err(PresetError::MissingElement("SL")));
+        assert!(matches!(update_costyle("rác", &exposure(1.0)), Err(PresetError::Xml(_))));
     }
 
     #[test]
-    fn update_cos_writes_into_the_layer_that_holds_the_value() {
-        // Exposure có ở cả DL (0.2) lẫn AL (-0.3): phải ghi vào AL, nơi đang có hiệu lực, DL giữ nguyên.
-        let updated = update_cos(SAMPLE_COS, &exposure(1.1)).unwrap();
-        assert!(updated.contains(r#"K="Exposure" V="1.1""#));
-        assert!(!updated.contains(r#"K="Exposure" V="-0.3""#), "giá trị AL cũ không được sót lại");
-        assert!(updated.contains(r#"K="Exposure" V="0.2""#), "DL là baseline, giữ nguyên");
-        assert_eq!(parse_cos(&updated).unwrap().exposure, Some(1.1), "đọc lại phải ra đúng giá trị vừa ghi");
-
-        // Saturation chỉ có ở DL: ghi vào DL.
-        let updated = update_cos(SAMPLE_COS, &Params { saturation: Some(9.0), ..Params::default() }).unwrap();
-        assert_eq!(parse_cos(&updated).unwrap().saturation, Some(9.0));
+    fn update_costyle_changes_existing_values_in_place_and_ignores_white_balance() {
+        let change = Params {
+            exposure: Some(1.0),
+            shadows: Some(-3.5),
+            white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 3.0 }),
+            ..Params::default()
+        };
+        let expected = SAMPLE_COSTYLE.replace("0.666423320770264", "1").replace("-13.1386804580688", "-3.5");
+        assert_eq!(update_costyle(SAMPLE_COSTYLE, &change).unwrap(), expected);
     }
 
     #[test]
-    fn rotation_is_written_to_cos_and_xmp() {
+    fn update_costyle_adds_missing_keys_in_alphabetical_order() {
+        let change = Params { brightness: Some(3.0), saturation: Some(-8.0), ..Params::default() };
+        let expected = SAMPLE_COSTYLE
+            .replace("\t<E K=\"Clarity\"", "\t<E K=\"Brightness\" V=\"3\" />\n\t<E K=\"Clarity\"")
+            .replace("\t<E K=\"ShadowRecovery\"", "\t<E K=\"Saturation\" V=\"-8\" />\n\t<E K=\"ShadowRecovery\"");
+        assert_eq!(update_costyle(SAMPLE_COSTYLE, &change).unwrap(), expected);
+        // Giá trị 0 cho khoá chưa có thì không thêm mục.
+        let neutral = Params { brightness: Some(-0.0), saturation: Some(0.0), ..Params::default() };
+        assert_eq!(update_costyle(SAMPLE_COSTYLE, &neutral).unwrap(), SAMPLE_COSTYLE);
+    }
+
+    #[test]
+    fn update_costyle_follows_the_layout_of_the_file() {
+        let all = Params {
+            exposure: Some(0.5),
+            saturation: Some(2.0),
+            brightness: Some(1.0),
+            shadows: Some(4.0),
+            ..Params::default()
+        };
+        // Nhiều mục chèn cùng một chỗ (trước và sau mục duy nhất) vẫn đúng thứ tự; giữ CRLF và kiểu `/>`.
+        assert_eq!(
+            update_costyle("<SL>\r\n  <E K=\"Name\" V=\"x\"/>\r\n</SL>\r\n", &all).unwrap(),
+            "<SL>\r\n  <E K=\"Brightness\" V=\"1\"/>\r\n  <E K=\"Exposure\" V=\"0.5\"/>\r\n  <E K=\"Name\" V=\"x\"/>\r\n  \
+             <E K=\"Saturation\" V=\"2\"/>\r\n  <E K=\"ShadowRecovery\" V=\"4\"/>\r\n</SL>\r\n"
+        );
+        let saturation = Params { saturation: Some(5.0), ..Params::default() };
+        assert_eq!(
+            update_costyle("<SL><E K=\"Exposure\" V=\"0\"/></SL>", &saturation).unwrap(),
+            "<SL><E K=\"Exposure\" V=\"0\"/><E K=\"Saturation\" V=\"5\"/></SL>"
+        );
+        assert_eq!(
+            update_costyle("<SL>\n</SL>\n", &exposure(1.0)).unwrap(),
+            "<SL>\n\t<E K=\"Exposure\" V=\"1\" />\n</SL>\n"
+        );
+        assert_eq!(update_costyle("<SL/>", &exposure(1.0)), Err(PresetError::MissingElement("E")));
+    }
+
+    #[test]
+    fn update_costyle_leaves_entries_of_nested_layers_alone() {
+        let layered = "<SL>\n\t<E K=\"Name\" V=\"x\" />\n\t<LDS>\n\t\t<LD>\n\t\t\t<E K=\"Exposure\" V=\"0.2\" />\n\
+                       \t\t</LD>\n\t</LDS>\n</SL>\n";
+        assert_eq!(parse_costyle(layered).unwrap().exposure, None);
+        assert_eq!(
+            update_costyle(layered, &exposure(0.3)).unwrap(),
+            layered.replace("\t<E K=\"Name\"", "\t<E K=\"Exposure\" V=\"0.3\" />\n\t<E K=\"Name\"")
+        );
+    }
+
+    #[test]
+    fn rotation_is_written_to_xmp() {
         let change = Params { rotation: Some(Rotation::Cw270), ..Params::default() };
-        assert_eq!(parse_cos(&update_cos(SAMPLE_COS, &change).unwrap()).unwrap().rotation, Some(Rotation::Cw270));
         assert_eq!(parse_xmp(&update_xmp(SAMPLE_XMP, &change).unwrap()).unwrap().rotation, Some(Rotation::Cw270));
     }
 
@@ -644,29 +775,13 @@ mod tests {
     fn a_missing_brightness_is_skipped_but_other_missing_fields_are_errors() {
         let brightness = Params { brightness: Some(5.0), ..Params::default() };
         assert_eq!(update_xmp(SAMPLE_XMP, &brightness).unwrap(), SAMPLE_XMP, "XMP PV2012 không có Brightness");
-        let cos_without = "<IMG><VAR><DL><E K=\"Exposure\" V=\"0.2\"/></DL></VAR></IMG>";
-        assert_eq!(update_cos(cos_without, &brightness).unwrap(), cos_without);
-        // Có Brightness thì ghi bình thường, kể cả khi đi kèm thông số khác.
-        let both = Params { brightness: Some(20.0), exposure: Some(1.1), ..Params::default() };
-        let updated = update_cos(cos_without, &both).unwrap();
-        assert!(updated.contains(r#"V="1.1""#) && !updated.contains("Brightness"));
-        assert!(update_cos(SAMPLE_COS, &brightness).unwrap().contains(r#"K="Brightness" V="5""#));
 
         let saturation = Params { saturation: Some(10.0), ..Params::default() };
         assert_eq!(update_xmp(XMP_BARE, &saturation), Err(PresetError::MissingAttribute("crs:Saturation".to_string())));
-        assert_eq!(update_cos(cos_without, &saturation), Err(PresetError::MissingAttribute("Saturation".to_string())));
-        let shadows = Params { shadows: Some(1.0), ..Params::default() };
-        assert_eq!(update_cos(cos_without, &shadows), Err(PresetError::MissingAttribute("ShadowRecovery".to_string())));
         let rotation = Params { rotation: Some(Rotation::Cw90), ..Params::default() };
         assert_eq!(update_xmp(XMP_BARE, &rotation), Err(PresetError::MissingAttribute("tiff:Orientation".to_string())));
         let wb = Params { white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 0.0 }), ..Params::default() };
         assert_eq!(update_xmp(XMP_BARE, &wb), Err(PresetError::MissingAttribute("crs:Temperature".to_string())));
-    }
-
-    #[test]
-    fn update_cos_ignores_white_balance() {
-        let wb = Params { white_balance: Some(WhiteBalance { temperature: 5000.0, tint: 3.0 }), ..Params::default() };
-        assert_eq!(update_cos(SAMPLE_COS, &wb).unwrap(), SAMPLE_COS);
     }
 
     // ----- ghi: kẹp giá trị -----------------------------------------------------------------------------------------
@@ -697,10 +812,12 @@ mod tests {
         let reparsed = parse_xmp(&update_xmp(xmp, &too_cold).unwrap()).unwrap();
         assert_eq!(reparsed.white_balance, Some(WhiteBalance { temperature: 2000.0, tint: 150.0 }));
 
-        let cos =
-            update_cos(SAMPLE_COS, &Params { exposure: Some(4.7), saturation: Some(-300.0), ..Params::default() })
-                .unwrap();
-        let reparsed = parse_cos(&cos).unwrap();
+        let style = update_costyle(
+            SAMPLE_COSTYLE,
+            &Params { exposure: Some(4.7), saturation: Some(-300.0), ..Params::default() },
+        )
+        .unwrap();
+        let reparsed = parse_costyle(&style).unwrap();
         assert_eq!((reparsed.exposure, reparsed.saturation), (Some(4.0), Some(-100.0)), "C1 chỉ cho ±4 EV");
     }
 
@@ -728,14 +845,14 @@ mod tests {
     }
 
     #[test]
-    fn floating_point_noise_is_not_written_into_cos_files() {
+    fn floating_point_noise_is_not_written_into_capture_one_files() {
         assert_eq!(format_cos_number(0.1 + 0.2), "0.3");
         assert_eq!(format_cos_number(2.1 + 0.7), "2.8");
         assert_eq!(format_cos_number(-0.3 + 0.1), "-0.2");
         assert_eq!(format_cos_number(1e-7 + 1.0), "1");
         assert_eq!(format_cos_number(0.123456789), "0.123457");
         assert_eq!(format_cos_number(15.0), "15");
-        let updated = update_cos(SAMPLE_COS, &exposure(0.1 + 0.2)).unwrap();
+        let updated = update_costyle(SAMPLE_COSTYLE, &exposure(0.1 + 0.2)).unwrap();
         assert!(updated.contains(r#"K="Exposure" V="0.3""#), "{updated}");
         assert!(!updated.contains("0.30000000000000004"));
     }
@@ -745,8 +862,8 @@ mod tests {
         // `+0.50` đã là 0.5 nên không bị ghi lại; `0.20` ở DL không liên quan.
         assert_eq!(update_xmp(SAMPLE_XMP, &exposure(0.5)).unwrap(), SAMPLE_XMP);
         assert_eq!(update_xmp(SAMPLE_XMP, &exposure(0.504)).unwrap(), SAMPLE_XMP, "khác dưới độ chính xác sẽ ghi");
-        let cos = "<IMG><VAR><DL><E K=\"Exposure\" V=\"0.40\"/></DL></VAR></IMG>";
-        assert_eq!(update_cos(cos, &exposure(0.4)).unwrap(), cos);
+        let style = "<SL><E K=\"Exposure\" V=\"0.40\"/></SL>";
+        assert_eq!(update_costyle(style, &exposure(0.4)).unwrap(), style);
         let all_same = Params {
             exposure: Some(0.5),
             saturation: Some(-5.0),
@@ -793,10 +910,10 @@ mod tests {
 
     #[test]
     fn a_leading_byte_order_mark_is_accepted_and_kept() {
-        let bom_cos = format!("\u{feff}{SAMPLE_COS}");
-        let updated = update_cos(&bom_cos, &exposure(1.0)).unwrap();
+        let bom_style = format!("\u{feff}{SAMPLE_COSTYLE}");
+        let updated = update_costyle(&bom_style, &exposure(1.0)).unwrap();
         assert!(updated.starts_with('\u{feff}'));
-        assert_eq!(parse_cos(&updated).unwrap().exposure, Some(1.0));
+        assert_eq!(parse_costyle(&updated).unwrap().exposure, Some(1.0));
         let bom_xmp = format!("\u{feff}{SAMPLE_XMP}");
         let updated = update_xmp(&bom_xmp, &exposure(1.0)).unwrap();
         assert!(updated.starts_with('\u{feff}'));

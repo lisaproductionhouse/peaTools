@@ -16,7 +16,7 @@ use crate::i18n::{self, Strings, format_amount};
 use crate::state::AppState;
 use crate::ui::actions;
 use crate::ui::layout;
-use crate::ui::widgets::{Card, hint, inline_field};
+use crate::ui::widgets::{Card, inline_field};
 
 pub struct SettingsView {
     state: Entity<AppState>,
@@ -194,7 +194,6 @@ impl SettingsView {
                     .child(inline_field(t.settings_autostart, autostart_switch))
                     .child(inline_field(t.settings_tray, tray_switch)),
             )
-            .child(hint(t.settings_mock_note, cx))
             .into_any_element()
     }
 }

@@ -125,7 +125,9 @@ fn screen_header(screen: Screen, cost: Cost, lang: Lang, cx: &App) -> AnyElement
                 ),
         )
         .when(screen.shows_cost(), |this| {
-            this.child(CostBadge::new(cost, lang))
+            // Preset trừ phí theo từng file được chuyển.
+            let unit = (screen == Screen::Preset).then_some(t.cost_per_preset);
+            this.child(CostBadge::new(cost, lang).unit(unit))
         })
         .into_any_element()
 }

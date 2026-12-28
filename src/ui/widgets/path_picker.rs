@@ -23,6 +23,7 @@ pub struct PathPicker {
     browse_label: SharedString,
     clear_tooltip: SharedString,
     tag: Option<SharedString>,
+    keep_end: bool,
     disabled: bool,
     on_pick: Option<ClickHandler>,
     on_clear: Option<ClickHandler>,
@@ -40,6 +41,7 @@ impl PathPicker {
             browse_label: SharedString::default(),
             clear_tooltip: SharedString::default(),
             tag: None,
+            keep_end: false,
             disabled: false,
             on_pick: None,
             on_clear: None,
@@ -66,6 +68,12 @@ impl PathPicker {
     /// Nhãn nhỏ cạnh đường dẫn (vd. `TXT`, `Thư mục`).
     pub fn tag(mut self, tag: Option<&'static str>) -> Self {
         self.tag = tag.map(SharedString::from);
+        self
+    }
+
+    /// Đường dẫn dài hơn ô thì cắt phần ĐẦU thay vì phần cuối (giữ tên file).
+    pub fn keep_end(mut self, keep_end: bool) -> Self {
+        self.keep_end = keep_end;
         self
     }
 
@@ -144,7 +152,15 @@ impl RenderOnce for PathPicker {
                     .small()
                     .text_color(theme.muted_foreground),
             )
-            .child(text.flex_1().min_w_0().truncate().text_sm())
+            .child(
+                text.flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(self.keep_end && self.path.is_some(), |this| {
+                        this.text_ellipsis_start()
+                    })
+                    .text_sm(),
+            )
             .children(self.tag.clone().filter(|_| self.path.is_some()).map(|tag| {
                 div()
                     .flex_none()

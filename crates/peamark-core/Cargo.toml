@@ -1,6 +1,6 @@
 [package]
 name = "peamark-core"
-version = "0.0.1"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Logic xử lý của PeaTools: file, ảnh, preset, NLE và máy chủ (không phụ thuộc giao diện)"

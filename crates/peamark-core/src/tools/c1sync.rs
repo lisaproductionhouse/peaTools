@@ -8,8 +8,8 @@
 //!   `Rotation` chép góc xoay sang `tiff:Orientation`. White Balance vector → Temperature/Tint KHÔNG tính ở đây: bảng quy
 //!   đổi của peaSuite chỉ hiệu chỉnh trên một máy ảnh và chưa được kiểm chứng với dữ liệu Lightroom thật, nên giá trị do
 //!   server tính (đã gồm cả bù trừ Temp/Tint) được truyền vào `convert` và ghi nguyên.
-//! - `C1ToC1`: cộng bù trừ vào giá trị đang có của `.cos` và ghi vào đúng khối (`AL` hoặc `DL`) đang chứa nó. White
-//!   Balance của `.cos` là vector RGB, vòng quy đổi Kelvin/Tint hai chiều bị trôi nên ô WB luôn bị bỏ qua.
+//! - `C1ToC1`: cộng bù trừ vào style `.costyle`; thông số style chưa đặt thì thêm mới (xem `preset::update_costyle`).
+//!   White Balance của style chưa được chỉnh nên ô WB luôn bị bỏ qua.
 //! - `LrToLr`: cộng bù trừ vào giá trị đang có của `.xmp`; White Balance cộng thẳng vào Temperature/Tint rồi kẹp. Ô
 //!   Brightness luôn bị bỏ qua (XMP hiện đại không có thuộc tính này).
 //!
@@ -50,8 +50,8 @@ impl Plan<'_> {
     }
 }
 
-/// Nội dung MỚI của một file nguồn (`source` là `.cos` ở hai chế độ đầu, `.xmp` ở chế độ `LrToLr`). `server_wb` chỉ dùng ở
-/// C1 → LR khi tick White Balance: là Temperature/Tint cuối cùng (đã gồm bù trừ) do server tính.
+/// Nội dung MỚI của một file nguồn (`source` là `.cos` ở `C1ToLr`, `.costyle` ở `C1ToC1`, `.xmp` ở `LrToLr`).
+/// `server_wb` chỉ dùng ở C1 → LR khi tick White Balance: là Temperature/Tint cuối cùng (đã gồm bù trừ) do server tính.
 pub fn convert(plan: &Plan<'_>, source: &str, server_wb: Option<WhiteBalance>) -> Result<String, PresetError> {
     let checks = plan.effective_checks();
     let offsets = &plan.offsets;
@@ -71,8 +71,8 @@ pub fn convert(plan: &Plan<'_>, source: &str, server_wb: Option<WhiteBalance>) -
             preset::update_xmp(plan.template.unwrap_or(""), &picked)
         }
         C1Mode::C1ToC1 => {
-            let adjusted = adjust(&checks, offsets, &preset::parse_cos(source)?);
-            preset::update_cos(source, &adjusted)
+            let adjusted = adjust(&checks, offsets, &preset::parse_costyle(source)?);
+            preset::update_costyle(source, &adjusted)
         }
         C1Mode::LrToLr => {
             let adjusted = adjust(&checks, offsets, &preset::parse_xmp(source)?);
@@ -186,6 +186,17 @@ mod tests {
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>
+"#;
+
+    /// Style Capture One: chỉ có thông số đã đặt (không có `Brightness`, `Saturation`), thụt tab như file thật.
+    const COSTYLE: &str = r#"<?xml version="1.0"?>
+<SL Engine="1300">
+	<E K="Exposure" V="0.5" />
+	<E K="Name" V="Event" />
+	<E K="ShadowRecovery" V="15" />
+	<E K="WhiteBalanceTemperature" V="3821" />
+	<E K="WhiteBalanceTint" V="-6" />
+</SL>
 "#;
 
     /// Thêm thuộc tính `crs:Brightness` (Process Version 2010) vào XMP mẫu.
@@ -372,43 +383,40 @@ mod tests {
     // ----- C1 → C1 ------------------------------------------------------------------------------------------------
 
     #[test]
-    fn c1_to_c1_adds_offsets_in_the_layer_that_holds_each_value() {
+    fn c1_to_c1_adds_the_offsets_to_a_style_and_adds_the_keys_it_does_not_set() {
         let p = plan(C1Mode::C1ToC1, all_but_rotation(), offsets(0.1, 1, 500, 5, -20, 10), None);
-        let out = convert(&p, COS, None).unwrap();
-        let got = preset::parse_cos(&out).unwrap();
-        assert_eq!(got.exposure, Some(-0.2), "ghi vào AL: -0.3 + 0.1");
-        assert!(out.contains(r#"K="Exposure" V="0.2""#), "DL giữ nguyên baseline");
-        assert!(out.contains(r#"K="Exposure" V="-0.2""#) && !out.contains("0.19999"), "không có số lẻ thừa: {out}");
-        assert_eq!(got.saturation, Some(15.0));
-        assert_eq!(got.shadows, Some(-5.0));
-        assert_eq!(got.brightness, Some(1.0));
-        // Rotation, White Balance và mọi thứ không được chọn đều nguyên văn; ô WB bị khoá nên offset Temp/Tint vô tác dụng.
-        assert!(out.contains(r#"K="Rotation" V="90""#) && out.contains(r#"K="WhiteBalance" V="2;1;1.5""#));
+        let out = convert(&p, COSTYLE, None).unwrap();
+        let got = preset::parse_costyle(&out).unwrap();
+        assert_eq!(
+            (got.exposure, got.shadows, got.saturation, got.brightness),
+            (Some(0.6), Some(-5.0), Some(10.0), Some(1.0))
+        );
+        assert!(!out.contains("0.6000"), "không có số lẻ thừa: {out}");
+        // Ô WB bị khoá ở chế độ này nên offset Temp/Tint vô tác dụng.
+        assert!(
+            out.contains(r#"K="WhiteBalanceTemperature" V="3821""#) && out.contains(r#"K="WhiteBalanceTint" V="-6""#)
+        );
     }
 
     #[test]
     fn c1_to_c1_never_edits_white_balance_even_if_the_box_is_ticked() {
         let p =
             plan(C1Mode::C1ToC1, ticks(false, false, true, false, false, true), offsets(0.0, 0, 900, 90, 0, 0), None);
-        assert_eq!(convert(&p, COS, None).unwrap(), COS, "WB và Rotation bị khoá ở chế độ này");
+        assert_eq!(convert(&p, COSTYLE, None).unwrap(), COSTYLE, "WB và Rotation bị khoá ở chế độ này");
     }
 
     #[test]
-    fn c1_to_c1_clamps_exposure_to_what_capture_one_allows() {
+    fn c1_to_c1_clamps_to_what_capture_one_allows() {
         let p =
             plan(C1Mode::C1ToC1, ticks(true, false, false, false, true, false), offsets(5.0, 0, 0, 0, 0, -300), None);
-        let got = preset::parse_cos(&convert(&p, COS, None).unwrap()).unwrap();
+        let got = preset::parse_costyle(&convert(&p, COSTYLE, None).unwrap()).unwrap();
         assert_eq!((got.exposure, got.saturation), (Some(4.0), Some(-100.0)));
     }
 
     #[test]
-    fn c1_to_c1_treats_a_missing_brightness_as_nothing_to_edit() {
-        let cos = COS.replace("\t\t\t<E K=\"Brightness\" V=\"0\" />\n", "");
-        let p = plan(C1Mode::C1ToC1, all_but_rotation(), offsets(0.0, 20, 0, 0, 0, 0), None);
-        assert_eq!(convert(&p, &cos, None).unwrap(), cos, "không có khoá Brightness thì không tự thêm");
-        let no_saturation = COS.replace("\t\t\t<E K=\"Saturation\" V=\"5\" />\n", "");
-        let p = plan(C1Mode::C1ToC1, ticks(false, false, false, false, true, false), none(), None);
-        assert_eq!(convert(&p, &no_saturation, None), Err(PresetError::MissingAttribute("Saturation".into())));
+    fn c1_to_c1_only_accepts_styles() {
+        let p = plan(C1Mode::C1ToC1, all_but_rotation(), offsets(0.1, 0, 0, 0, 0, 0), None);
+        assert_eq!(convert(&p, COS, None), Err(PresetError::MissingElement("SL")), ".cos không còn là nguồn C1 → C1");
     }
 
     // ----- LR → LR ------------------------------------------------------------------------------------------------
@@ -465,7 +473,7 @@ mod tests {
 
     #[test]
     fn a_run_with_all_offsets_at_zero_changes_nothing() {
-        for (mode, source) in [(C1Mode::C1ToC1, COS), (C1Mode::LrToLr, XMP)] {
+        for (mode, source) in [(C1Mode::C1ToC1, COSTYLE), (C1Mode::LrToLr, XMP)] {
             let p = plan(mode, all_but_rotation(), none(), None);
             assert_eq!(convert(&p, source, None).unwrap(), source, "{mode:?}");
         }

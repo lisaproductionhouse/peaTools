@@ -78,8 +78,14 @@ pub enum LogStatus {
     Failed,
     /// Tên có trong danh sách lọc nhưng thư mục nguồn không có file nào khớp.
     Missing,
-    /// Đã chuyển đổi (Preset, C1 → XMP).
+    /// Đã chuyển đổi (Preset, C1 → XMP, NLE).
     Converted,
+    /// Đã chuyển nhưng không đọc được timecode nên dùng mặc định.
+    DefaultTc,
+    /// Bù trừ không làm preset thay đổi (không trừ phí).
+    Unchanged,
+    /// Lô dừng giữa chừng (huỷ / không trừ được phí) trước khi tới file này.
+    NotRun,
 }
 
 /// Một dòng trong "Nhật ký / Danh sách file kết quả".

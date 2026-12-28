@@ -87,13 +87,6 @@ pub enum MatchMode {
 impl MatchMode {
     /// Theo thứ tự hiển thị trên giao diện.
     pub const ALL: [MatchMode; 2] = [MatchMode::Exact, MatchMode::NameOnly];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            MatchMode::Exact => "opt_tr_match_exact",
-            MatchMode::NameOnly => "opt_tr_match_name",
-        }
-    }
 }
 
 /// Sao chép (giữ file gốc) hay di chuyển (xoá file gốc sau khi sang đích).
@@ -107,13 +100,6 @@ pub enum Action {
 
 impl Action {
     pub const ALL: [Action; 2] = [Action::Copy, Action::Move];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Action::Copy => "opt_tr_copy",
-            Action::Move => "opt_tr_move",
-        }
-    }
 }
 
 /// Cách xử lý khi thư mục đích đã có file cùng tên.
@@ -131,14 +117,6 @@ pub enum OnConflict {
 impl OnConflict {
     /// Theo thứ tự hiển thị trên giao diện (như màn của RAW Preset Toolkit).
     pub const ALL: [OnConflict; 3] = [OnConflict::Overwrite, OnConflict::Skip, OnConflict::KeepBoth];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            OnConflict::Overwrite => "opt_tr_overwrite",
-            OnConflict::Skip => "opt_tr_skip",
-            OnConflict::KeepBoth => "opt_tr_keep_both",
-        }
-    }
 }
 
 /// Đuôi file cần quét: bộ chọn đuôi dùng chung của hai tab Lọc file (quét thư mục nguồn) và Tạo list (liệt kê thư mục dự án).
@@ -705,7 +683,6 @@ pub fn run_each(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, tr};
 
     fn write(dir: &Path, name: &str, content: &str) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
@@ -746,22 +723,6 @@ mod tests {
         let list = FilterList::from_text(list);
         let plan = plan(source, &source.join("__dest__"), &only(ext_list), true, Some((&list, mode)));
         (names(&plan.files), plan.missing)
-    }
-
-    // ---- Giao diện: nhãn và đuôi file ----
-
-    #[test]
-    fn option_labels_exist_in_every_language() {
-        for lang in Lang::ALL {
-            for key in MatchMode::ALL
-                .iter()
-                .map(|m| m.label_key())
-                .chain(Action::ALL.iter().map(|a| a.label_key()))
-                .chain(OnConflict::ALL.iter().map(|c| c.label_key()))
-            {
-                assert_ne!(tr(lang, key), key, "thiếu chữ cho {key}");
-            }
-        }
     }
 
     #[test]

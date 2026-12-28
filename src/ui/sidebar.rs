@@ -62,14 +62,14 @@ impl AppShell {
 fn nav_cost_hint(cost: Cost, cx: &App) -> AnyElement {
     match cost {
         Cost::Free => div().into_any_element(),
-        Cost::PerUse(amount) => h_flex()
+        Cost::PerUse(price) => h_flex()
             .gap_0p5()
             .items_center()
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(cx.theme().warning)
             .child(Icon::new(Lucide::Zap).xsmall())
-            .child(amount.to_string())
+            .child(price.amount_text())
             .into_any_element(),
     }
 }
@@ -116,11 +116,14 @@ fn account_card(
                 .child(Avatar::new().name(account.email.clone()).small())
                 .child(
                     div()
+                        .id("account-email")
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .on_click(|_, _, cx| cx.open_url(peamark_core::consts::ACCOUNT_URL))
                         .child(account.email.clone()),
                 )
                 .child(

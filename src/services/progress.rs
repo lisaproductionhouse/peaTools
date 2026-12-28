@@ -1,7 +1,10 @@
 //! Kênh báo tiến độ / huỷ giữa luồng xử lý nền và giao diện.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::domain::JobProgress;
 
@@ -9,6 +12,13 @@ use crate::domain::JobProgress;
 struct Shared {
     progress: Mutex<JobProgress>,
     cancelled: AtomicBool,
+    question: Mutex<Option<FileQuestion>>,
+}
+
+/// Tác vụ đang chờ người dùng chỉ một file bị thiếu (relink). Bỏ `reply` = không chọn.
+pub struct FileQuestion {
+    pub name: String,
+    pub reply: mpsc::Sender<PathBuf>,
 }
 
 /// `Processor` gọi `report` để báo tiến độ và kiểm tra `is_cancelled` để dừng sớm;
@@ -42,6 +52,38 @@ impl ProgressHandle {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Gọi từ luồng nền: chờ giao diện trả lời (`None` nếu người dùng bỏ qua hoặc huỷ tác vụ).
+    pub fn ask_file(&self, name: &str) -> Option<PathBuf> {
+        let (reply, answer) = mpsc::channel();
+        *self.question() = Some(FileQuestion {
+            name: name.to_owned(),
+            reply,
+        });
+        loop {
+            match answer.recv_timeout(Duration::from_millis(200)) {
+                Ok(path) => return Some(path),
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) if self.is_cancelled() => {
+                    self.question().take();
+                    return None;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    /// Lấy câu hỏi đang chờ (giao diện mở hộp chọn file).
+    pub fn take_question(&self) -> Option<FileQuestion> {
+        self.question().take()
+    }
+
+    fn question(&self) -> std::sync::MutexGuard<'_, Option<FileQuestion>> {
+        self.shared
+            .question
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn cancel(&self) {

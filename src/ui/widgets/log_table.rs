@@ -66,6 +66,9 @@ fn log_row(entry: &LogEntry, t: &'static Strings, cx: &App) -> AnyElement {
         LogStatus::Failed => (Lucide::CircleX, theme.danger, t.log_failed),
         LogStatus::Missing => (Lucide::SearchX, theme.warning, t.log_missing),
         LogStatus::Converted => (Lucide::CircleCheck, theme.success, t.log_converted),
+        LogStatus::DefaultTc => (Lucide::TriangleAlert, theme.warning, t.log_default_tc),
+        LogStatus::Unchanged => (Lucide::Equal, theme.muted_foreground, t.log_unchanged),
+        LogStatus::NotRun => (Lucide::CircleMinus, theme.warning, t.log_not_run),
     };
     let detail_color = if entry.status == LogStatus::Failed {
         theme.danger
