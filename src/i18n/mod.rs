@@ -107,6 +107,7 @@ pub struct Strings {
     pub err_same_folder: &'static str,
     pub err_nothing_to_scan: &'static str,
     pub err_nothing_to_change: &'static str,
+    pub err_no_stored_wb: &'static str,
     pub done_nle: &'static str,
     pub done_preset_convert: &'static str,
     pub done_preset_adjust: &'static str,
@@ -148,6 +149,8 @@ pub struct Strings {
     pub hint_wrong_lr_c1: &'static str,
     pub hint_wrong_c1_c1: &'static str,
     pub hint_wrong_lr_lr: &'static str,
+    /// Ghi chú nhật ký, `{keys}` là "WB", "Tint" hoặc cả hai.
+    pub preset_unstored_wb: &'static str,
     pub preset_card_offsets: &'static str,
     pub preset_run: &'static str,
     pub hint_pick_source: &'static str,

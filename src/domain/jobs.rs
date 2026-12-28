@@ -225,6 +225,8 @@ pub enum Reason {
     NothingToScan,
     /// Bù trừ không làm preset nào thay đổi (nên không trừ phí).
     NothingToChange,
+    /// Chỉ bù WB / Tint mà style không lưu sẵn (nên không trừ phí).
+    NoStoredWhiteBalance,
     NotSignedIn,
     UpdateRequired,
     /// Máy chủ không cho trừ phí mà không nói lý do.

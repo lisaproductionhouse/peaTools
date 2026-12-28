@@ -75,12 +75,6 @@ impl C1Mode {
         !self.needs_template()
     }
 
-    /// `C1ToC1`: chưa chỉnh White Balance của `.costyle` (`WhiteBalanceTemperature` / `WhiteBalanceTint`) nên ô WB bị
-    /// khoá (và bỏ tick).
-    pub fn wb_locked(self) -> bool {
-        self == C1Mode::C1ToC1
-    }
-
     /// `LrToLr`: XMP hiện đại không có thuộc tính Brightness riêng nên ô Brightness bị khoá (và bỏ tick).
     pub fn brightness_locked(self) -> bool {
         self == C1Mode::LrToLr
@@ -143,11 +137,6 @@ impl PresetMode {
         self.batch_mode().is_some()
     }
 
-    /// Ô White Balance bị khoá (và bỏ tick) ở C1 → C1 (xem [`C1Mode::wb_locked`]).
-    pub fn wb_locked(self) -> bool {
-        self.batch_mode().is_some_and(C1Mode::wb_locked)
-    }
-
     /// Ô Brightness bị khoá (và bỏ tick) ở LR → LR: XMP hiện đại không có thuộc tính Brightness riêng.
     pub fn brightness_locked(self) -> bool {
         self.batch_mode().is_some_and(C1Mode::brightness_locked)
@@ -177,9 +166,6 @@ impl C1Checks {
     /// `c1x_toggle_mode`: đổi chế độ thì ô bị khoá được bỏ tick. Khi đổi sang chế độ khác, ô chỉ được mở khoá chứ KHÔNG
     /// được tick lại (Python chỉ `configure(state="normal")`).
     pub fn on_mode_selected(&mut self, mode: C1Mode) {
-        if mode.wb_locked() {
-            self.wb = false;
-        }
         if mode.brightness_locked() {
             self.brightness = false;
         }
@@ -814,12 +800,12 @@ mod tests {
     fn mode_changes_untick_locked_options_but_never_tick_them_back() {
         let mut checks = C1Checks::default();
         checks.on_mode_selected(C1Mode::C1ToC1);
-        assert!(!checks.wb && checks.brightness);
-        checks.on_mode_selected(C1Mode::C1ToLr);
-        assert!(!checks.wb, "mở khoá nhưng không tick lại");
+        assert!(checks.wb && checks.brightness);
         checks.on_mode_selected(C1Mode::LrToLr);
-        assert!(!checks.brightness && !checks.wb && checks.exposure && checks.shadows && checks.saturation);
-        assert!(C1Mode::C1ToC1.wb_locked() && !C1Mode::C1ToLr.wb_locked() && !C1Mode::LrToLr.wb_locked());
+        assert!(!checks.brightness);
+        checks.on_mode_selected(C1Mode::C1ToLr);
+        assert!(!checks.brightness, "mở khoá nhưng không tick lại");
+        assert!(checks.wb && checks.exposure && checks.shadows && checks.saturation);
         assert!(C1Mode::LrToLr.brightness_locked() && !C1Mode::C1ToC1.brightness_locked());
     }
 
@@ -1383,7 +1369,6 @@ mod tests {
         assert_eq!(PresetMode::ALL.map(PresetMode::has_params), [false, true, true]);
         // Giá giữ đúng khoá của công cụ cũ: LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ từng thuộc C1 → XMP là `c1_xmp`.
         assert_eq!(PresetMode::ALL.map(PresetMode::cost_key), ["lr_c1", "c1_xmp", "c1_xmp"]);
-        assert_eq!(PresetMode::ALL.map(PresetMode::wb_locked), [false, true, false]);
         assert_eq!(PresetMode::ALL.map(PresetMode::brightness_locked), [false, false, true]);
         // Hai chế độ có thông số đều là chế độ sửa tại chỗ: không cần file mẫu, ô Rotation bị khoá.
         for mode in PresetMode::ALL.into_iter().filter_map(PresetMode::batch_mode) {

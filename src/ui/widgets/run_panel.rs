@@ -579,6 +579,7 @@ fn error_text(error: &JobError, t: &'static Strings) -> String {
         JobError::Known(Reason::SameFolder) => t.err_same_folder,
         JobError::Known(Reason::NothingToScan) => t.err_nothing_to_scan,
         JobError::Known(Reason::NothingToChange) => t.err_nothing_to_change,
+        JobError::Known(Reason::NoStoredWhiteBalance) => t.err_no_stored_wb,
         JobError::Known(Reason::NotSignedIn) => t.err_not_signed_in,
         JobError::Known(Reason::UpdateRequired) => t.err_update_required,
         JobError::Known(Reason::PayFailed) => t.err_pay_failed,

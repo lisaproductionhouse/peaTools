@@ -23,6 +23,14 @@ const COSTYLE: &str = r#"<?xml version="1.0"?>
 </SL>
 "#;
 
+const COSTYLE_WB: &str = r#"<?xml version="1.0"?>
+<SL Engine="1300">
+	<E K="Exposure" V="0.2" />
+	<E K="WhiteBalanceTemperature" V="3821" />
+	<E K="WhiteBalanceTint" V="-6" />
+</SL>
+"#;
+
 const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
@@ -257,6 +265,82 @@ fn wrong_files_and_runs_without_changes_are_not_charged() {
     assert!(fake.requests_to("/deduct_balance.php").is_empty());
     assert_eq!(read(&folder.join("A.costyle")), COSTYLE);
     assert_eq!(backups(&folder), 0);
+}
+
+#[test]
+fn c1_to_c1_offsets_white_balance_only_where_the_style_stores_it() {
+    let dir = tempdir().unwrap();
+    let (fake, _, processor) = setup(dir.path());
+    let styles = [("CoWB.costyle", COSTYLE_WB), ("Trong.costyle", COSTYLE)];
+    let folder = folder_with(dir.path(), &styles);
+    let request = preset(
+        PresetMode::C1ToC1,
+        PresetSource::Folder(folder.clone()),
+        vec![(Param::Wb, 200.0), (Param::Tint, 2.0)],
+    );
+    let report = run(&processor, request).unwrap();
+
+    assert_eq!((report.processed, report.skipped), (1, 1));
+    assert_eq!(fake.requests_to("/deduct_balance.php").len(), 1);
+    let edited = read(&folder.join("CoWB.costyle"));
+    assert!(edited.contains(r#"K="WhiteBalanceTemperature" V="4021""#));
+    assert!(edited.contains(r#"K="WhiteBalanceTint" V="-4""#));
+    assert_eq!(
+        read(&folder.join("Trong.costyle")),
+        COSTYLE,
+        "không tự đặt WB"
+    );
+    let JobPayload::Log(log) = &*report.payload else {
+        panic!("expected a log")
+    };
+    assert_eq!(log[0].status, LogStatus::Unchanged);
+    assert_eq!(log[0].detail, "Không lưu sẵn WB, Tint");
+}
+
+#[test]
+fn c1_to_c1_tint_works_on_its_own() {
+    let dir = tempdir().unwrap();
+    let (_, _, processor) = setup(dir.path());
+    let folder = folder_with(dir.path(), &[("A.costyle", COSTYLE_WB)]);
+    let request = preset(
+        PresetMode::C1ToC1,
+        PresetSource::File(folder.join("A.costyle")),
+        vec![(Param::Tint, 3.0)],
+    );
+
+    assert_eq!(run(&processor, request).unwrap().processed, 1);
+    let expected = COSTYLE_WB.replace(r#"V="-6""#, r#"V="-3""#);
+    assert_eq!(
+        read(&folder.join("A.costyle")),
+        expected,
+        "Kelvin giữ nguyên"
+    );
+}
+
+#[test]
+fn a_style_without_white_balance_is_reported_and_only_charged_for_other_changes() {
+    let dir = tempdir().unwrap();
+    let (fake, _, processor) = setup(dir.path());
+    let folder = folder_with(dir.path(), &[("A.costyle", COSTYLE)]);
+    let request = |offsets| {
+        let file = PresetSource::File(folder.join("A.costyle"));
+        preset(PresetMode::C1ToC1, file, offsets)
+    };
+
+    assert_eq!(
+        run(&processor, request(vec![(Param::Wb, 200.0)])).unwrap_err(),
+        JobError::Known(Reason::NoStoredWhiteBalance)
+    );
+    assert!(fake.requests_to("/deduct_balance.php").is_empty());
+
+    let offsets = vec![(Param::Wb, 200.0), (Param::Exposure, 0.5)];
+    let report = run(&processor, request(offsets)).unwrap();
+    let JobPayload::Log(log) = &*report.payload else {
+        panic!("expected a log")
+    };
+    assert_eq!(log[0].detail, "Không lưu sẵn WB · .bak");
+    assert_eq!(fake.requests_to("/deduct_balance.php").len(), 1);
+    assert!(!read(&folder.join("A.costyle")).contains("WhiteBalance"));
 }
 
 #[test]

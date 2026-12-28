@@ -19,7 +19,8 @@
 //!   đã tăng phơi sáng +0.4 EV có THÊM `<AL><E K="Exposure" V="0.4"/></AL>` còn ảnh kia không có khoá `Exposure` ở `AL`.
 //!   Chỉ đọc `DL` sẽ trả về cùng một phơi sáng cho cả hai ảnh.
 //! - `.costyle`: các mục `<E K="..." V="..."/>` nằm trực tiếp trong `<SL>`. Style chỉ lưu thông số nó đặt, nên khoá
-//!   thiếu nghĩa là 0; khi cần bù trừ thì thêm mục mới vào đúng thứ tự ABC như Capture One ghi.
+//!   thiếu nghĩa là 0; khi cần bù trừ thì thêm mục mới vào đúng thứ tự ABC như Capture One ghi. Riêng White Balance
+//!   (`WhiteBalanceTemperature` theo Kelvin, `WhiteBalanceTint`) không có giá trị 0 nên chỉ bù trừ khi style đã lưu.
 
 use std::{fmt, ops::Range};
 
@@ -58,6 +59,10 @@ pub const ADOBE_TEMPERATURE: Bounds = Bounds::new(2000.0, 50000.0);
 pub const ADOBE_TINT: Bounds = Bounds::new(-150.0, 150.0);
 /// `Exposure` của Capture One: −4 … +4 EV (thanh trượt của C1; hẹp hơn Lightroom nên kẹp chặt hơn cho an toàn).
 pub const CAPTURE_ONE_EXPOSURE: Bounds = Bounds::new(-4.0, 4.0);
+/// `WhiteBalanceTemperature` của Capture One: 800 … 14000 K (thanh Kelvin).
+pub const CAPTURE_ONE_KELVIN: Bounds = Bounds::new(800.0, 14000.0);
+/// `WhiteBalanceTint` của Capture One: −50 … +50 (thanh Tint).
+pub const CAPTURE_ONE_TINT: Bounds = Bounds::new(-50.0, 50.0);
 /// Saturation, Shadows và Brightness của cả hai phần mềm: −100 … +100.
 pub const SLIDER_100: Bounds = Bounds::new(-100.0, 100.0);
 
@@ -133,8 +138,8 @@ pub struct Params {
     pub saturation: Option<f64>,
     pub brightness: Option<f64>,
     pub shadows: Option<f64>,
-    /// Chỉ dùng cho `.xmp`. `.cos` lưu White Balance dạng vector RGB nên `parse_cos` luôn trả `None`; White Balance
-    /// của `.costyle` chưa được chỉnh nên `parse_costyle` / `update_costyle` cũng bỏ qua trường này.
+    /// Chỉ dùng cho `.xmp`. `.cos` lưu White Balance dạng vector RGB nên `parse_cos` luôn trả `None`; `.costyle` xử lý
+    /// White Balance riêng (`costyle_white_balance` / `shift_costyle_white_balance`).
     pub white_balance: Option<WhiteBalance>,
     pub rotation: Option<Rotation>,
 }
@@ -406,7 +411,7 @@ pub fn parse_costyle(content: &str) -> Result<Params, PresetError> {
 
 /// Ghi các thông số `Some` của `params` vào bản sao của style `original`, trả về nội dung MỚI (kẹp về khoảng hợp lệ của
 /// Capture One). Khoá có sẵn thì chỉ thay giá trị; khoá chưa có thì thêm mục mới, trừ khi giá trị là 0 (giống như không
-/// đặt). `white_balance` và `rotation` bị bỏ qua.
+/// đặt). `white_balance` (xem `shift_costyle_white_balance`) và `rotation` bị bỏ qua.
 pub fn update_costyle(original: &str, params: &Params) -> Result<String, PresetError> {
     let doc = parse_document(original)?;
     let style = costyle_root(&doc)?;
@@ -438,6 +443,39 @@ pub fn update_costyle(original: &str, params: &Params) -> Result<String, PresetE
         match edits.iter_mut().find(|(range, _)| *range == (at..at)) {
             Some((_, pending)) => pending.push_str(&text),
             None => edits.push((at..at, text)),
+        }
+    }
+    Ok(apply_edits(original, edits))
+}
+
+const COSTYLE_KELVIN: &str = "WhiteBalanceTemperature";
+const COSTYLE_TINT: &str = "WhiteBalanceTint";
+
+/// (Kelvin, Tint) mà style lưu sẵn; `None` là style không đặt (Capture One giữ White Balance của từng ảnh).
+pub fn costyle_white_balance(content: &str) -> Result<(Option<f64>, Option<f64>), PresetError> {
+    let doc = parse_document(content)?;
+    let style = costyle_root(&doc)?;
+    let number = |key| find_cos_entry(style, key).and_then(|entry| entry.attribute("V")).and_then(parse_number);
+    Ok((number(COSTYLE_KELVIN), number(COSTYLE_TINT)))
+}
+
+/// Cộng bù trừ vào Kelvin và Tint mà style ĐÃ lưu, trả về nội dung MỚI. Khoá không có thì giữ nguyên: không có giá trị
+/// gốc để cộng, tự đặt số sẽ đè White Balance của mọi ảnh. Bù 0 thì không đụng tới. Kết quả kẹp theo thanh trượt của
+/// Capture One, nhưng giá trị sẵn đã ngoài khoảng (ống hút màu cho được) không bị kéo ngược lại.
+pub fn shift_costyle_white_balance(original: &str, temperature: f64, tint: f64) -> Result<String, PresetError> {
+    let doc = parse_document(original)?;
+    let style = costyle_root(&doc)?;
+    let wanted = [(COSTYLE_KELVIN, temperature, CAPTURE_ONE_KELVIN), (COSTYLE_TINT, tint, CAPTURE_ONE_TINT)];
+    let mut edits = Vec::new();
+    for (key, offset, bounds) in wanted {
+        if offset == 0.0 {
+            continue;
+        }
+        let Some(attr) = find_cos_entry(style, key).and_then(|entry| entry.attribute_node("V")) else { continue };
+        let Some(old) = parse_number(attr.value()) else { continue };
+        let new = Bounds::new(bounds.min.min(old), bounds.max.max(old)).clamp(old + offset);
+        if !same_number(attr.value(), new, COS_DECIMALS) {
+            edits.push((attr.range_value(), format_cos_number(new)));
         }
     }
     Ok(apply_edits(original, edits))
@@ -713,6 +751,35 @@ mod tests {
         };
         let expected = SAMPLE_COSTYLE.replace("0.666423320770264", "1").replace("-13.1386804580688", "-3.5");
         assert_eq!(update_costyle(SAMPLE_COSTYLE, &change).unwrap(), expected);
+    }
+
+    #[test]
+    fn costyle_white_balance_is_shifted_only_where_stored() {
+        assert_eq!(costyle_white_balance(SAMPLE_COSTYLE).unwrap(), (Some(3821.2353515625), Some(-6.05588817596436)));
+        let expected =
+            SAMPLE_COSTYLE.replace("3821.2353515625", "4021.235352").replace("-6.05588817596436", "-4.055888");
+        assert_eq!(shift_costyle_white_balance(SAMPLE_COSTYLE, 200.0, 2.0).unwrap(), expected);
+        // Bù 0 thì giữ nguyên từng ký tự; style không lưu thì không tự đặt.
+        assert_eq!(shift_costyle_white_balance(SAMPLE_COSTYLE, 0.0, 0.0).unwrap(), SAMPLE_COSTYLE);
+        let bare = "<SL><E K=\"Name\" V=\"x\" /></SL>";
+        assert_eq!(costyle_white_balance(bare).unwrap(), (None, None));
+        assert_eq!(shift_costyle_white_balance(bare, 200.0, 2.0).unwrap(), bare);
+        assert_eq!(shift_costyle_white_balance(SAMPLE_COS, 1.0, 0.0), Err(PresetError::MissingElement("SL")));
+    }
+
+    #[test]
+    fn costyle_white_balance_is_clamped_without_pulling_stored_values_back() {
+        let style = |kelvin: &str, tint: &str| {
+            format!(
+                "<SL><E K=\"WhiteBalanceTemperature\" V=\"{kelvin}\"/><E K=\"WhiteBalanceTint\" V=\"{tint}\"/></SL>"
+            )
+        };
+        let shift = |from: String, kelvin, tint| shift_costyle_white_balance(&from, kelvin, tint).unwrap();
+        assert_eq!(shift(style("5000", "40"), 20_000.0, 30.0), style("14000", "50"));
+        assert_eq!(shift(style("900", "-45"), -500.0, -30.0), style("800", "-50"));
+        // Ống hút màu cho tint 70: cộng thêm thì đứng yên, trừ bớt vẫn được.
+        assert_eq!(shift(style("5000", "70"), 0.0, 5.0), style("5000", "70"));
+        assert_eq!(shift(style("5000", "70"), 0.0, -5.0), style("5000", "65"));
     }
 
     #[test]

@@ -16,6 +16,7 @@ use peamark_core::tools::convert::{
 use peamark_core::tools::nle::capcut::{self, ClipReport, Settings};
 use peamark_core::tools::nle::relink::Relink;
 use peamark_core::tools::nle::{self, NleApp, NleFailure, NleMode, save, timecode};
+use peamark_core::tools::preset::costyle_white_balance;
 use peamark_core::tools::{pytext, wbquery};
 use serde_json::json;
 
@@ -34,6 +35,8 @@ struct Done {
     failed: usize,
     /// Không xử lý nhưng không phải lỗi (không đổi gì / chưa tới lượt).
     skipped: usize,
+    /// Trong đó số file không đổi vì style không lưu WB / Tint.
+    unstored: usize,
     output_dir: Option<PathBuf>,
     backup_dir: Option<PathBuf>,
     /// Thông báo của lỗi đầu tiên (dùng khi không file nào thành công).
@@ -86,11 +89,14 @@ impl Done {
 
     fn report(self, kind: JobKind, started: Instant) -> Result<JobReport, JobError> {
         if self.ok == 0 {
-            return Err(match self.first_error {
-                Some(error) => JobError::Failed(error),
-                None if self.skipped > 0 => JobError::Known(Reason::NothingToChange),
-                None => JobError::Known(Reason::NothingToScan),
-            });
+            let reason = match self.skipped {
+                0 => Reason::NothingToScan,
+                n if n == self.unstored => Reason::NoStoredWhiteBalance,
+                _ => Reason::NothingToChange,
+            };
+            return Err(self
+                .first_error
+                .map_or(JobError::Known(reason), JobError::Failed));
         }
         Ok(JobReport {
             kind,
@@ -168,22 +174,32 @@ fn adjust_in_place(
     let items = convert::read_sources(mode, folder, names, |name, e| {
         done.fail(name, e.to_string());
     });
-    let (checks, offsets) = adjustments(params);
+    let (mut checks, offsets) = adjustments(params);
+    // Style lưu Kelvin và Tint riêng nên ô Tint dùng được một mình (ô không tick thì bù 0).
+    if mode == C1Mode::C1ToC1 {
+        checks.wb |= offsets.tint != 0;
+    }
     let plan = Plan {
         mode,
         checks,
         offsets,
         template: None,
     };
-    // (tên file, nội dung mới) của các preset thực sự thay đổi.
+    let t = i18n::strings(server.lang());
+    // (tên file, nội dung mới, ghi chú) của các preset thực sự thay đổi.
     let mut changes = Vec::new();
     for item in &items {
         let name = item.filename.as_str();
+        let note = (mode == C1Mode::C1ToC1)
+            .then(|| unstored_white_balance(&item.cos_data, &offsets))
+            .filter(|keys| !keys.is_empty())
+            .map(|keys| t.preset_unstored_wb.replace("{keys}", &keys.join(", ")));
         match c1sync::convert(&plan, &item.cos_data, None) {
             Ok(content) if content == item.cos_data => {
-                done.skip(folder, name, LogStatus::Unchanged, String::new());
+                done.unstored += usize::from(note.is_some());
+                done.skip(folder, name, LogStatus::Unchanged, note.unwrap_or_default());
             }
-            Ok(content) if is_plain_file_name(name) => changes.push((name, content)),
+            Ok(content) if is_plain_file_name(name) => changes.push((name, content, note)),
             Ok(_) => done.fail(name, "Tên file không hợp lệ".into()),
             Err(error) => done.fail(name, error.to_string()),
         }
@@ -212,7 +228,7 @@ fn adjust_in_place(
     // Đã trả phí mà không ghi được vào thư mục nguồn.
     let mut rescued: Option<(u32, PathBuf)> = None;
 
-    for (name, content) in &changes {
+    for (name, content, note) in &changes {
         progress.report(paid as u32, total, *name);
         let charge = if progress.is_cancelled() {
             Err(JobError::Cancelled)
@@ -238,6 +254,10 @@ fn adjust_in_place(
         match writer.write(name, content) {
             ItemOutcome::Updated { .. } => {
                 done.succeed(name, &folder.join(name), true);
+                // Tên file đã có ở cột riêng nên ghi chú thay chỗ tên file trong chi tiết.
+                if let (Some(note), Some(entry)) = (note, done.log.last_mut()) {
+                    entry.detail = format!("{note} · .bak");
+                }
                 done.backup_dir = Some(backup_dir.clone());
             }
             _ => {
@@ -247,7 +267,7 @@ fn adjust_in_place(
         }
     }
     if let Some(reason) = stopped {
-        for (name, _) in &changes[paid..] {
+        for (name, ..) in &changes[paid..] {
             done.skip(folder, name, LogStatus::NotRun, reason.clone());
         }
     }
@@ -261,6 +281,19 @@ fn adjust_in_place(
         return Err(JobError::Unsaved { count, dir });
     }
     Ok(done)
+}
+
+/// Nhãn các ô WB / Tint được bù nhưng style không lưu sẵn giá trị để cộng.
+fn unstored_white_balance(content: &str, offsets: &C1Offsets) -> Vec<&'static str> {
+    let (temperature, tint) = costyle_white_balance(content).unwrap_or_default();
+    [
+        (Param::Wb, offsets.temp, temperature),
+        (Param::Tint, offsets.tint, tint),
+    ]
+    .into_iter()
+    .filter(|(_, offset, stored)| *offset != 0 && stored.is_none())
+    .map(|(param, ..)| param.label())
+    .collect()
 }
 
 /// Ghi chú cho các file chưa xử lý khi một lô dừng giữa chừng.

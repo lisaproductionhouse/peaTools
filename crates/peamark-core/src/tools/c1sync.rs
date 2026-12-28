@@ -9,7 +9,7 @@
 //!   đổi của peaSuite chỉ hiệu chỉnh trên một máy ảnh và chưa được kiểm chứng với dữ liệu Lightroom thật, nên giá trị do
 //!   server tính (đã gồm cả bù trừ Temp/Tint) được truyền vào `convert` và ghi nguyên.
 //! - `C1ToC1`: cộng bù trừ vào style `.costyle`; thông số style chưa đặt thì thêm mới (xem `preset::update_costyle`).
-//!   White Balance của style chưa được chỉnh nên ô WB luôn bị bỏ qua.
+//!   White Balance chỉ cộng vào Kelvin/Tint style đã lưu (xem `preset::shift_costyle_white_balance`).
 //! - `LrToLr`: cộng bù trừ vào giá trị đang có của `.xmp`; White Balance cộng thẳng vào Temperature/Tint rồi kẹp. Ô
 //!   Brightness luôn bị bỏ qua (XMP hiện đại không có thuộc tính này).
 //!
@@ -36,7 +36,6 @@ impl Plan<'_> {
     pub fn effective_checks(&self) -> C1Checks {
         let checks = self.checks;
         C1Checks {
-            wb: checks.wb && !self.mode.wb_locked(),
             brightness: checks.brightness && !self.mode.brightness_locked(),
             rotation: checks.rotation && !self.mode.rotation_locked(),
             ..checks
@@ -72,7 +71,11 @@ pub fn convert(plan: &Plan<'_>, source: &str, server_wb: Option<WhiteBalance>) -
         }
         C1Mode::C1ToC1 => {
             let adjusted = adjust(&checks, offsets, &preset::parse_costyle(source)?);
-            preset::update_costyle(source, &adjusted)
+            let updated = preset::update_costyle(source, &adjusted)?;
+            if !checks.wb {
+                return Ok(updated);
+            }
+            preset::shift_costyle_white_balance(&updated, offsets.temp as f64, offsets.tint as f64)
         }
         C1Mode::LrToLr => {
             let adjusted = adjust(&checks, offsets, &preset::parse_xmp(source)?);
@@ -392,17 +395,21 @@ mod tests {
             (Some(0.6), Some(-5.0), Some(10.0), Some(1.0))
         );
         assert!(!out.contains("0.6000"), "không có số lẻ thừa: {out}");
-        // Ô WB bị khoá ở chế độ này nên offset Temp/Tint vô tác dụng.
-        assert!(
-            out.contains(r#"K="WhiteBalanceTemperature" V="3821""#) && out.contains(r#"K="WhiteBalanceTint" V="-6""#)
-        );
+        assert_eq!(preset::costyle_white_balance(&out).unwrap(), (Some(4321.0), Some(-1.0)));
     }
 
     #[test]
-    fn c1_to_c1_never_edits_white_balance_even_if_the_box_is_ticked() {
-        let p =
-            plan(C1Mode::C1ToC1, ticks(false, false, true, false, false, true), offsets(0.0, 0, 900, 90, 0, 0), None);
-        assert_eq!(convert(&p, COSTYLE, None).unwrap(), COSTYLE, "WB và Rotation bị khoá ở chế độ này");
+    fn c1_to_c1_shifts_white_balance_only_when_ticked_and_stored() {
+        let wb_only = ticks(false, false, true, false, false, true);
+        let p = plan(C1Mode::C1ToC1, wb_only, offsets(0.0, 0, 900, 90, 0, 0), None);
+        let got = preset::costyle_white_balance(&convert(&p, COSTYLE, None).unwrap()).unwrap();
+        assert_eq!(got, (Some(4721.0), Some(50.0)), "-6 + 90 kẹp ở 50");
+        let bare = r#"<SL><E K="Exposure" V="0.5" /></SL>"#;
+        assert_eq!(convert(&p, bare, None).unwrap(), bare, "không tự đặt White Balance");
+
+        let unticked = C1Checks { wb: false, ..all_but_rotation() };
+        let p = plan(C1Mode::C1ToC1, unticked, offsets(0.0, 0, 900, 90, 0, 0), None);
+        assert_eq!(convert(&p, COSTYLE, None).unwrap(), COSTYLE);
     }
 
     #[test]

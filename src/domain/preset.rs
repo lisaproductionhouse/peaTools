@@ -67,8 +67,7 @@ impl PresetMode {
     /// Thông số không áp dụng được ở chế độ này (tự động khoá).
     pub const fn locked_param(self) -> Option<Param> {
         match self {
-            PresetMode::LrToC1 => None,
-            PresetMode::C1ToC1 => Some(Param::Wb),
+            PresetMode::LrToC1 | PresetMode::C1ToC1 => None,
             PresetMode::LrToLr => Some(Param::Brightness),
         }
     }
@@ -95,9 +94,9 @@ mod tests {
     }
 
     #[test]
-    fn locks_wb_for_c1_and_brightness_for_lr() {
+    fn only_lr_to_lr_locks_a_param() {
         assert_eq!(PresetMode::LrToC1.locked_param(), None);
-        assert_eq!(PresetMode::C1ToC1.locked_param(), Some(Param::Wb));
+        assert_eq!(PresetMode::C1ToC1.locked_param(), None);
         assert_eq!(PresetMode::LrToLr.locked_param(), Some(Param::Brightness));
     }
 }
