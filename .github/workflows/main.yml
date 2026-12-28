@@ -5,6 +5,9 @@ on:
     branches: [ "tauri" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -20,6 +23,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Fix @tauri-apps/plugin-http version mismatch
+        run: npm install --no-save @tauri-apps/plugin-http@^2.6.0
 
       - name: Build Tauri app (Windows)
         uses: tauri-apps/tauri-action@v0
@@ -54,6 +60,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Fix @tauri-apps/plugin-http version mismatch
+        run: npm install --no-save @tauri-apps/plugin-http@^2.6.0
 
       - name: Build Tauri app (macOS)
         uses: tauri-apps/tauri-action@v0
