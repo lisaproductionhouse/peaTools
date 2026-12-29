@@ -227,7 +227,9 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "界面主题",
     settings_autostart: "随 Windows 启动",
     settings_tray: "关闭窗口时最小化到托盘",
-    settings_mock_note: "“开机启动”已写入系统。最小化到托盘：已保存选项，托盘图标将在后续阶段接入。",
+    settings_tray_note: "开启“最小化到托盘”后，点击关闭按钮会将应用隐藏到系统托盘；点击托盘图标即可重新打开。",
+    tray_open: "打开 PeaTools",
+    tray_quit: "退出",
 
     // — Thành phần form mở rộng —
     card_project_dir: "项目文件夹",

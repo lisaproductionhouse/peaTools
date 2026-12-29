@@ -14,5 +14,6 @@ mod views;
 mod widgets;
 
 pub mod theme;
+pub mod tray;
 
 pub use shell::AppShell;

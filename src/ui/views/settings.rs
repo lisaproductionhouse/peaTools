@@ -194,7 +194,7 @@ impl SettingsView {
                     .child(inline_field(t.settings_autostart, autostart_switch))
                     .child(inline_field(t.settings_tray, tray_switch)),
             )
-            .child(hint(t.settings_mock_note, cx))
+            .child(hint(t.settings_tray_note, cx))
             .into_any_element()
     }
 }

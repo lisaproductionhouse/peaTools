@@ -227,7 +227,9 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "Giao diện",
     settings_autostart: "Khởi động cùng Windows",
     settings_tray: "Thu nhỏ xuống Traybar khi bấm tắt",
-    settings_mock_note: "\"Khởi động cùng Windows\" đã ghi vào hệ thống. Thu nhỏ xuống khay: đã lưu lựa chọn, biểu tượng khay sẽ ghép ở chặng sau.",
+    settings_tray_note: "Bật \"Thu nhỏ xuống Traybar\": bấm nút đóng sẽ ẩn app xuống khay; bấm biểu tượng khay để mở lại.",
+    tray_open: "Mở PeaTools",
+    tray_quit: "Thoát",
 
     // — Thành phần form mở rộng —
     card_project_dir: "Thư mục dự án",

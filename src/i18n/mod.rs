@@ -235,7 +235,9 @@ pub struct Strings {
     pub settings_appearance: &'static str,
     pub settings_autostart: &'static str,
     pub settings_tray: &'static str,
-    pub settings_mock_note: &'static str,
+    pub settings_tray_note: &'static str,
+    pub tray_open: &'static str,
+    pub tray_quit: &'static str,
     // — Thành phần form mở rộng —
     pub card_project_dir: &'static str,
     pub project_dir_placeholder: &'static str,

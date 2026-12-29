@@ -227,7 +227,9 @@ pub static STRINGS: Strings = Strings {
     settings_appearance: "Appearance",
     settings_autostart: "Start with Windows",
     settings_tray: "Minimize to tray when closing",
-    settings_mock_note: "\"Start with Windows\" is applied to the system. Minimize to tray: your choice is saved; the tray icon arrives in a later phase.",
+    settings_tray_note: "With \"Minimize to tray\" on, the close button hides the app in the system tray; click its icon to reopen.",
+    tray_open: "Open PeaTools",
+    tray_quit: "Quit",
 
     // — Thành phần form mở rộng —
     card_project_dir: "Project folder",

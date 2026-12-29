@@ -47,6 +47,13 @@ fn main() {
     let services = Services::live(config_path, config::legacy_config_path());
     let preferences = services.backend.preferences();
 
+    // Thao tác trên biểu tượng khay đi về giao diện qua kênh này.
+    let (tray_sender, tray_actions) = futures::channel::mpsc::unbounded();
+    system::on_tray_action(move |action| {
+        // Giao diện đã đóng thì thôi.
+        let _ = tray_sender.unbounded_send(action);
+    });
+
     // Chỉ cho một bản chạy cùng lúc, báo bằng ngôn ngữ đã lưu.
     let _instance = match system::acquire_single_instance() {
         Ok(guard) => guard,
@@ -94,6 +101,7 @@ fn main() {
                     .new(|cx| AppShell::new(state.clone(), services.processor.clone(), window, cx));
                 // Sau khi giao diện đã đăng ký nghe sự kiện: tự đăng nhập và đồng bộ định kỳ.
                 state.update(cx, |state, cx| state.start(cx));
+                ui::tray::install(state, tray_actions, window, cx);
                 shell
             })
             .expect("Không mở được cửa sổ chính");

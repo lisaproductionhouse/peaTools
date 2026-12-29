@@ -165,7 +165,7 @@ impl AppState {
         self.autostart
     }
 
-    /// Tuỳ chọn "Thu nhỏ xuống Traybar khi bấm tắt" (đã lưu; khay hệ thống ghép ở chặng sau).
+    /// Tuỳ chọn "Thu nhỏ xuống Traybar khi bấm tắt" (xem `ui::tray`).
     pub fn minimize_to_tray(&self) -> bool {
         self.minimize_to_tray
     }
