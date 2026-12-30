@@ -12,7 +12,7 @@ pub static STRINGS: Strings = Strings {
     nav_storage: "存储空间",
     nav_settings: "设置",
 
-    // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
+    // — Mô tả ngắn từng màn hình —
     desc_nle_convert: "在不同的视频剪辑软件之间转换工程数据。",
     desc_preset: "转换预设，或批量对预设参数进行补偿调整。",
     desc_c1_xmp_mix: "从每个 Capture One 的 .cos 文件提取参数，混合到一个 XMP 模板中，并为每张照片批量导出独立的 .xmp 文件。",

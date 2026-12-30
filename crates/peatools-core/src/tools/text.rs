@@ -17,8 +17,6 @@ static DUP_SUFFIX: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)(?:\s*\(\d+\)|[\s_]*-\s*copy(?:\s*\(\d+\))?|[\s_]+copy(?:\s*\d+)?)$"));
 /// `[ms]\d+$`: hậu tố M01/S01 của sidecar máy quay (C1642M01.XML).
 static CAM_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"[ms]\d+$"));
-/// `re.split(r'[,\s]+', ...)`.
-static EXT_SEPARATOR: LazyLock<Regex> = LazyLock::new(|| re(r"[,\s]+"));
 
 /// Tên (không đuôi) có hậu tố bản sao (hoặc dấu cách thừa ở cuối) không?
 pub fn has_dup_suffix(stem: &str) -> bool {
@@ -38,20 +36,6 @@ pub fn strip_dup_suffix(stem: &str) -> String {
 /// `re.sub(r'[ms]\d+$', '', stem)`.
 pub fn strip_camera_suffix(stem: &str) -> String {
     CAM_SUFFIX.replace(stem, "").into_owned()
-}
-
-/// Các đuôi file người dùng nhập tay ("jpg, .PNG tif"): `re.split(r'[,\s]+', raw.strip())`, bỏ phần rỗng, thêm dấu
-/// chấm nếu thiếu và viết hoa. `raw` rỗng (sau `strip()`) thì không có đuôi nào.
-pub fn parse_custom_exts(raw: &str) -> Vec<String> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Vec::new();
-    }
-    EXT_SEPARATOR
-        .split(raw)
-        .filter(|part| !part.is_empty())
-        .map(|part| if part.starts_with('.') { part.to_uppercase() } else { format!(".{part}").to_uppercase() })
-        .collect()
 }
 
 #[cfg(test)]
@@ -91,13 +75,5 @@ mod tests {
         assert_eq!(strip_camera_suffix("m01"), "");
         assert_eq!(strip_camera_suffix("c1642m"), "c1642m");
         assert_eq!(strip_camera_suffix("ms12"), "m");
-    }
-
-    #[test]
-    fn custom_extensions() {
-        assert_eq!(parse_custom_exts("jpg, .png  tif"), [".JPG", ".PNG", ".TIF"]);
-        assert_eq!(parse_custom_exts("  "), Vec::<String>::new());
-        assert_eq!(parse_custom_exts(",,.cr3,"), [".CR3"]);
-        assert_eq!(parse_custom_exts(".mp4"), [".MP4"]);
     }
 }

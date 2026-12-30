@@ -7,7 +7,7 @@ pub enum NleFormat {
 }
 
 impl NleFormat {
-    /// Danh sách định dạng hiện có (dữ liệu mock — thêm vào đây khi bộ chuyển đổi thật hỗ trợ thêm).
+    /// Danh sách định dạng hiện có (thêm vào đây khi bộ chuyển đổi hỗ trợ thêm).
     pub const ALL: [NleFormat; 2] = [NleFormat::CapCut, NleFormat::Fcp7Premiere];
 
     pub const fn label(self) -> &'static str {

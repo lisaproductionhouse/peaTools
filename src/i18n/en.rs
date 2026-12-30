@@ -12,7 +12,7 @@ pub static STRINGS: Strings = Strings {
     nav_storage: "Storage",
     nav_settings: "Settings",
 
-    // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
+    // — Mô tả ngắn từng màn hình —
     desc_nle_convert: "Convert project data between video editing software.",
     desc_preset: "Convert presets or batch-adjust their parameters with offsets.",
     desc_c1_xmp_mix: "Extract values from each Capture One .cos file, mix them into a template XMP and export one .xmp per photo.",

@@ -1,4 +1,4 @@
-//! Ghi kết quả ra đĩa (xuất .txt...). Đây là phần xuất thật, không phải mock.
+//! Ghi kết quả ra đĩa (xuất .txt...).
 
 use std::fs;
 use std::io;

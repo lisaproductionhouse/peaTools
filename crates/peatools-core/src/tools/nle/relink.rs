@@ -36,6 +36,7 @@ impl Relink {
         Relink::default()
     }
 
+    #[cfg(test)]
     /// Số file đã nhớ (cho kiểm thử và nhật ký).
     pub fn remembered(&self) -> usize {
         self.paths.len()

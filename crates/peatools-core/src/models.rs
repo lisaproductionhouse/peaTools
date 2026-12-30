@@ -4,57 +4,25 @@ use serde_json::{Map, Value};
 
 use crate::pycompat;
 
-/// Một thông báo của server (`notifications[]` trong `app_config.json`).
-///
-/// Tên khoá lấy từ `NotificationBanner` bên Python (contract API chưa mô tả schema này).
+/// Một thông báo của server (`notifications[]` trong `app_config.json`). Server còn gửi kiểu trình bày của banner
+/// bản cũ (màu, ảnh nền, hiệu ứng…); giao diện mới không dùng nên bỏ qua.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notification {
     pub text: String,
     pub link: String,
-    pub bg_image: String,
-    pub bg_color: String,
-    pub text_color: String,
-    /// "marquee" | "flash" | "typewriter" | "pulse" (kiểu lạ thì coi như đứng yên).
-    pub style: String,
-    /// Thời gian hiển thị, đơn vị giây. Giá trị > 1000 được hiểu là mili giây (như bản Python).
-    pub duration_secs: f64,
-    /// Chờ bao lâu rồi mới hiện, đơn vị giây.
-    pub delay_secs: f64,
 }
 
 impl Notification {
-    pub fn duration_ms(&self) -> u64 {
-        (self.duration_secs * 1000.0).max(0.0) as u64
-    }
-
-    pub fn delay_ms(&self) -> u64 {
-        (self.delay_secs * 1000.0).max(0.0) as u64
-    }
-
     fn from_object(o: &Map<String, Value>) -> Notification {
-        let s = |key: &str, default: &str| -> String {
+        let text = |key: &str| -> String {
             match o.get(key) {
                 Some(Value::String(s)) => s.clone(),
                 Some(Value::Number(n)) => n.to_string(),
                 Some(Value::Bool(b)) => if *b { "True" } else { "False" }.to_string(),
-                _ => default.to_string(),
+                _ => String::new(),
             }
         };
-        let mut duration = o.get("duration").and_then(pycompat::to_float).unwrap_or(5.0);
-        if duration > 1000.0 {
-            duration /= 1000.0;
-        }
-        let delay = o.get("delay").and_then(pycompat::to_float).unwrap_or(0.0);
-        Notification {
-            text: s("text", ""),
-            link: s("link", ""),
-            bg_image: s("bg_image", ""),
-            bg_color: s("bg_color", "#2c3e50"),
-            text_color: s("text_color", "#ffffff"),
-            style: s("style", "marquee"),
-            duration_secs: duration,
-            delay_secs: delay,
-        }
+        Notification { text: text("text"), link: text("link") }
     }
 }
 
@@ -76,9 +44,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn keeps_only_active_notifications_with_defaults() {
+    fn keeps_only_active_notifications() {
         let v = json!([
-            {"is_active": 1, "text": "Xin chào", "style": "pulse", "duration": 8, "delay": 2},
+            {"is_active": 1, "text": "Xin chào", "link": "https://x.vn", "style": "pulse"},
             {"is_active": 0, "text": "ẩn"},
             {"text": "không có cờ is_active"},
             "không phải object",
@@ -86,22 +54,8 @@ mod tests {
         ]);
         let list = parse_notifications(&v);
         assert_eq!(list.len(), 2);
-        assert_eq!(list[0].text, "Xin chào");
-        assert_eq!(list[0].style, "pulse");
-        assert_eq!(list[0].duration_ms(), 8000);
-        assert_eq!(list[0].delay_ms(), 2000);
-        // Mặc định như Python
-        assert_eq!(list[1].bg_color, "#2c3e50");
-        assert_eq!(list[1].text_color, "#ffffff");
-        assert_eq!(list[1].style, "marquee");
-        assert_eq!(list[1].duration_ms(), 5000);
-        assert_eq!(list[1].delay_ms(), 0);
-    }
-
-    #[test]
-    fn duration_above_1000_is_milliseconds() {
-        let v = json!([{"is_active": true, "duration": 7000}]);
-        assert_eq!(parse_notifications(&v)[0].duration_ms(), 7000);
+        assert_eq!((list[0].text.as_str(), list[0].link.as_str()), ("Xin chào", "https://x.vn"));
+        assert_eq!((list[1].text.as_str(), list[1].link.as_str()), ("", ""));
     }
 
     #[test]

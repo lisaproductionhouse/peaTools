@@ -12,9 +12,6 @@ use super::{
     PresetMode, SizedItem, TransferMode,
 };
 
-// Mock chưa đọc hết các trường của các yêu cầu bên dưới; bộ xử lý thật sẽ dùng chúng.
-
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct NleRequest {
     pub source: NleFormat,
@@ -41,7 +38,6 @@ pub struct RelinkQuestion {
 
 pub type RelinkSender = futures::channel::mpsc::UnboundedSender<RelinkQuestion>;
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct PresetRequest {
     pub mode: PresetMode,
@@ -50,7 +46,6 @@ pub struct PresetRequest {
     pub offsets: Vec<(Param, f64)>,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct MixRequest {
     pub cos_dir: PathBuf,
@@ -104,7 +99,6 @@ pub enum UnsavedProject {
 }
 
 /// Liệt kê tên file hoặc vẽ cây thư mục (màn hình List).
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ListRequest {
     pub project_dir: PathBuf,
@@ -115,7 +109,6 @@ pub struct ListRequest {
 }
 
 /// Lọc & sao chép / di chuyển file (màn hình Files).
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct TransferRequest {
     pub source_dir: PathBuf,
@@ -131,7 +124,6 @@ pub struct TransferRequest {
 }
 
 /// Quét file rác (màn hình Dọn dẹp).
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ScanJunkRequest {
     pub project_dir: PathBuf,
@@ -149,7 +141,6 @@ pub struct CleanRequest {
 }
 
 /// Quét danh sách mục + dung lượng (màn hình Dung lượng).
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct CapacityScanRequest {
     pub sources: Vec<PathBuf>,
@@ -240,8 +231,7 @@ pub struct JobReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobError {
     Cancelled,
-    /// Processor thật dùng khi xử lý lỗi (mock không bao giờ lỗi).
-    #[allow(dead_code)]
+    /// Thông báo đã dịch, hiện ở khung chạy.
     Failed(String),
 }
 

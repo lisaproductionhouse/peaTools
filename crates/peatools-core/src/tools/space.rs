@@ -7,7 +7,6 @@ use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use super::{
@@ -17,7 +16,6 @@ use super::{
 };
 use crate::pycompat;
 
-const BYTES_PER_GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MIB: u64 = 1024 * 1024;
 /// Hạn mức tối đa cho phép, tính bằng GB (2TB).
 pub const MAX_LIMIT_GB: f64 = 2048.0;
@@ -76,13 +74,11 @@ pub struct PoolItem {
     pub size: u64,
     /// Tên file chính, rồi các sidecar (`group` của Python).
     pub group: Vec<String>,
-    /// Tên mọi mục trong thư mục theo thứ tự Explorer (thư mục trước, file sau), dùng khi chọn trong Explorer.
-    pub explorer: Arc<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct SpaceScan {
-    /// Các thư mục nguồn đã chuẩn hoá và tồn tại (xem `resolve_dirs`).
+    /// Các thư mục nguồn đã chuẩn hoá và tồn tại.
     pub dirs: Vec<PathBuf>,
     pub include_dirs: bool,
     pub include_video: bool,
@@ -92,11 +88,6 @@ pub struct SpaceScan {
     pub start_stem: String,
     /// Đuôi quét thêm ngoài các loại trên (chữ thường, kèm dấu chấm, như ".braw").
     pub extra_exts: Vec<String>,
-}
-
-/// `get_opt_dirs`: giữ các ô đường dẫn tồn tại (file cũng được tính là tồn tại, như `os.path.exists`), chuẩn hoá.
-pub fn resolve_dirs(texts: &[String]) -> Vec<PathBuf> {
-    texts.iter().filter(|t| pathutil::exists(Path::new(t.as_str()))).map(|t| pathutil::normpath(Path::new(t))).collect()
 }
 
 /// `os.path.splitext(start.strip())[0]` (rỗng nếu ô trống).
@@ -166,7 +157,6 @@ pub fn scan_pool(scan: &SpaceScan) -> Vec<PoolItem> {
         }
         folders.sort_by(|a, b| compare_logical(&a.name, &b.name));
         files.sort_by(|a, b| compare_logical(&a.name, &b.name));
-        let listing: Arc<Vec<String>> = Arc::new(folders.iter().chain(files.iter()).map(|e| e.name.clone()).collect());
 
         let mut used_sidecars: HashSet<String> = HashSet::new();
         for e in folders.iter().chain(files.iter()) {
@@ -207,13 +197,7 @@ pub fn scan_pool(scan: &SpaceScan) -> Vec<PoolItem> {
                 if group.len() > 1 {
                     used_sidecars.extend(group[1..].iter().cloned());
                 }
-                pool.push(PoolItem {
-                    dir: path.clone(),
-                    name: e.name.clone(),
-                    size,
-                    group,
-                    explorer: Arc::clone(&listing),
-                });
+                pool.push(PoolItem { dir: path.clone(), name: e.name.clone(), size, group });
             }
         }
     }
@@ -255,21 +239,6 @@ fn select_sequential(sizes: &[u64], limit_bytes: u64) -> Selection {
 /// Bộ nhớ (byte) của bảng "mục nào làm dp[w] tốt hơn" cho `items` mục và sức chứa `capacity` MiB.
 fn knapsack_table_bytes(items: usize, capacity: usize) -> u64 {
     items as u64 * (capacity as u64 + 1).div_ceil(64) * 8
-}
-
-/// Kiểm tra TRƯỚC khi trừ phí: chế độ Tổ hợp có đủ bộ nhớ cho số file và hạn mức này không? (Bản Python không có kiểm
-/// tra này: với số file và hạn mức rất lớn nó chạy hàng giờ rồi hết bộ nhớ, sau khi đã trừ phí.)
-pub fn check_select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Result<(), SelectError> {
-    if sequential {
-        return Ok(());
-    }
-    let capacity = (limit_bytes / MIB) as usize;
-    let candidates = pool.iter().filter(|it| it.size.div_ceil(MIB) as usize <= capacity).count();
-    if knapsack_table_bytes(candidates, capacity) > MAX_KNAPSACK_TABLE_BYTES {
-        Err(SelectError::TooBig)
-    } else {
-        Ok(())
-    }
 }
 
 /// Chế độ "Tổ hợp": bài toán cái túi tính theo MiB (làm tròn lên) để vừa đầy hạn mức nhất, rồi nhét thêm các mục còn
@@ -336,51 +305,6 @@ pub fn select(pool: &[PoolItem], limit_bytes: u64, sequential: bool) -> Result<S
 /// Như [`select`] nhưng chỉ cần kích thước (giao diện tính lại khi người dùng đổi hạn mức mà không quét lại).
 pub fn select_sizes(sizes: &[u64], limit_bytes: u64, sequential: bool) -> Result<Selection, SelectError> {
     if sequential { Ok(select_sequential(sizes, limit_bytes)) } else { select_knapsack(sizes, limit_bytes) }
-}
-
-/// "x.xxxx GB" như `f"{size / (1024**3):.4f} GB"`.
-pub fn format_gb(bytes: u64) -> String {
-    format!("{:.4} GB", bytes as f64 / BYTES_PER_GIB)
-}
-
-/// Các thư mục có file được chọn, kèm tập tên cần chọn và danh sách tên của thư mục (cho việc chọn trong Explorer).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExplorerTask {
-    pub dir: PathBuf,
-    /// Tên cần chọn, theo thứ tự xuất hiện trong thư mục.
-    pub names: Vec<String>,
-}
-
-/// `focus_explorer_opt`: gom các mục đã chọn theo thư mục (theo thứ tự lần đầu gặp), mỗi thư mục là tập tên file chính
-/// và sidecar; sắp theo thứ tự Explorer của thư mục đó.
-pub fn explorer_tasks(items: &[PoolItem]) -> Vec<ExplorerTask> {
-    struct Grouped<'a> {
-        dir: PathBuf,
-        wanted: HashSet<&'a str>,
-        listing: Arc<Vec<String>>,
-    }
-    let mut tasks: Vec<Grouped> = Vec::new();
-    for item in items {
-        let slot = match tasks.iter().position(|t| t.dir == item.dir) {
-            Some(i) => i,
-            None => {
-                tasks.push(Grouped {
-                    dir: item.dir.clone(),
-                    wanted: HashSet::new(),
-                    listing: Arc::clone(&item.explorer),
-                });
-                tasks.len() - 1
-            }
-        };
-        tasks[slot].wanted.extend(item.group.iter().map(String::as_str));
-    }
-    tasks
-        .into_iter()
-        .map(|t| ExplorerTask {
-            dir: t.dir,
-            names: t.listing.iter().filter(|n| t.wanted.contains(n.as_str())).cloned().collect(),
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -492,7 +416,6 @@ mod tests {
         let names: Vec<_> = pool.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Album", "clip.mp4"], "thư mục rỗng (0 byte) bị bỏ");
         assert_eq!(pool[0].size, 300);
-        assert_eq!(pool[0].explorer.as_slice(), ["Album", "Empty", "clip.mp4"]);
     }
 
     #[test]
@@ -527,29 +450,10 @@ mod tests {
         assert_eq!(pool[0].name, "full.ARW");
     }
 
-    #[test]
-    fn resolve_dirs_keeps_existing_and_normalizes() {
-        let dir = tempfile::tempdir().unwrap();
-        let sub = dir.path().join("sub");
-        fs::create_dir(&sub).unwrap();
-        let texts = vec![
-            format!("{}/./sub/../sub", dir.path().display()),
-            String::new(),
-            format!("{}/missing", dir.path().display()),
-        ];
-        assert_eq!(resolve_dirs(&texts), vec![sub]);
-    }
-
     // ---- chọn ----
 
     fn item(name: &str, size: u64) -> PoolItem {
-        PoolItem {
-            dir: PathBuf::from("/d"),
-            name: name.into(),
-            size,
-            group: vec![name.into()],
-            explorer: Arc::new(vec![name.into()]),
-        }
+        PoolItem { dir: PathBuf::from("/d"), name: name.into(), size, group: vec![name.into()] }
     }
 
     fn names(pool: &[PoolItem], sel: &Selection) -> Vec<String> {
@@ -654,42 +558,5 @@ mod tests {
         // hạn mức dưới 1 MiB: capacity 0, vẫn nhét được mục nhỏ nhờ bước cuối
         let small = vec![item("s", 1000)];
         assert_eq!(select(&small, 2000, false).unwrap().picked, vec![0]);
-    }
-
-    #[test]
-    fn huge_tables_are_refused_not_attempted() {
-        // 100.000 mục x hạn mức 2TB: bảng ~ 26 GB.
-        let pool: Vec<PoolItem> = (0..100_000).map(|i| item(&format!("f{i}"), MIB)).collect();
-        assert_eq!(select(&pool, 2048 * 1024 * MIB, false), Err(SelectError::TooBig));
-        // Cùng kết luận khi kiểm tra trước (để không trừ phí rồi mới báo lỗi) và chế độ Lần lượt không bị ảnh hưởng.
-        assert_eq!(check_select(&pool, 2048 * 1024 * MIB, false), Err(SelectError::TooBig));
-        assert_eq!(check_select(&pool, 2048 * 1024 * MIB, true), Ok(()));
-        assert_eq!(check_select(&pool[..10], 2048 * 1024 * MIB, false), Ok(()));
-    }
-
-    #[test]
-    fn explorer_tasks_group_by_dir_and_follow_listing_order() {
-        let listing =
-            Arc::new(vec!["Album".to_string(), "a.arw".to_string(), "a.xmp".to_string(), "b.arw".to_string()]);
-        let mk = |name: &str, group: &[&str]| PoolItem {
-            dir: PathBuf::from("/d1"),
-            name: name.into(),
-            size: 1,
-            group: group.iter().map(|s| s.to_string()).collect(),
-            explorer: Arc::clone(&listing),
-        };
-        let other = PoolItem { dir: PathBuf::from("/d2"), ..mk("z.arw", &["z.arw"]) };
-        let tasks = explorer_tasks(&[mk("b.arw", &["b.arw"]), mk("a.arw", &["a.arw", "a.xmp"]), other]);
-        assert_eq!(tasks.len(), 2);
-        assert_eq!(tasks[0].dir, PathBuf::from("/d1"));
-        assert_eq!(tasks[0].names, ["a.arw", "a.xmp", "b.arw"]);
-        assert_eq!(tasks[1].dir, PathBuf::from("/d2"));
-    }
-
-    #[test]
-    fn gb_text_has_four_decimals() {
-        assert_eq!(format_gb(0), "0.0000 GB");
-        assert_eq!(format_gb(1073741824), "1.0000 GB");
-        assert_eq!(format_gb(1610612736), "1.5000 GB");
     }
 }

@@ -103,11 +103,6 @@ pub struct CleanScan {
     pub total_size: u64,
 }
 
-/// "x.xx" MB như `f"{total_sz/(1024**2):.2f}"`.
-pub fn format_mb(bytes: u64) -> String {
-    format!("{:.2}", bytes as f64 / (1024.0 * 1024.0))
-}
-
 /// `os.path.isdir`.
 pub fn is_dir(path: &str) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_dir())
@@ -609,15 +604,5 @@ mod tests {
         assert_eq!(fs::read(&new).unwrap().len(), 2);
         // tên cũ không còn thì không làm gì và không lỗi
         apply_renames(&[(dir.path().join("missing.jpg"), dir.path().join("zzz.jpg"))]);
-    }
-
-    #[test]
-    fn size_text_and_dir_check() {
-        assert_eq!(format_mb(0), "0.00");
-        assert_eq!(format_mb(1572864), "1.50");
-        let dir = tempfile::tempdir().unwrap();
-        assert!(is_dir(dir.path().to_str().unwrap()));
-        assert!(!is_dir(dir.path().join("x").to_str().unwrap()));
-        assert!(!is_dir(""));
     }
 }

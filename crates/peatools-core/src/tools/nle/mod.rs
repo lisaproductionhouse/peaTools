@@ -79,11 +79,6 @@ impl NleMode {
     }
 }
 
-/// `get_internal_mode`: `"{nguồn}_to_{đích}"` cho mọi cặp, kể cả chiều chưa hỗ trợ (dùng trong thông báo lỗi).
-pub fn mode_code(source: NleApp, dest: NleApp) -> String {
-    format!("{}_to_{}", source.code(), dest.code())
-}
-
 /// Thông báo lỗi hệ điều hành kiểu Python cho `path`, như bản Python hiện nguyên văn `str(e)` trong hộp thoại lỗi:
 /// `[Errno 2] No such file or directory: 'đường dẫn'`. Lỗi khác dùng lời của Rust.
 pub(crate) fn os_error_text(err: &io::Error, path: &str) -> String {
@@ -94,10 +89,6 @@ pub(crate) fn os_error_text(err: &io::Error, path: &str) -> String {
     }
 }
 
-/// Các giá trị gợi ý của ô FPS (ô nhập tự do, như `CTkComboBox` của bản Python).
-pub const FPS_CHOICES: [&str; 8] = ["23.976", "24", "25", "29.97", "30", "50", "59.94", "60"];
-/// FPS mặc định của ô FPS.
-pub const DEFAULT_FPS: &str = "30";
 /// Hai giá trị của ô định dạng timecode: drop frame và non-drop frame (mặc định).
 pub const DF: &str = "DF";
 pub const NDF: &str = "NDF";
@@ -159,17 +150,6 @@ mod tests {
         ] {
             assert_eq!(NleMode::of(src, dst), None, "{src:?} -> {dst:?}");
         }
-    }
-
-    #[test]
-    fn mode_names_follow_the_python_internal_mode() {
-        assert_eq!(mode_code(NleApp::CapCut, NleApp::Fcp7), "capcut_to_fcp7");
-        assert_eq!(mode_code(NleApp::Fcp7, NleApp::CapCut), "fcp7_to_capcut");
-        assert_eq!(mode_code(NleApp::Resolve, NleApp::CapCut), "resolve_to_capcut");
-        assert_eq!(NleMode::CapCutToFcp7.code(), "capcut_to_fcp7");
-        assert_eq!(NleMode::Fcp7ToCapCut.code(), "fcp7_to_capcut");
-        let labels: Vec<_> = NleApp::ALL.iter().map(|app| app.label()).collect();
-        assert_eq!(labels, ["FCP7/Premiere (XML)", "CapCut", "DaVinci Resolve"]);
     }
 
     #[test]

@@ -88,58 +88,6 @@ impl C1Mode {
     }
 }
 
-/// Ba chế độ của tab Preset. Cả ba chỉ cần chọn thư mục nguồn (không dùng file XMP mẫu, không hỏi thư mục xuất).
-///
-/// - `LrToC1`: chuyển các file preset Lightroom (`.xmp`, `.lrtemplate`) trong thư mục thành style Capture One
-///   (`.costyle`) nhờ server; mỗi file nguồn ra một file `.costyle` ngay trong thư mục đó.
-/// - `C1ToC1`: cộng bù trừ thẳng vào các file `.cos` trong thư mục (ghi đè tại chỗ, bản gốc được sao lưu).
-/// - `LrToLr`: như `C1ToC1` nhưng trên các file `.xmp`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PresetMode {
-    #[default]
-    LrToC1,
-    C1ToC1,
-    LrToLr,
-}
-
-impl PresetMode {
-    pub const ALL: [PresetMode; 3] = [PresetMode::LrToC1, PresetMode::C1ToC1, PresetMode::LrToLr];
-
-    /// Khoá giá trong bảng giá của server. Mỗi chế độ giữ đúng khoá giá của công cụ cũ mà nó thuộc về: LR → C1 là
-    /// `lr_c1` (server trừ phí từng file); hai chế độ sửa tại chỗ từng nằm ở tab C1 → XMP nên vẫn là `c1_xmp` (trừ một lần
-    /// cho cả lô).
-    pub fn cost_key(self) -> &'static str {
-        match self {
-            PresetMode::LrToC1 => "lr_c1",
-            PresetMode::C1ToC1 | PresetMode::LrToLr => "c1_xmp",
-        }
-    }
-
-    /// Kiểu xử lý lô `.cos`/`.xmp` tương ứng; `None` với LR → C1 (đi qua `lr_xmp_to_c1.php`, không có thông số).
-    pub fn batch_mode(self) -> Option<C1Mode> {
-        match self {
-            PresetMode::LrToC1 => None,
-            PresetMode::C1ToC1 => Some(C1Mode::C1ToC1),
-            PresetMode::LrToLr => Some(C1Mode::LrToLr),
-        }
-    }
-
-    /// Chỉ hai chế độ sửa tại chỗ có ô tick và ô bù trừ.
-    pub fn has_params(self) -> bool {
-        self.batch_mode().is_some()
-    }
-
-    /// Ô White Balance bị khoá (và bỏ tick) ở C1 → C1: WhiteBalance của `.cos` lưu dạng vector RGB.
-    pub fn wb_locked(self) -> bool {
-        self.batch_mode().is_some_and(C1Mode::wb_locked)
-    }
-
-    /// Ô Brightness bị khoá (và bỏ tick) ở LR → LR: XMP hiện đại không có thuộc tính Brightness riêng.
-    pub fn brightness_locked(self) -> bool {
-        self.batch_mode().is_some_and(C1Mode::brightness_locked)
-    }
-}
-
 /// Sáu ô tick chọn thông số cần đồng bộ: năm ô đầu mặc định bật, `rotation` mặc định tắt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct C1Checks {
@@ -159,21 +107,7 @@ impl Default for C1Checks {
     }
 }
 
-impl C1Checks {
-    /// `c1x_toggle_mode`: đổi chế độ thì ô bị khoá được bỏ tick. Khi đổi sang chế độ khác, ô chỉ được mở khoá chứ KHÔNG
-    /// được tick lại (Python chỉ `configure(state="normal")`).
-    pub fn on_mode_selected(&mut self, mode: C1Mode) {
-        if mode.wb_locked() {
-            self.wb = false;
-        }
-        if mode.brightness_locked() {
-            self.brightness = false;
-        }
-        if mode.rotation_locked() {
-            self.rotation = false;
-        }
-    }
-}
+impl C1Checks {}
 
 /// Sáu giá trị bù trừ đã đổi sang số.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,119 +120,20 @@ pub struct C1Offsets {
     pub saturation: i64,
 }
 
-/// Một trong sáu ô bù trừ (để báo ô nào nhập sai).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OffsetField {
-    Exposure,
-    Brightness,
-    Temp,
-    Tint,
-    Shadows,
-    Saturation,
-}
-
-impl OffsetField {}
-
-/// Ô bù trừ có chữ không đổi được sang số.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BadOffset {
-    pub field: OffsetField,
-    pub text: String,
-}
-
-/// Chữ trong sáu ô bù trừ (`tk.DoubleVar` / `tk.IntVar`). Chỉ đổi sang số khi bấm nút bắt đầu: người dùng có thể đang gõ
-/// dở, nên chữ không hợp lệ được giữ nguyên trong ô.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct C1OffsetText {
-    pub exposure: String,
-    pub brightness: String,
-    pub temp: String,
-    pub tint: String,
-    pub shadows: String,
-    pub saturation: String,
-}
-
-impl Default for C1OffsetText {
-    fn default() -> Self {
-        let zero = || "0".to_string();
-        C1OffsetText {
-            exposure: "0.0".to_string(),
-            brightness: zero(),
-            temp: zero(),
-            tint: zero(),
-            shadows: zero(),
-            saturation: zero(),
-        }
-    }
-}
-
-impl C1OffsetText {
-    /// Đổi cả sáu ô sang số, theo thứ tự của `payload_obj` trong Python; ô sai đầu tiên là lỗi.
-    pub fn parse(&self) -> Result<C1Offsets, BadOffset> {
-        let bad = |field, text: &str| BadOffset { field, text: text.to_string() };
-        Ok(C1Offsets {
-            exposure: parse_float_field(&self.exposure).ok_or_else(|| bad(OffsetField::Exposure, &self.exposure))?,
-            brightness: parse_int_field(&self.brightness)
-                .ok_or_else(|| bad(OffsetField::Brightness, &self.brightness))?,
-            temp: parse_int_field(&self.temp).ok_or_else(|| bad(OffsetField::Temp, &self.temp))?,
-            tint: parse_int_field(&self.tint).ok_or_else(|| bad(OffsetField::Tint, &self.tint))?,
-            shadows: parse_int_field(&self.shadows).ok_or_else(|| bad(OffsetField::Shadows, &self.shadows))?,
-            saturation: parse_int_field(&self.saturation)
-                .ok_or_else(|| bad(OffsetField::Saturation, &self.saturation))?,
-        })
-    }
-}
-
-/// Chữ trong ô số thực (`DoubleVar.get`): số thập phân hữu hạn. Dùng cách đọc của Tcl chứ không phải `float()` của
-/// Python, nên "1_0" không hợp lệ; `inf` và `nan` bị từ chối vì JSON không có giá trị đó.
-pub fn parse_float_field(text: &str) -> Option<f64> {
-    text.trim().parse::<f64>().ok().filter(|f| f.is_finite())
-}
-
-/// Chữ trong ô số nguyên (`IntVar.get`): số nguyên thập phân, hoặc số thực hữu hạn thì bỏ phần lẻ. (Tk còn hiểu "010" là
-/// hệ tám và "0x10" là hệ mười sáu; bản Rust coi là thập phân/không hợp lệ.)
-pub fn parse_int_field(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return text.parse().ok();
-    }
-    let value = parse_float_field(text)?;
-    (value.abs() < 9.0e18).then(|| value.trunc() as i64)
-}
-
-/// Cụm `[−][ô nhập][+]` của một thông số bù trừ (`make_stepper`).
+/// Bước và khoảng của một thông số bù trừ.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stepper {
     pub step: f64,
     pub min: f64,
     pub max: f64,
-    /// Ô số thực (làm tròn 2 chữ số thập phân) hay số nguyên.
-    pub float: bool,
 }
 
-pub const STEP_EXPOSURE: Stepper = Stepper { step: 0.1, min: -5.0, max: 5.0, float: true };
-pub const STEP_BRIGHTNESS: Stepper = Stepper { step: 1.0, min: -50.0, max: 50.0, float: false };
-pub const STEP_TEMP: Stepper = Stepper { step: 50.0, min: -20000.0, max: 20000.0, float: false };
-pub const STEP_TINT: Stepper = Stepper { step: 1.0, min: -150.0, max: 150.0, float: false };
-pub const STEP_SHADOWS: Stepper = Stepper { step: 1.0, min: -100.0, max: 100.0, float: false };
-pub const STEP_SATURATION: Stepper = Stepper { step: 1.0, min: -100.0, max: 100.0, float: false };
-
-impl Stepper {
-    /// Bấm `−` (`direction` < 0) hoặc `+` (`direction` > 0): chữ mới của ô. Chữ hiện tại không đọc được thì coi là 0.
-    pub fn press(self, text: &str, direction: i32) -> String {
-        let current = if self.float { parse_float_field(text) } else { parse_int_field(text).map(|v| v as f64) };
-        let value = (current.unwrap_or(0.0) + f64::from(direction) * self.step).min(self.max).max(self.min);
-        if self.float {
-            // `round(v, 2)` của Python làm tròn theo giá trị nhị phân chính xác, `{:.2}` của Rust cũng vậy.
-            let rounded = format!("{value:.2}").parse().unwrap_or(value);
-            format!("{rounded:?}")
-        } else {
-            // `int(round(v))`: làm tròn về số chẵn khi đúng giữa hai số nguyên.
-            (value.round_ties_even() as i64).to_string()
-        }
-    }
-}
+pub const STEP_EXPOSURE: Stepper = Stepper { step: 0.1, min: -5.0, max: 5.0 };
+pub const STEP_BRIGHTNESS: Stepper = Stepper { step: 1.0, min: -50.0, max: 50.0 };
+pub const STEP_TEMP: Stepper = Stepper { step: 50.0, min: -20000.0, max: 20000.0 };
+pub const STEP_TINT: Stepper = Stepper { step: 1.0, min: -150.0, max: 150.0 };
+pub const STEP_SHADOWS: Stepper = Stepper { step: 1.0, min: -100.0, max: 100.0 };
+pub const STEP_SATURATION: Stepper = Stepper { step: 1.0, min: -100.0, max: 100.0 };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Đọc file nguồn và đóng gói lô
@@ -787,46 +622,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_missing_template_is_sent_as_null_in_c1_to_lr() {
-        let offsets = C1OffsetText::default().parse().unwrap();
-        let got = batch_json(C1Mode::C1ToLr, &C1Checks::default(), &offsets, &[], None);
-        assert!(got.ends_with(r#""items": [], "xmp_template": null}"#), "{got}");
-    }
-
     // ----- tuỳ chọn và ô số ---------------------------------------------------------------------------------------
-
-    #[test]
-    fn mode_changes_untick_locked_options_but_never_tick_them_back() {
-        let mut checks = C1Checks::default();
-        checks.on_mode_selected(C1Mode::C1ToC1);
-        assert!(!checks.wb && checks.brightness);
-        checks.on_mode_selected(C1Mode::C1ToLr);
-        assert!(!checks.wb, "mở khoá nhưng không tick lại");
-        checks.on_mode_selected(C1Mode::LrToLr);
-        assert!(!checks.brightness && !checks.wb && checks.exposure && checks.shadows && checks.saturation);
-        assert!(C1Mode::C1ToC1.wb_locked() && !C1Mode::C1ToLr.wb_locked() && !C1Mode::LrToLr.wb_locked());
-        assert!(C1Mode::LrToLr.brightness_locked() && !C1Mode::C1ToC1.brightness_locked());
-    }
-
-    #[test]
-    fn rotation_is_off_by_default_and_only_available_in_c1_to_lr() {
-        let mut checks = C1Checks::default();
-        assert!(!checks.rotation, "mặc định tắt để kết quả mặc định không đổi so với trước");
-        assert!(
-            !C1Mode::C1ToLr.rotation_locked() && C1Mode::C1ToC1.rotation_locked() && C1Mode::LrToLr.rotation_locked()
-        );
-        checks.rotation = true;
-        checks.on_mode_selected(C1Mode::C1ToLr);
-        assert!(checks.rotation, "C1 → LR giữ nguyên ô Rotation");
-        checks.on_mode_selected(C1Mode::C1ToC1);
-        assert!(!checks.rotation, "chế độ sửa tại chỗ khoá và bỏ tick");
-        checks.on_mode_selected(C1Mode::C1ToLr);
-        assert!(!checks.rotation, "mở khoá nhưng không tự tick lại");
-        checks.rotation = true;
-        checks.on_mode_selected(C1Mode::LrToLr);
-        assert!(!checks.rotation);
-    }
 
     #[test]
     fn mode_properties_follow_the_python_tab() {
@@ -835,79 +631,6 @@ mod tests {
         assert_eq!(C1Mode::ALL.map(C1Mode::needs_template), [true, false, false]);
         assert_eq!(C1Mode::ALL.map(C1Mode::in_place), [false, true, true]);
         assert_eq!(C1Mode::default(), C1Mode::C1ToLr);
-    }
-
-    #[test]
-    fn steppers_match_the_python_clamp_and_round() {
-        // Kỳ vọng sinh bằng bản sao của `_clamp` / `_inc` / `_dec` trong Python.
-        let mut text = "0.0".to_string();
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            text = STEP_EXPOSURE.press(&text, 1);
-            seen.push(text.clone());
-        }
-        assert_eq!(seen, ["0.1", "0.2", "0.3", "0.4"], "không dư 0.30000000000000004");
-        assert_eq!(STEP_EXPOSURE.press("4.95", 1), "5.0");
-        assert_eq!(STEP_EXPOSURE.press("5.0", 1), "5.0");
-        assert_eq!(STEP_EXPOSURE.press("-4.95", -1), "-5.0");
-        assert_eq!(STEP_EXPOSURE.press("1.005", 1), "1.1");
-        assert_eq!(STEP_EXPOSURE.press("0.0", -1), "-0.1");
-        assert_eq!(STEP_BRIGHTNESS.press("49", 1), "50");
-        assert_eq!(STEP_BRIGHTNESS.press("50", 1), "50");
-        assert_eq!(STEP_TEMP.press("-20000", -1), "-20000");
-        assert_eq!(STEP_TEMP.press("19990", 1), "20000");
-        assert_eq!(STEP_TEMP.press("100", 1), "150");
-        assert_eq!(STEP_TINT.press("150", 1), "150");
-        assert_eq!(STEP_SHADOWS.press("-100", -1), "-100");
-        assert_eq!(STEP_SATURATION.press("-100", 1), "-99");
-        // Nhập chữ lạ thì bắt đầu từ 0; số lẻ trong ô nguyên bị cắt phần lẻ trước khi cộng.
-        assert_eq!(STEP_BRIGHTNESS.press("abc", 1), "1");
-        assert_eq!(STEP_BRIGHTNESS.press("", -1), "-1");
-        assert_eq!(STEP_BRIGHTNESS.press("0.5", 1), "1");
-        assert_eq!(STEP_EXPOSURE.press("abc", 1), "0.1");
-        // `round` của Python làm tròn về số chẵn khi đúng giữa hai số nguyên.
-        let half = Stepper { step: 0.5, min: -50.0, max: 50.0, float: false };
-        assert_eq!(half.press("2", 1), "2");
-        assert_eq!(half.press("3", 1), "4");
-    }
-
-    #[test]
-    fn offset_text_parses_like_tk_variables() {
-        let mut text = C1OffsetText::default();
-        assert_eq!(
-            text.parse().unwrap(),
-            C1Offsets { exposure: 0.0, brightness: 0, temp: 0, tint: 0, shadows: 0, saturation: 0 }
-        );
-        text.exposure = " -1.5 ".into();
-        text.brightness = "5.9".into();
-        text.temp = "+3".into();
-        text.tint = "-5.9".into();
-        text.shadows = "1e1".into();
-        text.saturation = "7".into();
-        assert_eq!(
-            text.parse().unwrap(),
-            C1Offsets { exposure: -1.5, brightness: 5, temp: 3, tint: -5, shadows: 10, saturation: 7 }
-        );
-    }
-
-    #[test]
-    fn the_first_unreadable_offset_is_reported() {
-        let mut text = C1OffsetText { tint: "x".into(), saturation: String::new(), ..C1OffsetText::default() };
-        let bad = text.parse().unwrap_err();
-        assert_eq!(bad, BadOffset { field: OffsetField::Tint, text: "x".into() });
-        text.tint = "0".into();
-        assert_eq!(text.parse().unwrap_err(), BadOffset { field: OffsetField::Saturation, text: String::new() });
-        text.saturation = "0".into();
-        text.exposure = "abc".into();
-        assert_eq!(text.parse().unwrap_err().field, OffsetField::Exposure);
-        for hostile in ["inf", "nan", "-inf", "1e999", "0x10", "1_0"] {
-            text.exposure = "0.0".into();
-            text.brightness = hostile.into();
-            assert_eq!(text.parse().unwrap_err().field, OffsetField::Brightness, "{hostile}");
-        }
-        text.brightness = "0".into();
-        text.exposure = "inf".into();
-        assert_eq!(text.parse().unwrap_err().field, OffsetField::Exposure, "số thực vô hạn không gửi được lên server");
     }
 
     // ----- đọc file nguồn -----------------------------------------------------------------------------------------
@@ -1360,21 +1083,6 @@ mod tests {
             assert!(write_costyle(dir.path(), &backup, name, "moi").is_err(), "{name:?}");
         }
         assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
-    }
-
-    #[test]
-    fn preset_modes_map_onto_the_batch_modes_and_the_price_keys_of_the_old_tabs() {
-        assert_eq!(PresetMode::default(), PresetMode::LrToC1);
-        assert_eq!(PresetMode::ALL.map(PresetMode::batch_mode), [None, Some(C1Mode::C1ToC1), Some(C1Mode::LrToLr)]);
-        assert_eq!(PresetMode::ALL.map(PresetMode::has_params), [false, true, true]);
-        // Giá giữ đúng khoá của công cụ cũ: LR → C1 là `lr_c1`, hai chế độ sửa tại chỗ từng thuộc C1 → XMP là `c1_xmp`.
-        assert_eq!(PresetMode::ALL.map(PresetMode::cost_key), ["lr_c1", "c1_xmp", "c1_xmp"]);
-        assert_eq!(PresetMode::ALL.map(PresetMode::wb_locked), [false, true, false]);
-        assert_eq!(PresetMode::ALL.map(PresetMode::brightness_locked), [false, false, true]);
-        // Hai chế độ có thông số đều là chế độ sửa tại chỗ: không cần file mẫu, ô Rotation bị khoá.
-        for mode in PresetMode::ALL.into_iter().filter_map(PresetMode::batch_mode) {
-            assert!(mode.in_place() && !mode.needs_template() && mode.rotation_locked(), "{mode:?}");
-        }
     }
 
     #[test]

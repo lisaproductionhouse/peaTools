@@ -40,12 +40,6 @@ use super::{
     pathutil::{self, abspath, basename, compare_logical, copy2, splitext, walk},
 };
 
-/// Các ô tick đuôi file, đúng thứ tự hiển thị (ngay sau ô "Tất cả"), dùng chung cho hai tab Lọc file và Tạo list: RAW của
-/// Sony (`.arw`), Canon (`.cr3`), Adobe (`.dng`) và Nikon (`.nef`), cộng `.jpeg`, `.mp4` và `.png`. Đuôi cũ hay ít dùng
-/// (`.cr2`, `.raf`, `.jpg`, `.mov`, `.txt`...) gõ vào ô "Đuôi khác". Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg`: file `.jpg` phải
-/// gõ vào ô "Đuôi khác" (so khớp theo đuôi thật của tên file, không gộp hai đuôi này).
-pub const QUICK_EXTS: [&str; 7] = [".arw", ".cr3", ".dng", ".jpeg", ".mp4", ".nef", ".png"];
-
 /// File danh sách lớn hơn mức này không được coi là danh sách (một danh sách tên file chỉ vài trăm KB; lớn hơn nhiều khả
 /// năng là ảnh hay RAW kéo nhầm vào ô danh sách).
 pub const MAX_LIST_BYTES: u64 = 8 * 1024 * 1024;
@@ -126,7 +120,7 @@ pub enum ExtFilter {
     /// "Tất cả": không phân biệt đuôi, mọi file đều được quét (trừ file rác của hệ điều hành); chỉ danh sách lọc, nếu có,
     /// quyết định file nào được chọn.
     Any,
-    /// Chỉ các file có một trong những đuôi này (viết hoa kèm dấu chấm, như `filter::collect_exts` trả về). Danh sách rỗng
+    /// Chỉ các file có một trong những đuôi này (viết hoa kèm dấu chấm, như ".ARW"). Danh sách rỗng
     /// không khớp file nào.
     Only(Vec<String>),
 }
@@ -736,18 +730,6 @@ mod tests {
     }
 
     #[test]
-    fn quick_extensions_are_the_seven_common_formats_in_display_order() {
-        assert_eq!(QUICK_EXTS, [".arw", ".cr3", ".dng", ".jpeg", ".mp4", ".nef", ".png"]);
-        // Đuôi cũ hay ít dùng không có ô tick riêng nữa: gõ vào ô "Đuôi khác".
-        for typed in [".cr2", ".raf", ".jpg", ".mov", ".txt"] {
-            assert!(!QUICK_EXTS.contains(&typed), "{typed}");
-        }
-        // Ô `.jpeg` chỉ khớp đúng đuôi `.jpeg`, không khớp `.jpg`.
-        let jpeg = only(&[".JPEG"]);
-        assert!(jpeg.accepts("a.jpeg") && jpeg.accepts("A.JPEG") && !jpeg.accepts("a.jpg") && !jpeg.accepts("a.JPG"));
-    }
-
-    #[test]
     fn the_usage_log_lists_the_extensions_or_a_star_for_all() {
         assert_eq!(only(&[".ARW", ".JPG"]).labels(), [".ARW", ".JPG"]);
         assert_eq!(ExtFilter::Any.labels(), ["*"]);
@@ -897,7 +879,7 @@ mod tests {
             write(&src, name, "");
         }
         let mut wanted = exts(&[".ARW"]);
-        wanted.extend(crate::tools::text::parse_custom_exts("pdf, cos"));
+        wanted.extend([".PDF".to_string(), ".COS".to_string()]);
         assert_eq!(
             names(&scan(&src, &dir.path().join("dest"), &ExtFilter::Only(wanted), true)),
             ["doc.PDF", "DSC1.ARW", "DSC1.ARW.cos", "note.pdf"]

@@ -365,6 +365,7 @@ pub struct Resolved {
     pub embedded: Option<sony_meta::Embedded>,
 }
 
+#[cfg(test)]
 /// `resolve_media_meta(media_path)`: timecode và fps của một file media.
 ///
 /// Timecode (`resolve_timecode_for_path`): file không phải video thì rỗng và nguồn "skip"; ngược lại lấy từ sidecar XML

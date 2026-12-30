@@ -25,7 +25,7 @@ pub struct Strings {
     pub nav_cleanup: &'static str,
     pub nav_storage: &'static str,
     pub nav_settings: &'static str,
-    // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
+    // — Mô tả ngắn từng màn hình —
     pub desc_nle_convert: &'static str,
     pub desc_preset: &'static str,
     pub desc_c1_xmp_mix: &'static str,
