@@ -152,13 +152,16 @@ pub static STRINGS: Strings = Strings {
 
     // — C1 → XMP Mix —
     mix_card_cos: "Thư mục Capture One (.cos)",
-    mix_cos_placeholder: "Chưa chọn thư mục .cos",
+    mix_cos_placeholder: "Kéo-thả thư mục",
+    mix_out_label: "Thư mục xuất XMP",
+    mix_out_placeholder: "Tự điền theo .cos",
     mix_card_template: "Preset XMP mẫu (.xmp)",
     mix_template_placeholder: "Chưa chọn file XMP mẫu",
     mix_template_invalid: "File đã chọn không phải .xmp.",
     mix_card_params: "Thông số trích xuất & bù trừ (+/-)",
     mix_run: "TRỘN & XUẤT XMP",
     hint_pick_cos: "Chọn thư mục .cos để tiếp tục.",
+    hint_pick_out: "Chọn thư mục xuất XMP để tiếp tục.",
     hint_pick_template: "Chọn file XMP mẫu để tiếp tục.",
     hint_pick_param: "Hãy chọn ít nhất một thông số để trích xuất.",
 

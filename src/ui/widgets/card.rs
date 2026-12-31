@@ -4,6 +4,8 @@
 //! Thẻ chỉ có một điều khiển chính (vd. ô chọn thư mục) đặt điều khiển đó ngay trên hàng tiêu đề
 //! bằng [`Card::inline`] để bớt một hàng; [`Card::with_lead`] bỏ luôn tiêu đề chữ để dành chỗ.
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,6 +17,8 @@ use crate::ui::layout;
 /// này thì điều khiển tự xuống dòng ngay dưới tiêu đề, giống bố cục cũ.
 const INLINE_MIN_WIDTH: Pixels = px(260.);
 
+type DropHandler = Rc<dyn Fn(&ExternalPaths, &mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct Card {
     title: SharedString,
@@ -23,6 +27,7 @@ pub struct Card {
     /// Phần tử thay cho tiêu đề chữ (xem [`Card::with_lead`]).
     lead: Option<AnyElement>,
     aside: Option<AnyElement>,
+    on_drop: Option<DropHandler>,
     children: Vec<AnyElement>,
 }
 
@@ -34,6 +39,7 @@ impl Card {
             inline: None,
             lead: None,
             aside: None,
+            on_drop: None,
             children: Vec::new(),
         }
     }
@@ -61,6 +67,15 @@ impl Card {
     /// Phần phụ nằm bên phải tiêu đề (vd. một badge hoặc nút).
     pub fn aside(mut self, aside: impl IntoElement) -> Self {
         self.aside = Some(aside.into_any_element());
+        self
+    }
+
+    /// Cho phép kéo-thả file / thư mục từ Explorer vào bất cứ đâu trên thẻ.
+    pub fn on_drop(
+        mut self,
+        handler: impl Fn(&ExternalPaths, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_drop = Some(Rc::new(handler));
         self
     }
 }
@@ -138,5 +153,12 @@ impl RenderOnce for Card {
             .bg(theme.group_box)
             .child(header)
             .children(self.children)
+            // Kéo-thả: viền đổi màu khi đang kéo file ngang qua thẻ (như ô chọn đường dẫn).
+            .when_some(self.on_drop, |this, handler| {
+                this.on_drop::<ExternalPaths>(move |paths, window, cx| handler(paths, window, cx))
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                        style.border_color(primary).bg(primary.opacity(0.08))
+                    })
+            })
     }
 }

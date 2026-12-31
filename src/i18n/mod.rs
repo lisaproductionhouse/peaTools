@@ -158,12 +158,15 @@ pub struct Strings {
     // — C1 → XMP Mix —
     pub mix_card_cos: &'static str,
     pub mix_cos_placeholder: &'static str,
+    pub mix_out_label: &'static str,
+    pub mix_out_placeholder: &'static str,
     pub mix_card_template: &'static str,
     pub mix_template_placeholder: &'static str,
     pub mix_template_invalid: &'static str,
     pub mix_card_params: &'static str,
     pub mix_run: &'static str,
     pub hint_pick_cos: &'static str,
+    pub hint_pick_out: &'static str,
     pub hint_pick_template: &'static str,
     pub hint_pick_param: &'static str,
     // — Cài đặt —

@@ -49,7 +49,7 @@ pub struct PresetRequest {
 pub struct MixRequest {
     pub cos_dir: PathBuf,
     pub template_xmp: PathBuf,
-    /// Nơi lưu các file `.xmp` (người dùng chọn lúc bấm chạy, như bản cũ).
+    /// Nơi lưu các file `.xmp` (gợi ý theo thư mục .cos, người dùng đổi được).
     pub out_dir: PathBuf,
     /// Chép cả góc xoay.
     pub rotation: bool,

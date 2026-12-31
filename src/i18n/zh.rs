@@ -152,13 +152,16 @@ pub static STRINGS: Strings = Strings {
 
     // — C1 → XMP Mix —
     mix_card_cos: "Capture One 文件夹 (.cos)",
-    mix_cos_placeholder: "尚未选择 .cos 文件夹",
+    mix_cos_placeholder: "拖入 .cos 文件夹",
+    mix_out_label: "XMP 导出文件夹",
+    mix_out_placeholder: "选择 .cos 后自动填入",
     mix_card_template: "XMP 预设模板 (.xmp)",
     mix_template_placeholder: "尚未选择 XMP 模板",
     mix_template_invalid: "所选文件不是 .xmp。",
     mix_card_params: "提取参数与补偿 (+/-)",
     mix_run: "混合并导出 XMP",
     hint_pick_cos: "请先选择 .cos 文件夹。",
+    hint_pick_out: "请先选择 XMP 导出文件夹。",
     hint_pick_template: "请先选择 XMP 模板。",
     hint_pick_param: "请至少选择一项要提取的参数。",
 

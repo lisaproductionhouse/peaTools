@@ -152,13 +152,16 @@ pub static STRINGS: Strings = Strings {
 
     // — C1 → XMP Mix —
     mix_card_cos: "Capture One folder (.cos)",
-    mix_cos_placeholder: "No .cos folder selected",
+    mix_cos_placeholder: "Drop .cos folder",
+    mix_out_label: "XMP output folder",
+    mix_out_placeholder: "Auto from .cos",
     mix_card_template: "Template XMP preset (.xmp)",
     mix_template_placeholder: "No template XMP selected",
     mix_template_invalid: "The selected file is not an .xmp.",
     mix_card_params: "Extracted parameters & offsets (+/-)",
     mix_run: "MIX & EXPORT XMP",
     hint_pick_cos: "Select the .cos folder to continue.",
+    hint_pick_out: "Select the XMP output folder to continue.",
     hint_pick_template: "Select the template XMP to continue.",
     hint_pick_param: "Select at least one parameter to extract.",
 
