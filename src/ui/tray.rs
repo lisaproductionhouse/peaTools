@@ -17,6 +17,7 @@ use crate::state::AppState;
 /// Ảnh 32×32 RGBA của logo (cùng hình với `assets/PeaTools.ico`).
 const ICON: &[u8] = include_bytes!("../../assets/tray-32.rgba");
 const ICON_SIZE: u32 = 32;
+const _: () = assert!(ICON.len() == (ICON_SIZE * ICON_SIZE * 4) as usize);
 
 /// Chặn nút đóng của cửa sổ chính khi bật "Thu nhỏ xuống Traybar" và xử lý thao tác trên biểu tượng khay.
 pub fn install(
