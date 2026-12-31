@@ -15,7 +15,7 @@ pub static STRINGS: Strings = Strings {
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "在不同的视频剪辑软件之间转换工程数据。",
     desc_preset: "转换预设，或对预设参数进行补偿调整（单个或批量）。",
-    desc_c1_xmp_mix: "从每个 Capture One 的 .cos 文件提取参数，混合到一个 XMP 模板中，并为每张照片批量导出独立的 .xmp 文件。",
+    desc_c1_xmp_mix: "将 .cos 参数混入 XMP 预设，为每张照片导出 .xmp。",
     desc_list: "按所选扩展名列出文件名，可导出 .txt 或复制到剪贴板。",
     desc_files: "实战场景下管理、筛选并复制 RAW 文件。",
     desc_cleanup: "清理垃圾文件、孤立 Sidecar 和重复图片。",
@@ -83,6 +83,7 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "选择文件夹",
     pick_file_prompt: "选择文件",
     param_locked: "不适用",
+    param_pending_note: "Highlight、Black、White：导出时暂未应用。",
     param_shift_hint: "提示：按住 Shift 点击 − / + 可一次跳 10 档。",
     stepper_dec: "减少",
     stepper_inc: "增加",
@@ -151,11 +152,11 @@ pub static STRINGS: Strings = Strings {
     hint_enable_param: "请至少启用一项参数补偿。",
 
     // — C1 → XMP Mix —
-    mix_card_cos: "Capture One 文件夹 (.cos)",
+    mix_card_cos: ".cos 文件夹",
     mix_cos_placeholder: "拖入 .cos 文件夹",
-    mix_out_label: "XMP 导出文件夹",
+    mix_out_label: "导出 .xmp",
     mix_out_placeholder: "选择 .cos 后自动填入",
-    mix_card_template: "XMP 预设模板 (.xmp)",
+    mix_card_template: "预设 .xmp",
     mix_template_placeholder: "尚未选择 XMP 模板",
     mix_template_invalid: "所选文件不是 .xmp。",
     mix_card_params: "提取参数与补偿 (+/-)",

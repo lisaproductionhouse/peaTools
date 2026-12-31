@@ -15,7 +15,7 @@ pub static STRINGS: Strings = Strings {
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "Convert project data between video editing software.",
     desc_preset: "Convert presets or adjust their parameters with offsets, one file or a whole folder.",
-    desc_c1_xmp_mix: "Extract values from each Capture One .cos file, mix them into a template XMP and export one .xmp per photo.",
+    desc_c1_xmp_mix: "Mix .cos settings into an XMP preset and export one .xmp per photo.",
     desc_list: "List file names by the chosen extensions, then export a .txt or copy to the clipboard.",
     desc_files: "Manage, filter and copy RAW files in real-world workflows.",
     desc_cleanup: "Clean up junk files, orphan sidecars and duplicate images.",
@@ -83,6 +83,7 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "Select a folder",
     pick_file_prompt: "Select a file",
     param_locked: "Not applicable",
+    param_pending_note: "Highlight, Black, White are not applied on export yet.",
     param_shift_hint: "Tip: hold Shift while clicking − / + to jump 10 steps.",
     stepper_dec: "Decrease",
     stepper_inc: "Increase",
@@ -151,11 +152,11 @@ pub static STRINGS: Strings = Strings {
     hint_enable_param: "Enable at least one offset.",
 
     // — C1 → XMP Mix —
-    mix_card_cos: "Capture One folder (.cos)",
+    mix_card_cos: ".cos folder",
     mix_cos_placeholder: "Drop .cos folder",
-    mix_out_label: "XMP output folder",
+    mix_out_label: "Export .xmp",
     mix_out_placeholder: "Auto from .cos",
-    mix_card_template: "Template XMP preset (.xmp)",
+    mix_card_template: "Preset .xmp",
     mix_template_placeholder: "No template XMP selected",
     mix_template_invalid: "The selected file is not an .xmp.",
     mix_card_params: "Extracted parameters & offsets (+/-)",

@@ -23,6 +23,7 @@ pub struct Stepper {
     id: ElementId,
     value: SharedString,
     disabled: bool,
+    compact: bool,
     dec_tooltip: SharedString,
     inc_tooltip: SharedString,
     on_step: Option<StepHandler>,
@@ -34,6 +35,7 @@ impl Stepper {
             id: id.into(),
             value: value.into(),
             disabled: false,
+            compact: false,
             dec_tooltip: SharedString::default(),
             inc_tooltip: SharedString::default(),
             on_step: None,
@@ -42,6 +44,12 @@ impl Stepper {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Ô giá trị hẹp hơn (và co được khi thiếu chỗ) cho lưới nhiều cột.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
         self
     }
 
@@ -85,13 +93,27 @@ impl RenderOnce for Stepper {
                 })
         };
 
+        let compact = self.compact;
+
         h_flex()
-            .gap_1()
+            .map(|this| {
+                if compact {
+                    this.gap_0p5().min_w_0()
+                } else {
+                    this.gap_1()
+                }
+            })
             .items_center()
             .child(button("dec", Lucide::Minus, self.dec_tooltip.clone(), -1))
             .child(
                 div()
-                    .w(px(58.))
+                    .map(|this| {
+                        if compact {
+                            this.w(px(48.)).min_w(px(28.))
+                        } else {
+                            this.w(px(58.))
+                        }
+                    })
                     .text_center()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)

@@ -15,7 +15,7 @@ pub static STRINGS: Strings = Strings {
     // — Mô tả ngắn từng màn hình (List / Files / Dọn dẹp / Dung lượng vẫn là nội dung mock) —
     desc_nle_convert: "Chuyển đổi dữ liệu dự án giữa các phần mềm dựng phim.",
     desc_preset: "Chuyển đổi preset hoặc chỉnh bù trừ thông số, đơn lẻ hoặc hàng loạt.",
-    desc_c1_xmp_mix: "Trích xuất thông số từ từng file .cos của Capture One, trộn vào một file XMP mẫu và xuất hàng loạt file .xmp riêng cho từng ảnh.",
+    desc_c1_xmp_mix: "Trộn thông số từ file .cos vào preset XMP, xuất .xmp cho từng ảnh.",
     desc_list: "Liệt kê tên file theo đuôi đã chọn để xuất .txt hoặc chép vào clipboard.",
     desc_files: "Quản lý, lọc và sao chép file RAW thực chiến.",
     desc_cleanup: "Dọn dẹp file rác, sidecar lẻ và ảnh trùng lặp.",
@@ -83,6 +83,7 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "Chọn thư mục",
     pick_file_prompt: "Chọn tệp",
     param_locked: "Không áp dụng",
+    param_pending_note: "Highlight, Black, White: chưa áp dụng khi xuất XMP.",
     param_shift_hint: "Mẹo: giữ Shift khi bấm − / + để nhảy 10 nấc.",
     stepper_dec: "Giảm",
     stepper_inc: "Tăng",
@@ -151,11 +152,11 @@ pub static STRINGS: Strings = Strings {
     hint_enable_param: "Hãy bật ít nhất một thông số bù trừ.",
 
     // — C1 → XMP Mix —
-    mix_card_cos: "Thư mục Capture One (.cos)",
+    mix_card_cos: "Thư mục .cos",
     mix_cos_placeholder: "Kéo-thả thư mục",
-    mix_out_label: "Thư mục xuất XMP",
+    mix_out_label: "Xuất .xmp",
     mix_out_placeholder: "Tự điền theo .cos",
-    mix_card_template: "Preset XMP mẫu (.xmp)",
+    mix_card_template: "Preset .xmp",
     mix_template_placeholder: "Chưa chọn file XMP mẫu",
     mix_template_invalid: "File đã chọn không phải .xmp.",
     mix_card_params: "Thông số trích xuất & bù trừ (+/-)",

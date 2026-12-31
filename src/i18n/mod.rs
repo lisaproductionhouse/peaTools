@@ -91,6 +91,7 @@ pub struct Strings {
     pub pick_folder_prompt: &'static str,
     pub pick_file_prompt: &'static str,
     pub param_locked: &'static str,
+    pub param_pending_note: &'static str,
     pub param_shift_hint: &'static str,
     pub stepper_dec: &'static str,
     pub stepper_inc: &'static str,

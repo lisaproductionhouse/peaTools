@@ -1,19 +1,18 @@
 //! Màn hình C1 → XMP Mix — trích thông số từ từng file .cos, trộn vào XMP mẫu, xuất .xmp cho từng ảnh.
 //!
-//! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thẻ thư mục gồm hai dòng (thư mục
-//! .cos và thư mục xuất), thẻ XMP mẫu một dòng, 6 thông số xếp lưới 2 cột, thanh hành động ở chế
-//! độ gọn (`RunPanel::compact`).
+//! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thẻ thư mục một hàng (thư mục .cos
+//! và thư mục xuất), thẻ preset một hàng, bảng thông số 3 cột, thanh hành động ở chế độ gọn
+//! (`RunPanel::compact`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme, Disableable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::domain::{JobPayload, JobRequest, MixRequest};
+use crate::domain::{JobPayload, JobRequest, MixRequest, Param};
 use crate::i18n::{self, Strings};
 use crate::jobs::{JobController, JobStatus};
 use crate::services::Processor;
@@ -23,13 +22,9 @@ use crate::ui::widgets::{
     Card, ParamTable, PathPicker, RunPanel, dropped_dirs, hint, log_table, pick_path,
 };
 
-/// Chiều cao mỗi dòng của thẻ thư mục (bằng ô chọn của `PathPicker`) để nhãn và ô thẳng hàng.
-const SOURCE_ROW: Pixels = px(34.);
-const SOURCE_ROW_GAP: Pixels = px(6.);
+const LOG_HEIGHT: Pixels = px(52.);
 
 pub struct C1XmpMixView {
-    /// Ô "Góc xoay" (mặc định tắt như bản cũ).
-    rotation: bool,
     state: Entity<AppState>,
     job: Entity<JobController>,
     table: Entity<ParamTable>,
@@ -49,7 +44,12 @@ impl C1XmpMixView {
         cx: &mut Context<Self>,
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor));
-        let table = cx.new(|cx| ParamTable::new(state.clone(), cx).columns(2));
+        let table = cx.new(|cx| {
+            ParamTable::new(state.clone(), cx)
+                .columns(3)
+                .params(&Param::MIX)
+                .with_rotation()
+        });
 
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -64,7 +64,6 @@ impl C1XmpMixView {
         ];
 
         Self {
-            rotation: false,
             state,
             job,
             table,
@@ -88,6 +87,18 @@ impl C1XmpMixView {
     fn set_out_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.out_dir = Some(dir);
         cx.notify();
+    }
+
+    fn drop_cos(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        if let Some(dir) = dropped_dirs(paths).into_iter().next() {
+            self.set_cos_dir(dir, cx);
+        }
+    }
+
+    fn drop_out(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        if let Some(dir) = dropped_dirs(paths).into_iter().next() {
+            self.set_out_dir(dir, cx);
+        }
     }
 
     fn pick_cos_dir(&mut self, cx: &mut Context<Self>) {
@@ -120,8 +131,8 @@ impl C1XmpMixView {
         };
         match &*report.payload {
             JobPayload::Log(entries) if !entries.is_empty() => {
-                // Một dòng (cuộn trong bảng): phần còn lại của khung 960×640 sau thẻ hai dòng.
-                Some(log_table("mix-log", px(34.), entries, t, cx))
+                // Phần còn lại của khung 960×640 (cuộn trong bảng).
+                Some(log_table("mix-log", LOG_HEIGHT, entries, t, cx))
             }
             _ => None,
         }
@@ -135,8 +146,10 @@ impl C1XmpMixView {
         ) else {
             return;
         };
-        let params = self.table.read(cx).active();
-        let rotation = self.rotation;
+        let (params, rotation) = {
+            let table = self.table.read(cx);
+            (table.active(), table.rotation())
+        };
         if params.is_empty() && !rotation {
             return;
         }
@@ -159,7 +172,7 @@ impl C1XmpMixView {
             Some(t.hint_pick_out)
         } else if self.template.is_none() {
             Some(t.hint_pick_template)
-        } else if self.table.read(cx).active().is_empty() && !self.rotation {
+        } else if self.table.read(cx).active().is_empty() && !self.table.read(cx).rotation() {
             Some(t.hint_pick_param)
         } else {
             None
@@ -168,90 +181,73 @@ impl C1XmpMixView {
 
     // ── Các thẻ giao diện ────────────────────────────────────────────────
 
-    /// Thư mục .cos và thư mục xuất: hai dòng thẳng cột (nhãn bên trái, ô chọn bên phải) ngay
-    /// trên hàng tiêu đề thẻ. Thả vào bất cứ đâu trên thẻ là chọn thư mục .cos; riêng ô thư mục
-    /// xuất nhận thả cho chính nó.
+    /// Thư mục .cos và thư mục xuất chung một hàng ngay trên tiêu đề thẻ. Thả vào ô nào thì chọn
+    /// cho ô đó; thả vào chỗ khác trên thẻ là chọn thư mục .cos.
     fn cos_card(&self, t: &'static Strings, running: bool, cx: &Context<Self>) -> AnyElement {
-        let rotation = Checkbox::new("mix-rotation")
-            .label(t.mix_rotation)
-            .checked(self.rotation)
-            .disabled(running)
-            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                this.rotation = *checked;
-                cx.notify();
-            }));
-        let labels = v_flex()
-            .gap(SOURCE_ROW_GAP)
-            .child(
-                h_flex()
-                    .h(SOURCE_ROW)
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t.mix_card_cos),
-            )
-            .child(
-                h_flex()
-                    .h(SOURCE_ROW)
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t.mix_out_label),
-            );
-        // Giữ phần CUỐI đường dẫn: hai dòng thường chung phần đầu, khác nhau ở tên thư mục.
+        // Giữ phần CUỐI đường dẫn: hai ô thường chung phần đầu, khác nhau ở tên thư mục.
         let cos_picker = PathPicker::new("mix-cos", Lucide::Folder, self.cos_dir.clone())
             .placeholder(t.mix_cos_placeholder)
             .browse_label(t.btn_browse)
             .clear_tooltip(t.path_clear)
             .keep_end(true)
+            .dense()
             .disabled(running)
             .on_pick(cx.listener(|this, _, _, cx| this.pick_cos_dir(cx)))
             .on_clear(cx.listener(|this, _, _, cx| {
                 this.cos_dir = None;
                 this.out_dir = None;
                 cx.notify();
-            }));
+            }))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_cos(paths, cx)));
         let out_picker = PathPicker::new("mix-out", Lucide::FolderOutput, self.out_dir.clone())
             .placeholder(t.mix_out_placeholder)
             .browse_label(t.btn_browse)
             .clear_tooltip(t.path_clear)
             .keep_end(true)
+            .dense()
             .disabled(running)
             .on_pick(cx.listener(|this, _, _, cx| this.pick_out_dir(cx)))
             .on_clear(cx.listener(|this, _, _, cx| {
                 this.out_dir = None;
                 cx.notify();
             }))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                if let Some(dir) = dropped_dirs(paths).into_iter().next() {
-                    this.set_out_dir(dir, cx);
-                }
-            }));
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_out(paths, cx)));
 
-        Card::with_lead(labels)
+        Card::new(t.mix_card_cos)
             .icon(Lucide::FolderOpen)
             .inline(
                 h_flex()
                     .w_full()
-                    .gap_3()
-                    .items_start()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(cos_picker))
                     .child(
-                        v_flex()
+                        div()
+                            .flex_none()
+                            .pl_1()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t.mix_out_label),
+                    )
+                    // Vùng thả riêng của thư mục xuất (cả ô lẫn nút): chặn chuột tới thẻ để kéo
+                    // vào đây không sáng cả thẻ (vốn nhận thả cho thư mục .cos).
+                    .child(
+                        div()
                             .flex_1()
                             .min_w_0()
-                            .gap(SOURCE_ROW_GAP)
-                            .child(cos_picker)
-                            // Chặn chuột tới thẻ ở dòng này: kéo lên ô xuất thì chỉ ô xuất
-                            // sáng, không sáng cả thẻ (vốn nhận thả cho thư mục .cos).
-                            .child(div().block_mouse_except_scroll().child(out_picker)),
-                    )
-                    // Góc xoay đọc từ file .cos nên nằm cùng dòng với thư mục .cos.
-                    .child(h_flex().flex_none().h(SOURCE_ROW).child(rotation)),
+                            .block_mouse_except_scroll()
+                            .when(!running, |this| {
+                                this.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                                    this.drop_out(paths, cx)
+                                }))
+                            })
+                            .child(out_picker),
+                    ),
             )
             .when(!running, |card| {
-                card.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                    if let Some(dir) = dropped_dirs(paths).into_iter().next() {
-                        this.set_cos_dir(dir, cx);
-                    }
-                }))
+                card.on_drop(
+                    cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_cos(paths, cx)),
+                )
             })
             .into_any_element()
     }

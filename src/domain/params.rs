@@ -1,4 +1,5 @@
-//! 6 thông số bù trừ dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
+//! Thông số bù trừ: 6 thông số dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix, thêm 3 thông
+//! số của C1 → XMP Mix mới có điều khiển trên giao diện, chưa nối vào phần xử lý.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Param {
@@ -8,10 +9,14 @@ pub enum Param {
     Tint,
     Shadows,
     Sat,
+    Highlight,
+    Black,
+    White,
 }
 
 impl Param {
-    pub const ALL: [Param; 6] = [
+    /// Các thông số đã nối vào phần xử lý: chỉ những thông số này được gửi đi.
+    pub const APPLIED: [Param; 6] = [
         Param::Exposure,
         Param::Brightness,
         Param::Wb,
@@ -19,6 +24,24 @@ impl Param {
         Param::Shadows,
         Param::Sat,
     ];
+
+    /// Bảng của C1 → XMP Mix: thêm Highlight, Black, White (trùng thứ tự khai báo).
+    pub const MIX: [Param; 9] = [
+        Param::Exposure,
+        Param::Brightness,
+        Param::Wb,
+        Param::Tint,
+        Param::Shadows,
+        Param::Sat,
+        Param::Highlight,
+        Param::Black,
+        Param::White,
+    ];
+
+    /// Mới có điều khiển, chưa áp dụng khi xuất.
+    pub const fn is_pending(self) -> bool {
+        matches!(self, Param::Highlight | Param::Black | Param::White)
+    }
 
     /// Tên kỹ thuật, giữ nguyên ở mọi ngôn ngữ.
     pub const fn label(self) -> &'static str {
@@ -29,10 +52,13 @@ impl Param {
             Param::Tint => "Tint",
             Param::Shadows => "Shadows",
             Param::Sat => "Sat",
+            Param::Highlight => "Highlight",
+            Param::Black => "Black",
+            Param::White => "White",
         }
     }
 
-    /// Vị trí trong `Adjustments` (trùng thứ tự `ALL`).
+    /// Vị trí trong `Adjustments` (trùng thứ tự `MIX`).
     pub const fn slot(self) -> usize {
         self as usize
     }
@@ -51,7 +77,9 @@ impl Param {
             Param::Brightness => (1.0, 50),
             Param::Wb => (50.0, 400),
             Param::Tint => (1.0, 150),
-            Param::Shadows | Param::Sat => (1.0, 100),
+            Param::Shadows | Param::Sat | Param::Highlight | Param::Black | Param::White => {
+                (1.0, 100)
+            }
         }
     }
 }
@@ -62,12 +90,12 @@ struct Adjustment {
     steps: i32,
 }
 
-/// Trạng thái bật/tắt + giá trị bù trừ của cả 6 thông số.
+/// Trạng thái bật/tắt + giá trị bù trừ của mọi thông số.
 ///
 /// Giá trị lưu bằng "số nấc" (số nguyên) nên bước 0.1 của Exposure không bị sai số số thực.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adjustments {
-    items: [Adjustment; 6],
+    items: [Adjustment; Param::MIX.len()],
 }
 
 impl Adjustments {
@@ -109,7 +137,7 @@ impl Adjustments {
     }
 
     pub fn active(&self, locked: Option<Param>) -> Vec<(Param, f64)> {
-        Param::ALL
+        Param::APPLIED
             .into_iter()
             .filter(|param| Some(*param) != locked && self.is_enabled(*param))
             .map(|param| (param, self.value(param)))
@@ -166,5 +194,32 @@ mod tests {
         let active = adjustments.active(Some(Param::Wb));
         assert_eq!(active, vec![(Param::Exposure, 0.0)]);
         assert_eq!(adjustments.active(None).len(), 2);
+    }
+
+    #[test]
+    fn pending_params_keep_their_value_but_are_never_sent() {
+        let mut adjustments = Adjustments::default();
+        for param in Param::MIX {
+            adjustments.set_enabled(param, true);
+        }
+        adjustments.nudge(Param::Highlight, -1, true);
+        adjustments.nudge(Param::White, 1, false);
+        assert_eq!(adjustments.display(Param::Highlight), "-10");
+        assert_eq!(adjustments.display(Param::White), "+1");
+
+        let sent: Vec<Param> = adjustments
+            .active(None)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(sent, Param::APPLIED);
+        assert!(Param::APPLIED.iter().all(|param| !param.is_pending()));
+        // Mỗi thông số một chỗ riêng, đúng thứ tự khai báo.
+        assert!(
+            Param::MIX
+                .iter()
+                .enumerate()
+                .all(|(i, param)| param.slot() == i)
+        );
     }
 }

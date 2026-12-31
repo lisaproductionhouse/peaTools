@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -24,6 +25,7 @@ pub struct PathPicker {
     clear_tooltip: SharedString,
     tag: Option<SharedString>,
     keep_end: bool,
+    dense: bool,
     disabled: bool,
     on_pick: Option<ClickHandler>,
     on_clear: Option<ClickHandler>,
@@ -42,6 +44,7 @@ impl PathPicker {
             clear_tooltip: SharedString::default(),
             tag: None,
             keep_end: false,
+            dense: false,
             disabled: false,
             on_pick: None,
             on_clear: None,
@@ -74,6 +77,12 @@ impl PathPicker {
     /// Đường dẫn dài hơn ô thì cắt phần ĐẦU thay vì phần cuối (giữ tên file).
     pub fn keep_end(mut self, keep_end: bool) -> Self {
         self.keep_end = keep_end;
+        self
+    }
+
+    /// Ô hẹp (hai ô chung một hàng): bỏ icon đầu ô, lề sát hơn, rê chuột để xem đủ đường dẫn.
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -136,22 +145,40 @@ impl RenderOnce for PathPicker {
                 .child(self.placeholder.clone()),
         };
 
+        let dense = self.dense;
+        let full_path: Option<SharedString> = self
+            .path
+            .as_ref()
+            .filter(|_| dense)
+            .map(|path| path.display().to_string().into());
+
         let field = h_flex()
+            .id((self.id.clone(), "field"))
             .flex_1()
             .min_w_0()
             .h(px(34.))
-            .gap_2()
             .items_center()
-            .px_3()
+            .map(|this| {
+                if dense {
+                    this.gap_1().px_2()
+                } else {
+                    this.gap_2().px_3()
+                }
+            })
             .rounded(theme.radius)
             .border_1()
             .border_color(theme.input)
             .bg(theme.background)
-            .child(
-                Icon::new(self.icon)
-                    .small()
-                    .text_color(theme.muted_foreground),
-            )
+            .when(!dense, |this| {
+                this.child(
+                    Icon::new(self.icon)
+                        .small()
+                        .text_color(theme.muted_foreground),
+                )
+            })
+            .when_some(full_path, |this, path| {
+                this.tooltip(move |window, cx| path_tooltip(path.clone(), window, cx))
+            })
             .child(
                 text.flex_1()
                     .min_w_0()
@@ -220,6 +247,11 @@ impl RenderOnce for PathPicker {
                     .on_click(move |event, window, cx| handler(event, window, cx))
             }))
     }
+}
+
+/// Tooltip xem đủ đường dẫn, giới hạn bề rộng để không tràn cửa sổ.
+fn path_tooltip(path: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
+    Tooltip::element(move |_, _| div().max_w(px(360.)).child(path.clone())).build(window, cx)
 }
 
 /// Mở hộp thoại chọn thư mục (`directories = true`) hoặc tệp của hệ điều hành,
