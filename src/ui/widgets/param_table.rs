@@ -3,7 +3,7 @@
 //! Là một view riêng: màn hình cha giữ `Entity<ParamTable>` và đọc `active()` khi chạy.
 //!
 //! C1 → XMP Mix dùng bảng 3 cột (ô gọn), thông số chưa áp dụng (`Param::is_pending`) có viền nét
-//! đứt. Màn đó tự xếp lưới: lấy `cells()` rồi thêm ô Rotate và nút chạy vào cùng lưới.
+//! đứt. Màn đó tự xếp lưới: lấy `cells()` rồi chèn thêm ô Rotate vào cùng lưới.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
@@ -17,9 +17,6 @@ use crate::state::AppState;
 use crate::ui::layout;
 
 use super::stepper::{Step, Stepper};
-
-/// Chiều cao một ô (ô có bộ tăng giảm); ô và nút đặt cạnh bảng dùng chung cho bằng nhau.
-pub const PARAM_CELL_HEIGHT: Pixels = px(36.);
 
 /// Khung chung của một ô bảng thông số (`compact`: bảng từ 3 cột trở lên).
 pub fn param_cell(compact: bool, cx: &App) -> Div {

@@ -17,9 +17,9 @@ pub use card::Card;
 pub use extension_picker::ExtensionPicker;
 pub use field::{Tone, hint, inline_field, note};
 pub use list_box::{empty_state, list_frame, list_header, list_row};
-pub use param_table::{PARAM_CELL_HEIGHT, ParamTable, param_cell};
+pub use param_table::{ParamTable, param_cell};
 pub use path_picker::{PathPicker, dropped_dirs, pick_new_path, pick_path};
-pub use run_panel::{ActionStyle, RunAction, RunPanel, primary_button};
+pub use run_panel::{ActionStyle, RunAction, RunPanel};
 
 /// Hàm xử lý click dạng hộp, dùng chung cho các widget.
 pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;

@@ -1,4 +1,4 @@
-//! Thông số bù trừ: 6 thông số dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix, thêm 4 thông
+//! Thông số bù trừ: 6 thông số dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix, thêm 5 thông
 //! số của C1 → XMP Mix mới có điều khiển trên giao diện, chưa nối vào phần xử lý.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -13,6 +13,7 @@ pub enum Param {
     Black,
     White,
     Contrast,
+    Angle,
 }
 
 impl Param {
@@ -27,7 +28,7 @@ impl Param {
     ];
 
     /// Bảng của C1 → XMP Mix, theo thứ tự hiện trên giao diện.
-    pub const MIX: [Param; 10] = [
+    pub const MIX: [Param; 11] = [
         Param::Wb,
         Param::Tint,
         Param::Exposure,
@@ -38,13 +39,14 @@ impl Param {
         Param::Shadows,
         Param::White,
         Param::Black,
+        Param::Angle,
     ];
 
     /// Mới có điều khiển, chưa áp dụng khi xuất.
     pub const fn is_pending(self) -> bool {
         matches!(
             self,
-            Param::Contrast | Param::Highlight | Param::Black | Param::White
+            Param::Contrast | Param::Highlight | Param::Black | Param::White | Param::Angle
         )
     }
 
@@ -70,6 +72,7 @@ impl Param {
             Param::Black => "Black",
             Param::White => "White",
             Param::Contrast => "Contrast",
+            Param::Angle => "Angle",
         }
     }
 
@@ -92,6 +95,8 @@ impl Param {
             Param::Brightness => (1.0, 50),
             Param::Wb => (50.0, 400),
             Param::Tint => (1.0, 150),
+            // Góc chỉnh thẳng: bước 0.1°, tối đa ±45°.
+            Param::Angle => (0.1, 450),
             Param::Shadows
             | Param::Sat
             | Param::Highlight
@@ -133,10 +138,10 @@ impl Adjustments {
         item.steps = (item.steps + direction.signum() * unit).clamp(-limit, limit);
     }
 
-    /// Giá trị thực: Exposure = nấc × 0.1; các thông số còn lại là số nguyên.
+    /// Giá trị thực: Exposure, Angle = nấc × 0.1; các thông số còn lại là số nguyên.
     pub fn value(&self, param: Param) -> f64 {
         let steps = self.items[param.slot()].steps;
-        if param == Param::Exposure {
+        if matches!(param, Param::Exposure | Param::Angle) {
             // Chia thay vì nhân 0.1 để 3 bước đúng bằng 0.3.
             f64::from(steps) / 10.0
         } else {
@@ -147,8 +152,8 @@ impl Adjustments {
     pub fn display(&self, param: Param) -> String {
         let value = self.value(param);
         match param {
-            Param::Exposure if value == 0.0 => "0.0".to_owned(),
-            Param::Exposure => format!("{value:+.1}"),
+            Param::Exposure | Param::Angle if value == 0.0 => "0.0".to_owned(),
+            Param::Exposure | Param::Angle => format!("{value:+.1}"),
             _ if value == 0.0 => "0".to_owned(),
             _ => format!("{value:+.0}"),
         }
@@ -177,6 +182,20 @@ mod tests {
         assert_eq!(adjustments.display(Param::Exposure), "+0.3");
         assert!((adjustments.value(Param::Exposure) - 0.3).abs() < 1e-9);
         assert_eq!(adjustments.display(Param::Sat), "-3");
+    }
+
+    #[test]
+    fn angle_moves_by_a_tenth_of_a_degree_up_to_45() {
+        let mut adjustments = Adjustments::default();
+        assert_eq!(adjustments.display(Param::Angle), "0.0");
+        adjustments.nudge(Param::Angle, 1, false);
+        assert_eq!(adjustments.display(Param::Angle), "+0.1");
+        adjustments.nudge(Param::Angle, -1, true);
+        assert_eq!(adjustments.display(Param::Angle), "-0.9");
+        for _ in 0..60 {
+            adjustments.nudge(Param::Angle, 1, true);
+        }
+        assert_eq!(adjustments.display(Param::Angle), "+45.0");
     }
 
     #[test]

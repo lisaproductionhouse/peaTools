@@ -1,8 +1,8 @@
 //! Màn hình C1 → XMP Mix — trích thông số từ từng file .cos, trộn vào XMP mẫu, xuất .xmp cho từng ảnh.
 //!
 //! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thẻ thư mục một hàng (thư mục .cos
-//! và thư mục xuất), thẻ preset một hàng, lưới thông số 3 cột (ô cuối là Rotate và nút chạy), bên
-//! dưới là thanh trạng thái gọn (`RunPanel::compact`).
+//! và thư mục xuất), thẻ preset một hàng, lưới thông số 3 cột × 4 hàng, thanh hành động ở chế độ
+//! gọn (`RunPanel::compact`) như các màn khác.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,14 +21,13 @@ use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    Card, PARAM_CELL_HEIGHT, ParamTable, PathPicker, RunPanel, dropped_dirs, hint, log_table,
-    param_cell, pick_path, primary_button,
+    Card, ParamTable, PathPicker, RunPanel, dropped_dirs, hint, log_table, param_cell, pick_path,
 };
 
 /// Số cột của lưới thông số.
 const COLUMNS: u16 = 3;
 
-const LOG_HEIGHT: Pixels = px(60.);
+const LOG_HEIGHT: Pixels = px(54.);
 
 pub struct C1XmpMixView {
     state: Entity<AppState>,
@@ -295,13 +294,11 @@ impl C1XmpMixView {
             .into_any_element()
     }
 
-    /// Bảng thông số: tiêu đề có gợi ý Shift và "Chọn tất cả / Bỏ chọn"; lưới 3 cột gồm các
-    /// thông số, ô Rotate rồi nút chạy.
+    /// Bảng thông số: tiêu đề có gợi ý Shift và "Chọn tất cả / Bỏ chọn"; lưới 3 cột, 12 ô.
     fn params_card(
         &self,
         t: &'static Strings,
         running: bool,
-        ready: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut cells = self.table.update(cx, |table, cx| table.cells(cx));
@@ -314,19 +311,9 @@ impl C1XmpMixView {
                 this.rotation = *checked;
                 cx.notify();
             }));
-        cells.push(
-            param_cell(true, cx)
-                .min_h(PARAM_CELL_HEIGHT)
-                .child(rotate)
-                .into_any_element(),
-        );
-        cells.push(
-            primary_button(t.mix_run, Lucide::Play, ready && !running, running)
-                .w_full()
-                .h(PARAM_CELL_HEIGHT)
-                .on_click(cx.listener(|this, _, _, cx| this.run(cx)))
-                .into_any_element(),
-        );
+        // Rotate đứng ngay trước Angle (ô cuối của `Param::MIX`): hàng cuối là Black, Rotate, Angle.
+        let rotate_cell = param_cell(true, cx).child(rotate).into_any_element();
+        cells.insert(cells.len() - 1, rotate_cell);
 
         let bulk = |id: &'static str, label: &'static str| {
             Button::new(id)
@@ -399,12 +386,12 @@ impl Render for C1XmpMixView {
             .gap(layout::SECTION_GAP)
             .child(self.cos_card(t, running, cx))
             .child(self.template_card(t, running, cx))
-            .child(self.params_card(t, running, blocker.is_none(), cx))
+            .child(self.params_card(t, running, cx))
             .child(
                 RunPanel::new(t.mix_run, lang, status)
                     .compact(true)
                     .blocker(blocker)
-                    .without_primary()
+                    .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
                     .on_cancel(cx.listener(|this, _, _, cx| {
                         this.job.update(cx, |job, _| job.cancel());
                     }))
