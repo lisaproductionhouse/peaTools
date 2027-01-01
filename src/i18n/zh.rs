@@ -83,7 +83,6 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "选择文件夹",
     pick_file_prompt: "选择文件",
     param_locked: "不适用",
-    param_pending_note: "Highlight、Black、White：导出时暂未应用。",
     param_shift_hint: "提示：按住 Shift 点击 − / + 可一次跳 10 档。",
     stepper_dec: "减少",
     stepper_inc: "增加",
@@ -251,7 +250,8 @@ pub static STRINGS: Strings = Strings {
     log_converted: "已转换",
     log_unchanged: "未变化",
     log_not_run: "未处理",
-    mix_rotation: "旋转角度",
+    mix_rotation: "Rotate",
+    mix_shift_hint: "按住 Shift 点 -/+ 跳 10 档",
 
     // — Dọn dẹp —
     clean_card_kind: "扫描类型",

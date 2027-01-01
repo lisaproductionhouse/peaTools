@@ -83,7 +83,6 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "Chọn thư mục",
     pick_file_prompt: "Chọn tệp",
     param_locked: "Không áp dụng",
-    param_pending_note: "Highlight, Black, White: chưa áp dụng khi xuất XMP.",
     param_shift_hint: "Mẹo: giữ Shift khi bấm − / + để nhảy 10 nấc.",
     stepper_dec: "Giảm",
     stepper_inc: "Tăng",
@@ -251,7 +250,8 @@ pub static STRINGS: Strings = Strings {
     log_converted: "Đã chuyển",
     log_unchanged: "Không đổi",
     log_not_run: "Chưa xử lý",
-    mix_rotation: "Góc xoay",
+    mix_rotation: "Rotate",
+    mix_shift_hint: "Giữ Shift khi -/+ để nhảy 10 nấc",
 
     // — Dọn dẹp —
     clean_card_kind: "Loại quét",

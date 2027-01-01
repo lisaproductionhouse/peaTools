@@ -2,8 +2,8 @@
 //! `columns` cột (không có hàng tiêu đề). Dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
 //! Là một view riêng: màn hình cha giữ `Entity<ParamTable>` và đọc `active()` khi chạy.
 //!
-//! C1 → XMP Mix dùng bảng 3 cột (ô gọn); thông số chưa áp dụng (`Param::is_pending`) có viền nét
-//! đứt. Hàng cuối của màn đó (Góc xoay, nút chạy) dựng ngoài bảng bằng `param_cell`.
+//! C1 → XMP Mix dùng bảng 3 cột (ô gọn), thông số chưa áp dụng (`Param::is_pending`) có viền nét
+//! đứt. Màn đó tự xếp lưới: lấy `cells()` rồi thêm ô Rotate và nút chạy vào cùng lưới.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
@@ -47,6 +47,8 @@ pub struct ParamTable {
     adjustments: Adjustments,
     /// Các thông số hiện trong bảng.
     params: &'static [Param],
+    /// Tên hiện cạnh checkbox của mỗi thông số.
+    label: fn(Param) -> &'static str,
     locked: Option<Param>,
     disabled: bool,
     columns: u16,
@@ -71,6 +73,7 @@ impl ParamTable {
             state,
             adjustments: Adjustments::default(),
             params: &Param::APPLIED,
+            label: Param::label,
             locked: None,
             disabled: false,
             columns: 1,
@@ -88,6 +91,29 @@ impl ParamTable {
     pub fn params(mut self, params: &'static [Param]) -> Self {
         self.params = params;
         self
+    }
+
+    /// Đổi tên hiện trên bảng (mặc định `Param::label`).
+    pub fn labels(mut self, label: fn(Param) -> &'static str) -> Self {
+        self.label = label;
+        self
+    }
+
+    /// Bật / tắt mọi thông số trong bảng; giá trị bù trừ giữ nguyên.
+    pub fn set_all(&mut self, on: bool, cx: &mut Context<Self>) {
+        for &param in self.params {
+            self.adjustments.set_enabled(param, on);
+        }
+        cx.notify();
+    }
+
+    /// Các ô của bảng theo đúng thứ tự, để màn hình cha xếp chung lưới với ô của nó.
+    pub fn cells(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let t = i18n::strings(self.state.read(cx).lang());
+        self.params
+            .iter()
+            .map(|&param| self.render_cell(param, t, cx))
+            .collect()
     }
 
     /// Các thông số đang bật (trừ thông số bị khoá) kèm giá trị bù trừ.
@@ -123,7 +149,7 @@ impl ParamTable {
     /// Checkbox bật/tắt một thông số (nhãn là tên thông số).
     fn checkbox(&self, param: Param, state: ParamState, cx: &Context<Self>) -> Checkbox {
         Checkbox::new(("param-check", param.slot()))
-            .label(param.label())
+            .label((self.label)(param))
             .checked(state.enabled)
             .disabled(!state.interactive)
             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
@@ -195,18 +221,11 @@ impl ParamTable {
 
 impl Render for ParamTable {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = i18n::strings(self.state.read(cx).lang());
-        let cells: Vec<AnyElement> = self
-            .params
-            .iter()
-            .map(|&param| self.render_cell(param, t, cx))
-            .collect();
-
         div()
             .w_full()
             .grid()
             .grid_cols(self.columns)
             .gap(layout::CARD_GAP)
-            .children(cells)
+            .children(self.cells(cx))
     }
 }

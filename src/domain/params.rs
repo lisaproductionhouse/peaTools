@@ -1,4 +1,4 @@
-//! Thông số bù trừ: 6 thông số dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix, thêm 3 thông
+//! Thông số bù trừ: 6 thông số dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix, thêm 4 thông
 //! số của C1 → XMP Mix mới có điều khiển trên giao diện, chưa nối vào phần xử lý.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -12,6 +12,7 @@ pub enum Param {
     Highlight,
     Black,
     White,
+    Contrast,
 }
 
 impl Param {
@@ -25,25 +26,38 @@ impl Param {
         Param::Sat,
     ];
 
-    /// Bảng của C1 → XMP Mix: thêm Highlight, Black, White (trùng thứ tự khai báo).
-    pub const MIX: [Param; 9] = [
-        Param::Exposure,
-        Param::Brightness,
+    /// Bảng của C1 → XMP Mix, theo thứ tự hiện trên giao diện.
+    pub const MIX: [Param; 10] = [
         Param::Wb,
         Param::Tint,
-        Param::Shadows,
+        Param::Exposure,
+        Param::Contrast,
+        Param::Brightness,
         Param::Sat,
         Param::Highlight,
-        Param::Black,
+        Param::Shadows,
         Param::White,
+        Param::Black,
     ];
 
     /// Mới có điều khiển, chưa áp dụng khi xuất.
     pub const fn is_pending(self) -> bool {
-        matches!(self, Param::Highlight | Param::Black | Param::White)
+        matches!(
+            self,
+            Param::Contrast | Param::Highlight | Param::Black | Param::White
+        )
     }
 
-    /// Tên kỹ thuật, giữ nguyên ở mọi ngôn ngữ.
+    /// Tên hiện trên bảng của C1 → XMP Mix.
+    pub const fn mix_label(self) -> &'static str {
+        match self {
+            Param::Wb => "Kelvin",
+            Param::Sat => "Saturation",
+            Param::Shadows => "Shadow",
+            other => other.label(),
+        }
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Param::Exposure => "Exposure",
@@ -55,10 +69,11 @@ impl Param {
             Param::Highlight => "Highlight",
             Param::Black => "Black",
             Param::White => "White",
+            Param::Contrast => "Contrast",
         }
     }
 
-    /// Vị trí trong `Adjustments` (trùng thứ tự `MIX`).
+    /// Vị trí trong `Adjustments` (thứ tự khai báo).
     pub const fn slot(self) -> usize {
         self as usize
     }
@@ -77,9 +92,12 @@ impl Param {
             Param::Brightness => (1.0, 50),
             Param::Wb => (50.0, 400),
             Param::Tint => (1.0, 150),
-            Param::Shadows | Param::Sat | Param::Highlight | Param::Black | Param::White => {
-                (1.0, 100)
-            }
+            Param::Shadows
+            | Param::Sat
+            | Param::Highlight
+            | Param::Black
+            | Param::White
+            | Param::Contrast => (1.0, 100),
         }
     }
 }
@@ -214,12 +232,10 @@ mod tests {
             .collect();
         assert_eq!(sent, Param::APPLIED);
         assert!(Param::APPLIED.iter().all(|param| !param.is_pending()));
-        // Mỗi thông số một chỗ riêng, đúng thứ tự khai báo.
-        assert!(
-            Param::MIX
-                .iter()
-                .enumerate()
-                .all(|(i, param)| param.slot() == i)
-        );
+        // Mỗi thông số một chỗ riêng trong `Adjustments`.
+        let mut slots: Vec<usize> = Param::MIX.iter().map(|param| param.slot()).collect();
+        slots.sort_unstable();
+        assert_eq!(slots, (0..Param::MIX.len()).collect::<Vec<_>>());
+        assert!(Param::APPLIED.iter().all(|p| Param::MIX.contains(p)));
     }
 }

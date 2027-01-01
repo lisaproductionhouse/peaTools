@@ -83,7 +83,6 @@ pub static STRINGS: Strings = Strings {
     pick_folder_prompt: "Select a folder",
     pick_file_prompt: "Select a file",
     param_locked: "Not applicable",
-    param_pending_note: "Highlight, Black, White are not applied on export yet.",
     param_shift_hint: "Tip: hold Shift while clicking − / + to jump 10 steps.",
     stepper_dec: "Decrease",
     stepper_inc: "Increase",
@@ -251,7 +250,8 @@ pub static STRINGS: Strings = Strings {
     log_converted: "Converted",
     log_unchanged: "Unchanged",
     log_not_run: "Not processed",
-    mix_rotation: "Rotation",
+    mix_rotation: "Rotate",
+    mix_shift_hint: "Hold Shift on -/+ to jump 10 steps",
 
     // — Dọn dẹp —
     clean_card_kind: "Scan type",

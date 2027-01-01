@@ -1,15 +1,16 @@
 //! Màn hình C1 → XMP Mix — trích thông số từ từng file .cos, trộn vào XMP mẫu, xuất .xmp cho từng ảnh.
 //!
 //! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thẻ thư mục một hàng (thư mục .cos
-//! và thư mục xuất), thẻ preset một hàng, bảng thông số 3 cột mà hàng cuối có nút chạy, bên dưới
-//! là thanh trạng thái gọn (`RunPanel::compact`).
+//! và thư mục xuất), thẻ preset một hàng, lưới thông số 3 cột (ô cuối là Rotate và nút chạy), bên
+//! dưới là thanh trạng thái gọn (`RunPanel::compact`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -24,7 +25,7 @@ use crate::ui::widgets::{
     param_cell, pick_path, primary_button,
 };
 
-/// Số cột của bảng thông số; hàng "Góc xoay" bên dưới dùng cùng số cột cho thẳng hàng.
+/// Số cột của lưới thông số.
 const COLUMNS: u16 = 3;
 
 const LOG_HEIGHT: Pixels = px(60.);
@@ -33,7 +34,7 @@ pub struct C1XmpMixView {
     state: Entity<AppState>,
     job: Entity<JobController>,
     table: Entity<ParamTable>,
-    /// Ô "Góc xoay" (mặc định tắt như bản cũ).
+    /// Ô "Rotate" (góc xoay; mặc định tắt như bản cũ).
     rotation: bool,
     cos_dir: Option<PathBuf>,
     /// Nơi lưu XMP: tự điền khi chọn / thả thư mục .cos, vẫn đổi tay được.
@@ -55,6 +56,7 @@ impl C1XmpMixView {
             ParamTable::new(state.clone(), cx)
                 .columns(COLUMNS)
                 .params(&Param::MIX)
+                .labels(Param::mix_label)
         });
 
         let subscriptions = vec![
@@ -93,6 +95,13 @@ impl C1XmpMixView {
 
     fn set_out_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.out_dir = Some(dir);
+        cx.notify();
+    }
+
+    /// "Chọn tất cả" / "Bỏ chọn": mọi thông số và cả ô Rotate.
+    fn set_all(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.rotation = on;
+        self.table.update(cx, |table, cx| table.set_all(on, cx));
         cx.notify();
     }
 
@@ -286,32 +295,18 @@ impl C1XmpMixView {
             .into_any_element()
     }
 
-    /// Thông số trích xuất & bù trừ: lưới 2 cột; mẹo giữ Shift nằm ở phần phụ của hàng tiêu đề.
+    /// Bảng thông số: tiêu đề có gợi ý Shift và "Chọn tất cả / Bỏ chọn"; lưới 3 cột gồm các
+    /// thông số, ô Rotate rồi nút chạy.
     fn params_card(
         &self,
         t: &'static Strings,
         running: bool,
         ready: bool,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        Card::new(t.mix_card_params)
-            .icon(Lucide::SlidersHorizontal)
-            .aside(hint(t.param_shift_hint, cx))
-            .child(self.table.clone())
-            .child(self.action_row(t, running, ready, cx))
-            .into_any_element()
-    }
+        let mut cells = self.table.update(cx, |table, cx| table.cells(cx));
 
-    /// Hàng cuối của thẻ thông số, cùng lưới với bảng: "Góc xoay", ghi chú thông số chưa áp dụng,
-    /// rồi nút chạy.
-    fn action_row(
-        &self,
-        t: &'static Strings,
-        running: bool,
-        ready: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let rotation = Checkbox::new("mix-rotation")
+        let rotate = Checkbox::new("mix-rotation")
             .label(t.mix_rotation)
             .checked(self.rotation)
             .disabled(running)
@@ -319,32 +314,56 @@ impl C1XmpMixView {
                 this.rotation = *checked;
                 cx.notify();
             }));
-        let note = h_flex()
-            .min_w_0()
-            .gap_1p5()
-            .px_1()
-            .items_center()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(Lucide::Info).xsmall())
-            .child(div().flex_1().min_w_0().child(t.param_pending_note));
-        let run = primary_button(t.mix_run, Lucide::Play, ready && !running, running)
-            .w_full()
-            .h(PARAM_CELL_HEIGHT)
-            .on_click(cx.listener(|this, _, _, cx| this.run(cx)));
+        cells.push(
+            param_cell(true, cx)
+                .min_h(PARAM_CELL_HEIGHT)
+                .child(rotate)
+                .into_any_element(),
+        );
+        cells.push(
+            primary_button(t.mix_run, Lucide::Play, ready && !running, running)
+                .w_full()
+                .h(PARAM_CELL_HEIGHT)
+                .on_click(cx.listener(|this, _, _, cx| this.run(cx)))
+                .into_any_element(),
+        );
 
-        div()
-            .w_full()
-            .grid()
-            .grid_cols(COLUMNS)
-            .gap(layout::CARD_GAP)
+        let bulk = |id: &'static str, label: &'static str| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .label(label)
+                .disabled(running)
+        };
+        let tools = h_flex()
+            .gap_3()
+            .items_center()
+            .child(hint(t.mix_shift_hint, cx))
             .child(
-                param_cell(true, cx)
-                    .min_h(PARAM_CELL_HEIGHT)
-                    .child(rotation),
+                h_flex()
+                    .gap_1()
+                    .child(
+                        bulk("param-all", t.ext_select_all)
+                            .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
+                    )
+                    .child(
+                        bulk("param-none", t.ext_clear_all)
+                            .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
+                    ),
+            );
+
+        Card::new(t.mix_card_params)
+            .icon(Lucide::SlidersHorizontal)
+            .aside(tools)
+            .child(
+                div()
+                    .w_full()
+                    .grid()
+                    .grid_cols(COLUMNS)
+                    .gap(layout::CARD_GAP)
+                    .children(cells),
             )
-            .child(note)
-            .child(run)
+            .into_any_element()
     }
 }
 
