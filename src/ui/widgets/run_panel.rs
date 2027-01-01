@@ -62,6 +62,23 @@ impl RunAction {
     }
 }
 
+/// Nút chính của thanh thực thi. Màn hình đặt nút ở nơi khác (`RunPanel::without_primary`) cũng
+/// dựng bằng hàm này để cùng một kiểu.
+pub fn primary_button(
+    label: impl Into<SharedString>,
+    icon: Lucide,
+    enabled: bool,
+    running: bool,
+) -> Button {
+    Button::new("run")
+        .primary()
+        .large()
+        .icon(icon)
+        .label(label.into())
+        .disabled(!enabled)
+        .loading(running)
+}
+
 #[derive(IntoElement)]
 pub struct RunPanel {
     label: SharedString,
@@ -75,6 +92,7 @@ pub struct RunPanel {
     on_reset: Option<ClickHandler>,
     actions: Vec<RunAction>,
     compact: bool,
+    primary: bool,
 }
 
 impl RunPanel {
@@ -91,6 +109,7 @@ impl RunPanel {
             on_reset: None,
             actions: Vec::new(),
             compact: false,
+            primary: true,
         }
     }
 
@@ -122,6 +141,12 @@ impl RunPanel {
     /// chiều cao gần như không đổi. Chi tiết dài (đường dẫn kết quả...) rút thành tooltip của nút.
     pub fn compact(mut self, compact: bool) -> Self {
         self.compact = compact;
+        self
+    }
+
+    /// Nút chính đặt ở nơi khác: thanh chỉ còn trạng thái và các nút phụ.
+    pub fn without_primary(mut self) -> Self {
+        self.primary = false;
         self
     }
 
@@ -212,20 +237,16 @@ impl RenderOnce for RunPanel {
                     .gap_2()
                     .items_center()
                     .children(lead_buttons)
-                    .child(
-                        Button::new("run")
-                            .primary()
-                            .large()
-                            .icon(self.primary_icon)
-                            .label(self.label.clone())
-                            .disabled(!can_run)
-                            .loading(running)
-                            .on_click(move |event, window, cx| {
-                                if let Some(handler) = &on_run {
-                                    handler(event, window, cx);
-                                }
-                            }),
-                    )
+                    .when(self.primary, |row| {
+                        row.child(
+                            primary_button(self.label.clone(), self.primary_icon, can_run, running)
+                                .on_click(move |event, window, cx| {
+                                    if let Some(handler) = &on_run {
+                                        handler(event, window, cx);
+                                    }
+                                }),
+                        )
+                    })
                     .children(extras),
             );
 

@@ -1,14 +1,15 @@
 //! Màn hình C1 → XMP Mix — trích thông số từ từng file .cos, trộn vào XMP mẫu, xuất .xmp cho từng ảnh.
 //!
 //! Bố cục dàn ngang để vừa khung 960×640 mà không phải cuộn: thẻ thư mục một hàng (thư mục .cos
-//! và thư mục xuất), thẻ preset một hàng, bảng thông số 3 cột, thanh hành động ở chế độ gọn
-//! (`RunPanel::compact`).
+//! và thư mục xuất), thẻ preset một hàng, bảng thông số 3 cột mà hàng cuối có nút chạy, bên dưới
+//! là thanh trạng thái gọn (`RunPanel::compact`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -19,15 +20,21 @@ use crate::services::Processor;
 use crate::state::AppState;
 use crate::ui::layout;
 use crate::ui::widgets::{
-    Card, ParamTable, PathPicker, RunPanel, dropped_dirs, hint, log_table, pick_path,
+    Card, PARAM_CELL_HEIGHT, ParamTable, PathPicker, RunPanel, dropped_dirs, hint, log_table,
+    param_cell, pick_path, primary_button,
 };
 
-const LOG_HEIGHT: Pixels = px(52.);
+/// Số cột của bảng thông số; hàng "Góc xoay" bên dưới dùng cùng số cột cho thẳng hàng.
+const COLUMNS: u16 = 3;
+
+const LOG_HEIGHT: Pixels = px(60.);
 
 pub struct C1XmpMixView {
     state: Entity<AppState>,
     job: Entity<JobController>,
     table: Entity<ParamTable>,
+    /// Ô "Góc xoay" (mặc định tắt như bản cũ).
+    rotation: bool,
     cos_dir: Option<PathBuf>,
     /// Nơi lưu XMP: tự điền khi chọn / thả thư mục .cos, vẫn đổi tay được.
     out_dir: Option<PathBuf>,
@@ -46,9 +53,8 @@ impl C1XmpMixView {
         let job = cx.new(|_| JobController::new(processor));
         let table = cx.new(|cx| {
             ParamTable::new(state.clone(), cx)
-                .columns(3)
+                .columns(COLUMNS)
                 .params(&Param::MIX)
-                .with_rotation()
         });
 
         let subscriptions = vec![
@@ -67,6 +73,7 @@ impl C1XmpMixView {
             state,
             job,
             table,
+            rotation: false,
             cos_dir: None,
             out_dir: None,
             template: None,
@@ -146,10 +153,8 @@ impl C1XmpMixView {
         ) else {
             return;
         };
-        let (params, rotation) = {
-            let table = self.table.read(cx);
-            (table.active(), table.rotation())
-        };
+        let params = self.table.read(cx).active();
+        let rotation = self.rotation;
         if params.is_empty() && !rotation {
             return;
         }
@@ -172,7 +177,7 @@ impl C1XmpMixView {
             Some(t.hint_pick_out)
         } else if self.template.is_none() {
             Some(t.hint_pick_template)
-        } else if self.table.read(cx).active().is_empty() && !self.table.read(cx).rotation() {
+        } else if self.table.read(cx).active().is_empty() && !self.rotation {
             Some(t.hint_pick_param)
         } else {
             None
@@ -282,12 +287,64 @@ impl C1XmpMixView {
     }
 
     /// Thông số trích xuất & bù trừ: lưới 2 cột; mẹo giữ Shift nằm ở phần phụ của hàng tiêu đề.
-    fn params_card(&self, t: &'static Strings, cx: &App) -> AnyElement {
+    fn params_card(
+        &self,
+        t: &'static Strings,
+        running: bool,
+        ready: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         Card::new(t.mix_card_params)
             .icon(Lucide::SlidersHorizontal)
             .aside(hint(t.param_shift_hint, cx))
             .child(self.table.clone())
+            .child(self.action_row(t, running, ready, cx))
             .into_any_element()
+    }
+
+    /// Hàng cuối của thẻ thông số, cùng lưới với bảng: "Góc xoay", ghi chú thông số chưa áp dụng,
+    /// rồi nút chạy.
+    fn action_row(
+        &self,
+        t: &'static Strings,
+        running: bool,
+        ready: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let rotation = Checkbox::new("mix-rotation")
+            .label(t.mix_rotation)
+            .checked(self.rotation)
+            .disabled(running)
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                this.rotation = *checked;
+                cx.notify();
+            }));
+        let note = h_flex()
+            .min_w_0()
+            .gap_1p5()
+            .px_1()
+            .items_center()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(Icon::new(Lucide::Info).xsmall())
+            .child(div().flex_1().min_w_0().child(t.param_pending_note));
+        let run = primary_button(t.mix_run, Lucide::Play, ready && !running, running)
+            .w_full()
+            .h(PARAM_CELL_HEIGHT)
+            .on_click(cx.listener(|this, _, _, cx| this.run(cx)));
+
+        div()
+            .w_full()
+            .grid()
+            .grid_cols(COLUMNS)
+            .gap(layout::CARD_GAP)
+            .child(
+                param_cell(true, cx)
+                    .min_h(PARAM_CELL_HEIGHT)
+                    .child(rotation),
+            )
+            .child(note)
+            .child(run)
     }
 }
 
@@ -323,12 +380,12 @@ impl Render for C1XmpMixView {
             .gap(layout::SECTION_GAP)
             .child(self.cos_card(t, running, cx))
             .child(self.template_card(t, running, cx))
-            .child(self.params_card(t, cx))
+            .child(self.params_card(t, running, blocker.is_none(), cx))
             .child(
                 RunPanel::new(t.mix_run, lang, status)
                     .compact(true)
                     .blocker(blocker)
-                    .on_run(cx.listener(|this, _, _, cx| this.run(cx)))
+                    .without_primary()
                     .on_cancel(cx.listener(|this, _, _, cx| {
                         this.job.update(cx, |job, _| job.cancel());
                     }))

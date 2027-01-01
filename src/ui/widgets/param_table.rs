@@ -1,9 +1,9 @@
 //! Bảng thông số: mỗi thông số một ô gồm checkbox bật/tắt và bộ tăng giảm − / +, xếp lưới
 //! `columns` cột (không có hàng tiêu đề). Dùng chung cho Preset (C1→C1, LR→LR) và C1 → XMP Mix.
-//! Là một view riêng: màn hình cha giữ `Entity<ParamTable>` và đọc `active()` / `rotation()` khi chạy.
+//! Là một view riêng: màn hình cha giữ `Entity<ParamTable>` và đọc `active()` khi chạy.
 //!
-//! C1 → XMP Mix dùng bảng 3 cột (ô gọn) có thêm ô "Góc xoay" và ghi chú cho các thông số chưa áp
-//! dụng (`Param::is_pending`, viền nét đứt).
+//! C1 → XMP Mix dùng bảng 3 cột (ô gọn); thông số chưa áp dụng (`Param::is_pending`) có viền nét
+//! đứt. Hàng cuối của màn đó (Góc xoay, nút chạy) dựng ngoài bảng bằng `param_cell`.
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::checkbox::Checkbox;
@@ -18,16 +18,35 @@ use crate::ui::layout;
 
 use super::stepper::{Step, Stepper};
 
-/// Chiều cao một ô (bằng ô có bộ tăng giảm) để ô "Góc xoay" không thấp hơn các ô khác.
-const CELL_HEIGHT: Pixels = px(36.);
+/// Chiều cao một ô (ô có bộ tăng giảm); ô và nút đặt cạnh bảng dùng chung cho bằng nhau.
+pub const PARAM_CELL_HEIGHT: Pixels = px(36.);
+
+/// Khung chung của một ô bảng thông số (`compact`: bảng từ 3 cột trở lên).
+pub fn param_cell(compact: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+
+    h_flex()
+        .w_full()
+        .map(|this| {
+            if compact {
+                this.gap_2().px_2()
+            } else {
+                this.gap_3().px_3()
+            }
+        })
+        .py_1p5()
+        .items_center()
+        .justify_between()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+}
 
 pub struct ParamTable {
     state: Entity<AppState>,
     adjustments: Adjustments,
     /// Các thông số hiện trong bảng.
     params: &'static [Param],
-    /// Ô "Góc xoay" (`None`: bảng không có ô này).
-    rotation: Option<bool>,
     locked: Option<Param>,
     disabled: bool,
     columns: u16,
@@ -52,7 +71,6 @@ impl ParamTable {
             state,
             adjustments: Adjustments::default(),
             params: &Param::APPLIED,
-            rotation: None,
             locked: None,
             disabled: false,
             columns: 1,
@@ -70,16 +88,6 @@ impl ParamTable {
     pub fn params(mut self, params: &'static [Param]) -> Self {
         self.params = params;
         self
-    }
-
-    /// Thêm ô "Góc xoay" sau các thông số (mặc định tắt).
-    pub fn with_rotation(mut self) -> Self {
-        self.rotation = Some(false);
-        self
-    }
-
-    pub fn rotation(&self) -> bool {
-        self.rotation == Some(true)
     }
 
     /// Các thông số đang bật (trừ thông số bị khoá) kèm giá trị bù trừ.
@@ -167,28 +175,6 @@ impl ParamTable {
         self.columns >= 3
     }
 
-    /// Khung chung của một ô.
-    fn cell(&self, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        let compact = self.is_compact();
-
-        h_flex()
-            .w_full()
-            .map(|this| {
-                if compact {
-                    this.gap_2().px_2()
-                } else {
-                    this.gap_3().px_3()
-                }
-            })
-            .py_1p5()
-            .items_center()
-            .justify_between()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-    }
-
     /// Một ô của lưới: checkbox bên trái; bên phải là bộ tăng giảm, hoặc thẻ khoá khi thông số
     /// không áp dụng được (bộ tăng giảm khi đó vô nghĩa nên không hiện).
     fn render_cell(&self, param: Param, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
@@ -199,41 +185,10 @@ impl ParamTable {
             self.stepper(param, state, t, cx).into_any_element()
         };
 
-        self.cell(cx)
+        param_cell(self.is_compact(), cx)
             .when(param.is_pending(), |this| this.border_dashed())
             .child(self.checkbox(param, state, cx))
             .child(trailing)
-            .into_any_element()
-    }
-
-    /// Ô "Góc xoay": chỉ có checkbox.
-    fn rotation_cell(&self, checked: bool, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
-        self.cell(cx)
-            .min_h(CELL_HEIGHT)
-            .child(
-                Checkbox::new("param-rotation")
-                    .label(t.mix_rotation)
-                    .checked(checked)
-                    .disabled(self.disabled)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.rotation = Some(*checked);
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
-    }
-
-    /// Ghi chú cho các thông số chưa áp dụng, lấp phần còn lại của hàng cuối.
-    fn pending_note(&self, t: &'static Strings, cx: &Context<Self>) -> AnyElement {
-        h_flex()
-            .col_span(self.columns.saturating_sub(1).max(1))
-            .gap_1p5()
-            .px_1()
-            .items_center()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(Lucide::Info).xsmall())
-            .child(t.param_pending_note)
             .into_any_element()
     }
 }
@@ -241,17 +196,11 @@ impl ParamTable {
 impl Render for ParamTable {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = i18n::strings(self.state.read(cx).lang());
-        let mut cells: Vec<AnyElement> = self
+        let cells: Vec<AnyElement> = self
             .params
             .iter()
             .map(|&param| self.render_cell(param, t, cx))
             .collect();
-        if let Some(checked) = self.rotation {
-            cells.push(self.rotation_cell(checked, t, cx));
-        }
-        if self.params.iter().any(|param| param.is_pending()) {
-            cells.push(self.pending_note(t, cx));
-        }
 
         div()
             .w_full()
