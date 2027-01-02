@@ -35,7 +35,7 @@ use crate::ui::widgets::{
 };
 
 /// Hạn mức hay dùng (GB) để chọn nhanh.
-const QUICK_LIMITS: [&str; 6] = ["8", "16", "32", "64", "128", "256"];
+const QUICK_LIMITS: [&str; 2] = ["15", "30"];
 /// Số dòng kết quả tối đa vẽ ra một lần.
 const MAX_ROWS: usize = 300;
 /// Số dòng thư mục nguồn hiện ra trước khi danh sách tự cuộn bên trong.
@@ -85,11 +85,11 @@ impl CapacityView {
     ) -> Self {
         let job = cx.new(|_| JobController::new(processor.clone()));
         let types = cx.new(|cx| InputState::new(window, cx).placeholder("mp4, mov, jpg, png"));
-        let from = cx.new(|cx| InputState::new(window, cx).placeholder("01_Wedding_Ceremony"));
+        let from = cx.new(|cx| InputState::new(window, cx).placeholder("C1234.MP4"));
         let limit = cx.new(|cx| {
             InputState::new(window, cx)
-                .default_value("32")
-                .placeholder("32")
+                .default_value("15")
+                .placeholder("15")
                 .mask_pattern(MaskPattern::Number {
                     separator: None,
                     fraction: Some(2),
@@ -103,6 +103,7 @@ impl CapacityView {
                     separator: None,
                     fraction: Some(2),
                 })
+                .min(0.)
         });
 
         let subscriptions = vec![
@@ -537,6 +538,12 @@ impl CapacityView {
                         cx.listener(move |this, _, window, cx| this.set_limit(text, window, cx)),
                     )
             }));
+        // "Đã dùng / Giới hạn (GB)": phần đã dùng được trừ vào giới hạn; cả hai ô gõ số hoặc bấm −/+.
+        let gb_field = |input: &Entity<InputState>| {
+            div()
+                .w(px(112.))
+                .child(NumberInput::new(input).disabled(running))
+        };
         let limit_row = h_flex()
             .w_full()
             .flex_wrap()
@@ -548,12 +555,16 @@ impl CapacityView {
                     .flex_none()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(t.cap_limit),
+                    .child(t.cap_used_limit),
             )
             .child(
-                div()
-                    .w(px(128.))
-                    .child(NumberInput::new(&self.limit).disabled(running)),
+                h_flex()
+                    .flex_none()
+                    .gap_2()
+                    .items_center()
+                    .child(gb_field(&self.used))
+                    .child(div().text_color(theme.muted_foreground).child("/"))
+                    .child(gb_field(&self.limit)),
             )
             .child(chips)
             .children((!limit_valid).then(|| {
@@ -563,31 +574,9 @@ impl CapacityView {
                     .child(t.cap_limit_invalid)
             }));
 
-        let used_field = h_flex()
-            .flex_none()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(t.cap_used),
-            )
-            .child(
-                div()
-                    .w(px(80.))
-                    .child(Input::new(&self.used).disabled(running)),
-            );
-        let first_row = h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(div().flex_1().min_w_0().child(mode_detail))
-            .child(used_field);
-
         Card::with_lead(mode_switch)
             .icon(Lucide::SlidersHorizontal)
-            .inline(first_row)
+            .inline(div().w_full().min_w_0().child(mode_detail))
             .child(limit_row)
             .into_any_element()
     }
